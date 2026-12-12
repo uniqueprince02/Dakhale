@@ -1,6 +1,12 @@
 package com.example.scanner.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -12,7 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.OperationProgress
@@ -20,9 +30,11 @@ import com.example.scanner.camera.ScannerCameraStepScreen
 import com.example.scanner.model.ScannerStep
 import com.example.scanner.viewmodel.ScannerViewModel
 import com.example.ui.components.AppMessage
-import com.example.ui.components.MessageType
 import com.example.ui.components.ProgressOverlayDialog
 import com.example.viewmodel.MainViewModel
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import java.io.File
 
 @Composable
@@ -35,12 +47,88 @@ fun DocumentScannerScreen(
     onOpenImagesToPdfTool: (List<Pair<String, File>>) -> Unit,
     scannerVm: ScannerViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val uiState by scannerVm.state.collectAsStateWithLifecycle()
     val settings by mainVm.settings.collectAsStateWithLifecycle()
+    val pendingImportUris by mainVm.pendingScannerImportUris.collectAsStateWithLifecycle()
+    var mlkitAttemptedThisOpen by remember { mutableStateOf(false) }
+
+    val mlkitLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
+            val uris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+            if (uris.isNotEmpty()) {
+                scannerVm.importSharedUrisToScanner(uris)
+            } else if (uiState.pages.isEmpty()) {
+                onExitToHome()
+            }
+        } else if (uiState.pages.isEmpty()) {
+            // Cancelled cleanly from Google scanner -> fall back or exit if user pressed back
+            onExitToHome()
+        }
+    }
 
     LaunchedEffect(Unit) {
         scannerVm.toast.collect { evt ->
             AppMessage.show(evt.type, evt.message)
+        }
+    }
+
+    LaunchedEffect(
+        settings.scannerLastCategoryMode,
+        settings.scannerLastFilterType,
+        settings.scannerLastFlashMode,
+        settings.scannerAutoCaptureEnabled
+    ) {
+        scannerVm.applyInitialPreferences(
+            categoryModeName = settings.scannerLastCategoryMode,
+            filterTypeName = settings.scannerLastFilterType,
+            flashModeName = settings.scannerLastFlashMode,
+            autoCapture = settings.scannerAutoCaptureEnabled
+        )
+    }
+
+    LaunchedEffect(pendingImportUris) {
+        if (pendingImportUris.isNotEmpty()) {
+            val uris = mainVm.consumePendingScannerImportUris()
+            if (uris.isNotEmpty()) {
+                mlkitAttemptedThisOpen = true
+                scannerVm.importSharedUrisToScanner(uris)
+            }
+        }
+    }
+
+    // Optional Google ML Kit Document Scanner launch (OFF by default, with automatic offline fallback)
+    LaunchedEffect(settings.scannerUseGoogleScanner, uiState.isDetectorReady) {
+        if (settings.scannerUseGoogleScanner &&
+            uiState.isDetectorReady &&
+            !mlkitAttemptedThisOpen &&
+            uiState.pages.isEmpty() &&
+            pendingImportUris.isEmpty()
+        ) {
+            mlkitAttemptedThisOpen = true
+            val activity = context.findScannerActivity()
+            if (activity != null) {
+                runCatching {
+                    val options = GmsDocumentScannerOptions.Builder()
+                        .setGalleryImportAllowed(true)
+                        .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                        .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                        .build()
+                    GmsDocumentScanning.getClient(options)
+                        .getStartScanIntent(activity)
+                        .addOnSuccessListener { intentSender ->
+                            runCatching {
+                                mlkitLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                            }
+                        }
+                        .addOnFailureListener {
+                            // Play Services unavailable or offline -> stay cleanly on Paperly's offline camera
+                        }
+                }
+            }
         }
     }
 
@@ -86,7 +174,11 @@ fun DocumentScannerScreen(
                 }
             }
             ScannerStep.ENHANCE -> {
-                scannerVm.navigateToStep(ScannerStep.CAMERA)
+                if (uiState.pages.isEmpty()) {
+                    handleExitRequest()
+                } else {
+                    scannerVm.navigateToStep(ScannerStep.CAMERA)
+                }
             }
             ScannerStep.EXPORT -> {
                 scannerVm.navigateToStep(ScannerStep.ENHANCE)
@@ -102,6 +194,9 @@ fun DocumentScannerScreen(
                     scannerVm = scannerVm,
                     watermarkEnabled = settings.watermarkScansAndCollages,
                     onToggleWatermark = toggleWatermark,
+                    onPersistCategoryMode = { mode -> mainVm.setScannerLastCategoryMode(mode.name) },
+                    onPersistFlashMode = { flash -> mainVm.setScannerLastFlashMode(flash.name) },
+                    onPersistAutoCapture = { auto -> mainVm.setScannerAutoCaptureEnabled(auto) },
                     onClose = handleExitRequest
                 )
             }
@@ -187,4 +282,10 @@ fun DocumentScannerScreen(
             )
         }
     }
+}
+
+private tailrec fun Context.findScannerActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findScannerActivity()
+    else -> null
 }

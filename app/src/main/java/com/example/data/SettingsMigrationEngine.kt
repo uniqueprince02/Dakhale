@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 5
+    const val CURRENT_SCHEMA_VERSION = 6
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -104,7 +104,19 @@ object SettingsMigrationEngine {
             didChange = true
         }
 
-        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 6) { ... })
+        // v5 -> v6: Add scanner preferences (optional Google ML Kit scanner toggle off by default + last mode/filter/flash/auto-capture)
+        if (currentVersion < 6) {
+            mutable.putIfAbsent("scannerUseGoogleScanner", JsonPrimitive(false))
+            mutable.putIfAbsent("scannerLastCategoryMode", JsonPrimitive("AUTO"))
+            mutable.putIfAbsent("scannerLastFilterType", JsonPrimitive("AUTO_ENHANCE"))
+            mutable.putIfAbsent("scannerLastFlashMode", JsonPrimitive("OFF"))
+            mutable.putIfAbsent("scannerAutoCaptureEnabled", JsonPrimitive(false))
+            mutable["schemaVersion"] = JsonPrimitive(6)
+            currentVersion = 6
+            didChange = true
+        }
+
+        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 7) { ... })
         val effectiveVersion = maxOf(currentVersion, CURRENT_SCHEMA_VERSION)
         val mergedJsonObj = JsonObject(mutable)
         val decoded = runCatching {

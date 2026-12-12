@@ -583,6 +583,13 @@ fun ImageWorkspaceScreen(
                                             leadingIcon = { Icon(Icons.Default.FilterBAndW, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                         )
                                         OutlinedButton(onClick = {
+                                            mainVm.openCurrentImageInScanner()
+                                        }) {
+                                            Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Scan with Paperly")
+                                        }
+                                        OutlinedButton(onClick = {
                                             mainVm.runTask("Running OCR", "Recognizing text in image...") {
                                                 val res = mainVm.ocrService.recognizeBitmap(afterBmp, settings.defaultOcrLanguage)
                                                 ocrExtractedText = res.fullText

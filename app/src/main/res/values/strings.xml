@@ -31,4 +31,5 @@
     <string name="widget_open_description">Browse and open PDF, Word, Excel, PowerPoint, and text files.</string>
     <string name="widget_merge_name">Paperly Merge PDF</string>
     <string name="widget_merge_description">Combine multiple PDF documents right from your home screen.</string>
+    <string name="scan_with_paperly_alias">Scan with Paperly</string>
 </resources>

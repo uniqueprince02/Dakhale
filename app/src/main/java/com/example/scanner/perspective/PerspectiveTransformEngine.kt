@@ -6,26 +6,39 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import androidx.exifinterface.media.ExifInterface
+import com.example.scanner.detection.DocumentEdgeDetector
 import com.example.scanner.model.AspectPreset
 import com.example.scanner.model.ScanCorner
 import com.example.scanner.model.ScanQuad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.opencv.android.Utils
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import java.io.File
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class PerspectiveTransformEngine {
 
     /**
      * Loads a raw captured/picked image, corrects EXIF orientation, applies manual rotation,
-     * and caps the long side at maxDimension (default 4000px) to avoid OOM.
+     * and caps the long side at maxDimension (default 4000px) with OOM-safe downscale retry.
      */
     suspend fun loadOrientedBitmap(
         file: File,
@@ -35,55 +48,67 @@ class PerspectiveTransformEngine {
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
         val rawMax = max(boundsOpts.outWidth, boundsOpts.outHeight).coerceAtLeast(1)
-        var sampleSize = 1
-        while (rawMax / sampleSize > maxDimension) {
-            sampleSize *= 2
-        }
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
-            ?: throw IllegalStateException("Could not decode captured image.")
+        var targetCap = maxDimension.coerceAtLeast(512)
 
-        val exifOrientation = runCatching {
-            ExifInterface(file.absolutePath).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        for (attempt in 0 until 3) {
+            var sampleSize = 1
+            while (rawMax / sampleSize > targetCap) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            try {
+                val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+                    ?: throw IllegalStateException("Could not decode captured image.")
 
-        val matrix = Matrix()
-        when (exifOrientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-        }
-        val extraRot = ((userRotationDegrees % 360) + 360) % 360
-        if (extraRot != 0) {
-            matrix.postRotate(extraRot.toFloat())
-        }
+                val exifOrientation = runCatching {
+                    ExifInterface(file.absolutePath).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        var oriented = if (matrix.isIdentity) {
-            decoded
-        } else {
-            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-            if (rotated !== decoded) decoded.recycle()
-            rotated
-        }
+                val matrix = Matrix()
+                when (exifOrientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                    ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                }
+                val extraRot = ((userRotationDegrees % 360) + 360) % 360
+                if (extraRot != 0) {
+                    matrix.postRotate(extraRot.toFloat())
+                }
 
-        val longSide = max(oriented.width, oriented.height)
-        if (longSide > maxDimension) {
-            val scale = maxDimension.toFloat() / longSide
-            val nw = (oriented.width * scale).roundToInt().coerceAtLeast(1)
-            val nh = (oriented.height * scale).roundToInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(oriented, nw, nh, true)
-            if (scaled !== oriented) oriented.recycle()
-            oriented = scaled
+                var oriented = if (matrix.isIdentity) {
+                    decoded
+                } else {
+                    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                    if (rotated !== decoded) decoded.recycle()
+                    rotated
+                }
+
+                val longSide = max(oriented.width, oriented.height)
+                if (longSide > targetCap) {
+                    val scale = targetCap.toFloat() / longSide
+                    val nw = (oriented.width * scale).roundToInt().coerceAtLeast(1)
+                    val nh = (oriented.height * scale).roundToInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(oriented, nw, nh, true)
+                    if (scaled !== oriented) oriented.recycle()
+                    oriented = scaled
+                }
+                return@withContext oriented
+            } catch (_: OutOfMemoryError) {
+                targetCap = (targetCap * 0.65f).roundToInt().coerceAtLeast(800)
+                if (attempt == 2) {
+                    throw IllegalStateException("Not enough memory to open image at full resolution.")
+                }
+            }
         }
-        oriented
+        throw IllegalStateException("Could not decode captured image.")
     }
 
     /**
@@ -95,26 +120,67 @@ class PerspectiveTransformEngine {
     }
 
     /**
-     * Runs perspective warp from normalized quad onto a flat rectangle with aspect ratio computed from
-     * real edge lengths or forced aspect preset.
+     * Applies a subtle safe inward inset (2..6 px) toward quad centroid to shave off thin dark desk borders
+     * around detected document boundaries. Never modifies ScanQuad.FULL.
+     */
+    fun insetQuadSafely(
+        quad: ScanQuad,
+        imageWidth: Int,
+        imageHeight: Int,
+        insetPx: Float = 3.5f
+    ): ScanQuad {
+        if (quad == ScanQuad.FULL || insetPx <= 0f) return quad
+        val pts = quad.asList()
+        val cx = pts.map { it.x }.average().toFloat()
+        val cy = pts.map { it.y }.average().toFloat()
+        val safeW = imageWidth.coerceAtLeast(32).toFloat()
+        val safeH = imageHeight.coerceAtLeast(32).toFloat()
+
+        fun pullIn(c: ScanCorner): ScanCorner {
+            val dx = (cx - c.x) * safeW
+            val dy = (cy - c.y) * safeH
+            val d = hypot(dx, dy).coerceAtLeast(1f)
+            val clampedPull = insetPx.coerceIn(0f, min(6f, d * 0.04f))
+            val nx = c.x + (dx / d) * (clampedPull / safeW)
+            val ny = c.y + (dy / d) * (clampedPull / safeH)
+            return ScanCorner(nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f))
+        }
+        return ScanQuad(
+            topLeft = pullIn(quad.topLeft),
+            topRight = pullIn(quad.topRight),
+            bottomRight = pullIn(quad.bottomRight),
+            bottomLeft = pullIn(quad.bottomLeft)
+        )
+    }
+
+    /**
+     * Runs high-quality perspective warp (OpenCV INTER_CUBIC when available, Catmull-Rom bicubic fallback)
+     * from normalized quad onto a flat rectangle with natural aspect ratio or forced aspect preset.
      */
     suspend fun warpPerspective(
         sourceBitmap: Bitmap,
         quad: ScanQuad,
         aspectPreset: AspectPreset = AspectPreset.AUTO,
-        maxOutputLongSide: Int = 3600
+        maxOutputLongSide: Int = 3600,
+        applySafeEdgeInset: Boolean = false
     ): Bitmap = withContext(Dispatchers.Default) {
         val sw = sourceBitmap.width
         val sh = sourceBitmap.height
 
-        val tlX = quad.topLeft.x * (sw - 1)
-        val tlY = quad.topLeft.y * (sh - 1)
-        val trX = quad.topRight.x * (sw - 1)
-        val trY = quad.topRight.y * (sh - 1)
-        val brX = quad.bottomRight.x * (sw - 1)
-        val brY = quad.bottomRight.y * (sh - 1)
-        val blX = quad.bottomLeft.x * (sw - 1)
-        val blY = quad.bottomLeft.y * (sh - 1)
+        val effectiveQuad = if (applySafeEdgeInset && quad != ScanQuad.FULL) {
+            insetQuadSafely(quad, sw, sh, insetPx = max(2f, min(6f, max(sw, sh) * 0.0022f)))
+        } else {
+            quad
+        }
+
+        val tlX = effectiveQuad.topLeft.x * (sw - 1)
+        val tlY = effectiveQuad.topLeft.y * (sh - 1)
+        val trX = effectiveQuad.topRight.x * (sw - 1)
+        val trY = effectiveQuad.topRight.y * (sh - 1)
+        val brX = effectiveQuad.bottomRight.x * (sw - 1)
+        val brY = effectiveQuad.bottomRight.y * (sh - 1)
+        val blX = effectiveQuad.bottomLeft.x * (sw - 1)
+        val blY = effectiveQuad.bottomLeft.y * (sh - 1)
 
         val topWidth = hypot(trX - tlX, trY - tlY)
         val bottomWidth = hypot(brX - blX, brY - blY)
@@ -126,7 +192,6 @@ class PerspectiveTransformEngine {
 
         val presetRatio = aspectPreset.ratioWidthOverHeight
         if (presetRatio != null) {
-            // Preserve landscape vs portrait orientation of the scanned quad if appropriate
             val effectiveRatio = if (dstW > dstH && presetRatio < 1f) {
                 1f / presetRatio
             } else if (dstH > dstW && presetRatio > 1f) {
@@ -135,7 +200,7 @@ class PerspectiveTransformEngine {
                 presetRatio
             }
             val area = dstW.toDouble() * dstH.toDouble()
-            dstW = kotlin.math.sqrt(area * effectiveRatio).roundToInt().coerceAtLeast(64)
+            dstW = sqrt(area * effectiveRatio).roundToInt().coerceAtLeast(64)
             dstH = (dstW / effectiveRatio).roundToInt().coerceAtLeast(64)
         }
 
@@ -146,7 +211,49 @@ class PerspectiveTransformEngine {
             dstH = (dstH * scale).roundToInt().coerceAtLeast(64)
         }
 
-        // Compute homography H mapping destination rect (0..dstW-1, 0..dstH-1) -> source quad
+        // Attempt OpenCV INTER_CUBIC hardware-friendly perspective warp first
+        if (DocumentEdgeDetector.ensureOpenCvLoaded()) {
+            val cvResult = runCatching {
+                val srcMat = Mat()
+                val dstMat = Mat(dstH, dstW, CvType.CV_8UC4)
+                val srcPtsMat = MatOfPoint2f(
+                    Point(tlX.toDouble(), tlY.toDouble()),
+                    Point(trX.toDouble(), trY.toDouble()),
+                    Point(brX.toDouble(), brY.toDouble()),
+                    Point(blX.toDouble(), blY.toDouble())
+                )
+                val dstPtsMat = MatOfPoint2f(
+                    Point(0.0, 0.0),
+                    Point((dstW - 1).toDouble(), 0.0),
+                    Point((dstW - 1).toDouble(), (dstH - 1).toDouble()),
+                    Point(0.0, (dstH - 1).toDouble())
+                )
+                val transMat = Imgproc.getPerspectiveTransform(srcPtsMat, dstPtsMat)
+                try {
+                    Utils.bitmapToMat(sourceBitmap, srcMat)
+                    Imgproc.warpPerspective(
+                        srcMat,
+                        dstMat,
+                        transMat,
+                        Size(dstW.toDouble(), dstH.toDouble()),
+                        Imgproc.INTER_CUBIC,
+                        Core.BORDER_REPLICATE
+                    )
+                    val out = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+                    Utils.matToBitmap(dstMat, out)
+                    out
+                } finally {
+                    srcMat.release()
+                    dstMat.release()
+                    srcPtsMat.release()
+                    dstPtsMat.release()
+                    transMat.release()
+                }
+            }.getOrNull()
+            if (cvResult != null) return@withContext cvResult
+        }
+
+        // Pure-Kotlin Homography + Catmull-Rom Bicubic (fallback / JVM test path)
         val dstPts = arrayOf(
             doubleArrayOf(0.0, 0.0),
             doubleArrayOf((dstW - 1).toDouble(), 0.0),
@@ -171,6 +278,7 @@ class PerspectiveTransformEngine {
 
         val maxSx = sw - 1.001
         val maxSy = sh - 1.001
+        val useBicubic = dstW * dstH <= 2_400_000
 
         for (y in 0 until dstH) {
             if ((y and 63) == 0) coroutineContext.ensureActive()
@@ -185,29 +293,11 @@ class PerspectiveTransformEngine {
                 val sx = ((h0 * x + hy1) * invD).coerceIn(0.0, maxSx)
                 val sy = ((h3 * x + hy4) * invD).coerceIn(0.0, maxSy)
 
-                val x0 = sx.toInt()
-                val y0 = sy.toInt()
-                val fx = (sx - x0).toFloat()
-                val fy = (sy - y0).toFloat()
-                val invFx = 1f - fx
-                val invFy = 1f - fy
-
-                val i00 = y0 * sw + x0
-                val p00 = srcPixels[i00]
-                val p10 = srcPixels[i00 + 1]
-                val p01 = srcPixels[i00 + sw]
-                val p11 = srcPixels[i00 + sw + 1]
-
-                val w00 = invFx * invFy
-                val w10 = fx * invFy
-                val w01 = invFx * fy
-                val w11 = fx * fy
-
-                val r = (Color.red(p00) * w00 + Color.red(p10) * w10 + Color.red(p01) * w01 + Color.red(p11) * w11).toInt()
-                val g = (Color.green(p00) * w00 + Color.green(p10) * w10 + Color.green(p01) * w01 + Color.green(p11) * w11).toInt()
-                val b = (Color.blue(p00) * w00 + Color.blue(p10) * w10 + Color.blue(p01) * w01 + Color.blue(p11) * w11).toInt()
-
-                dstPixels[rowOffset + x] = (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+                dstPixels[rowOffset + x] = if (useBicubic && sw >= 4 && sh >= 4) {
+                    sampleBicubic(srcPixels, sw, sh, sx, sy)
+                } else {
+                    sampleBilinear(srcPixels, sw, sx, sy)
+                }
             }
         }
 
@@ -215,11 +305,197 @@ class PerspectiveTransformEngine {
     }
 
     /**
-     * Detects and corrects small document tilt angles (-7 deg .. +7 deg) using horizontal line projection variance.
+     * Flattens subtle curved-page / open-book spine arching by aligning text-line vertical offsets
+     * across column slices against the mid-page baseline. Safe on already-flat documents.
+     */
+    suspend fun dewarpCurvedPage(bitmap: Bitmap): Bitmap = withContext(Dispatchers.Default) {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 96 || h < 96) return@withContext bitmap
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val strips = 18
+        val stripW = (w.toFloat() / strips).coerceAtLeast(4f)
+        val yCurveOffsets = FloatArray(strips)
+        var maxArch = 0f
+
+        // Detect upper-band ink baseline shift per strip to model smooth page curvature
+        val sampleTop = (h * 0.08f).roundToInt()
+        val sampleBot = (h * 0.92f).roundToInt()
+        val midRows = FloatArray(strips)
+
+        for (s in 0 until strips) {
+            val xStart = (s * stripW).roundToInt().coerceIn(0, w - 1)
+            val xEnd = ((s + 1) * stripW).roundToInt().coerceIn(xStart + 1, w)
+            var weightedY = 0.0
+            var totalDarkWeight = 0.0
+            for (y in sampleTop until sampleBot step 2) {
+                val rowOff = y * w
+                for (x in xStart until xEnd step 2) {
+                    val c = pixels[rowOff + x]
+                    val luma = ((c shr 16 and 0xFF) * 77 + (c shr 8 and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+                    if (luma < 175) {
+                        val inkW = (180 - luma).toDouble()
+                        weightedY += y * inkW
+                        totalDarkWeight += inkW
+                    }
+                }
+            }
+            midRows[s] = if (totalDarkWeight > 50.0) (weightedY / totalDarkWeight).toFloat() else h * 0.5f
+        }
+
+        val refMidY = (midRows[1] + midRows[strips - 2]) * 0.5f
+        for (s in 0 until strips) {
+            val shift = (midRows[s] - refMidY).coerceIn(-h * 0.045f, h * 0.045f)
+            yCurveOffsets[s] = shift
+            maxArch = max(maxArch, abs(shift))
+        }
+
+        // Only apply mesh warp if real curvature is detected (> 4px & > 0.4% height)
+        if (maxArch < max(4f, h * 0.0045f)) {
+            return@withContext bitmap
+        }
+
+        val dstPixels = IntArray(w * h)
+        for (y in 0 until h) {
+            if ((y and 63) == 0) coroutineContext.ensureActive()
+            val v = y.toFloat() / (h - 1).coerceAtLeast(1)
+            val edgeEnvelope = sin(v * Math.PI).toFloat().coerceIn(0.25f, 1f)
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val stripPos = ((x.toFloat() / w) * (strips - 1)).coerceIn(0f, (strips - 1).toFloat())
+                val s0 = stripPos.toInt()
+                val s1 = min(strips - 1, s0 + 1)
+                val frac = stripPos - s0
+                val shift = (yCurveOffsets[s0] * (1f - frac) + yCurveOffsets[s1] * frac) * edgeEnvelope
+                val sy = (y + shift).toDouble().coerceIn(0.0, h - 1.001)
+                dstPixels[rowOff + x] = sampleBilinear(pixels, w, x.toDouble(), sy)
+            }
+        }
+        Bitmap.createBitmap(dstPixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Splits a 2-page open Book spread horizontally near the detected spine valley into Left & Right pages.
+     */
+    suspend fun splitBookSpread(bitmap: Bitmap): Pair<Bitmap, Bitmap> = withContext(Dispatchers.Default) {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 64 || h < 64) {
+            val copyL = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val copyR = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            return@withContext copyL to copyR
+        }
+
+        val xMin = (w * 0.38f).roundToInt()
+        val xMax = (w * 0.62f).roundToInt()
+        val yMin = (h * 0.12f).roundToInt()
+        val yMax = (h * 0.88f).roundToInt()
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var splitX = w / 2
+        var lowestColLuma = Long.MAX_VALUE
+        for (x in xMin..xMax) {
+            var sum = 0L
+            for (y in yMin until yMax step 3) {
+                val c = pixels[y * w + x]
+                sum += ((c shr 16 and 0xFF) * 77 + (c shr 8 and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+            }
+            if (sum < lowestColLuma) {
+                lowestColLuma = sum
+                splitX = x
+            }
+        }
+
+        val gutterTrim = (w * 0.012f).roundToInt().coerceIn(0, 18)
+        val leftEnd = (splitX - gutterTrim).coerceIn(32, w - 32)
+        val rightStart = (splitX + gutterTrim).coerceIn(32, w - 32)
+
+        val leftPage = Bitmap.createBitmap(bitmap, 0, 0, leftEnd, h)
+        val rightPage = Bitmap.createBitmap(bitmap, rightStart, 0, (w - rightStart).coerceAtLeast(32), h)
+        leftPage to rightPage
+    }
+
+    /**
+     * Combines Front and Back ID card scans vertically centered onto a crisp white A4 portrait page.
+     */
+    suspend fun composeTwoSidedIdPage(
+        front: Bitmap,
+        back: Bitmap,
+        pageWidth: Int = 1654,
+        pageHeight: Int = 2339
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val out = Bitmap.createBitmap(pageWidth, pageHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+
+        val cardTargetW = pageWidth * 0.68f
+        val isoCardAspect = 85.6f / 53.98f
+        val maxCardH = pageHeight * 0.34f
+        val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(45, 0, 0, 0)
+            strokeWidth = 2.5f
+        }
+
+        fun drawSlot(bmp: Bitmap, centerY: Float) {
+            val scale = min(cardTargetW / bmp.width.coerceAtLeast(1), maxCardH / bmp.height.coerceAtLeast(1))
+            val drawW = bmp.width * scale
+            val drawH = bmp.height * scale
+            val left = (pageWidth - drawW) / 2f
+            val top = centerY - drawH / 2f
+            val rect = RectF(left, top, left + drawW, top + drawH)
+            canvas.drawBitmap(bmp, null, rect, bmpPaint)
+            canvas.drawRoundRect(rect, 12f, 12f, borderPaint)
+        }
+
+        drawSlot(front, pageHeight * 0.29f)
+        drawSlot(back, pageHeight * 0.71f)
+        // Unused variable suppression for ratio reference
+        isoCardAspect.let {}
+        out
+    }
+
+    /**
+     * Applies optional free rotation (-15..+15 deg) and horizontal/vertical flips cleanly.
+     */
+    suspend fun applyFreeRotationAndFlip(
+        bitmap: Bitmap,
+        freeRotateDegrees: Float,
+        flipHorizontal: Boolean,
+        flipVertical: Boolean
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val hasRotate = abs(freeRotateDegrees) >= 0.2f
+        if (!hasRotate && !flipHorizontal && !flipVertical) return@withContext bitmap
+
+        val m = Matrix()
+        val cx = bitmap.width / 2f
+        val cy = bitmap.height / 2f
+        if (flipHorizontal || flipVertical) {
+            m.postScale(if (flipHorizontal) -1f else 1f, if (flipVertical) -1f else 1f, cx, cy)
+        }
+        if (hasRotate) {
+            m.postRotate(freeRotateDegrees, cx, cy)
+        }
+
+        val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawBitmap(bitmap, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        out
+    }
+
+    /**
+     * Detects and corrects small document tilt angles (-10 deg .. +10 deg) using coarse + fine
+     * horizontal projection variance maximization.
      */
     suspend fun deskewSmallAngle(bitmap: Bitmap): Bitmap = withContext(Dispatchers.Default) {
         val longSide = max(bitmap.width, bitmap.height).coerceAtLeast(1)
-        val scale = min(1f, 280f / longSide)
+        val scale = min(1f, 320f / longSide)
         val sw = (bitmap.width * scale).roundToInt().coerceAtLeast(32)
         val sh = (bitmap.height * scale).roundToInt().coerceAtLeast(32)
         val small = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
@@ -227,25 +503,20 @@ class PerspectiveTransformEngine {
         small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
         small.recycle()
 
-        // Binary text ink mask (darker than local average)
         val dark = BooleanArray(sw * sh)
         for (i in pixels.indices) {
             val c = pixels[i]
             val luma = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
-            dark[i] = luma < 145
+            dark[i] = luma < 148
         }
 
-        var bestAngle = 0f
-        var bestVariance = -1.0
-        val angles = listOf(-6f, -4.5f, -3f, -2f, -1f, 0f, 1f, 2f, 3f, 4.5f, 6f)
         val cx = sw / 2f
         val cy = sh / 2f
 
-        for (deg in angles) {
-            coroutineContext.ensureActive()
+        fun scoreAngle(deg: Float): Double {
             val rad = Math.toRadians(deg.toDouble())
-            val sinA = kotlin.math.sin(rad)
-            val cosA = kotlin.math.cos(rad)
+            val sinA = sin(rad)
+            val cosA = cos(rad)
             val rowCounts = IntArray(sh)
             for (y in 2 until sh - 2) {
                 for (x in 2 until sw - 2) {
@@ -261,13 +532,35 @@ class PerspectiveTransformEngine {
                 val d = cnt - mean
                 varSum += d * d
             }
-            if (varSum > bestVariance) {
-                bestVariance = varSum
-                bestAngle = deg
-            }
+            return varSum
         }
 
-        if (abs(bestAngle) < 0.8f) return@withContext bitmap
+        // Coarse pass: -10..+10 deg step 1.5
+        var bestAngle = 0f
+        var bestVariance = -1.0
+        var deg = -9.0f
+        while (deg <= 9.01f) {
+            coroutineContext.ensureActive()
+            val v = scoreAngle(deg)
+            if (v > bestVariance) {
+                bestVariance = v
+                bestAngle = deg
+            }
+            deg += 1.5f
+        }
+
+        // Fine pass: +-1.5 deg around coarse peak step 0.5
+        var fineDeg = bestAngle - 1.0f
+        while (fineDeg <= bestAngle + 1.01f) {
+            val v = scoreAngle(fineDeg)
+            if (v > bestVariance) {
+                bestVariance = v
+                bestAngle = fineDeg
+            }
+            fineDeg += 0.5f
+        }
+
+        if (abs(bestAngle) < 0.7f) return@withContext bitmap
 
         val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -277,6 +570,73 @@ class PerspectiveTransformEngine {
         }
         canvas.drawBitmap(bitmap, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         out
+    }
+
+    private fun sampleBilinear(srcPixels: IntArray, sw: Int, sx: Double, sy: Double): Int {
+        val x0 = sx.toInt()
+        val y0 = sy.toInt()
+        val fx = (sx - x0).toFloat()
+        val fy = (sy - y0).toFloat()
+        val invFx = 1f - fx
+        val invFy = 1f - fy
+
+        val i00 = y0 * sw + x0
+        val p00 = srcPixels[i00]
+        val p10 = srcPixels[i00 + 1]
+        val p01 = srcPixels[i00 + sw]
+        val p11 = srcPixels[i00 + sw + 1]
+
+        val w00 = invFx * invFy
+        val w10 = fx * invFy
+        val w01 = invFx * fy
+        val w11 = fx * fy
+
+        val r = (Color.red(p00) * w00 + Color.red(p10) * w10 + Color.red(p01) * w01 + Color.red(p11) * w11).toInt()
+        val g = (Color.green(p00) * w00 + Color.green(p10) * w10 + Color.green(p01) * w01 + Color.green(p11) * w11).toInt()
+        val b = (Color.blue(p00) * w00 + Color.blue(p10) * w10 + Color.blue(p01) * w01 + Color.blue(p11) * w11).toInt()
+
+        return (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+    }
+
+    private fun sampleBicubic(srcPixels: IntArray, sw: Int, sh: Int, sx: Double, sy: Double): Int {
+        val ix = sx.toInt()
+        val iy = sy.toInt()
+        val fx = (sx - ix).toFloat()
+        val fy = (sy - iy).toFloat()
+
+        fun cubicWeight(t: Float): Float {
+            val a = -0.5f
+            val x = abs(t)
+            return when {
+                x <= 1f -> ((a + 2f) * x - (a + 3f)) * x * x + 1f
+                x < 2f -> ((a * x - 5f * a) * x + 8f * a) * x - 4f * a
+                else -> 0f
+            }
+        }
+
+        val wx = floatArrayOf(cubicWeight(1f + fx), cubicWeight(fx), cubicWeight(1f - fx), cubicWeight(2f - fx))
+        val wy = floatArrayOf(cubicWeight(1f + fy), cubicWeight(fy), cubicWeight(1f - fy), cubicWeight(2f - fy))
+
+        var accR = 0f
+        var accG = 0f
+        var accB = 0f
+        for (j in 0 until 4) {
+            val py = (iy + j - 1).coerceIn(0, sh - 1)
+            val row = py * sw
+            val wyj = wy[j]
+            for (i in 0 until 4) {
+                val px = (ix + i - 1).coerceIn(0, sw - 1)
+                val w = wx[i] * wyj
+                val c = srcPixels[row + px]
+                accR += ((c shr 16) and 0xFF) * w
+                accG += ((c shr 8) and 0xFF) * w
+                accB += (c and 0xFF) * w
+            }
+        }
+        return (0xFF shl 24) or
+            (accR.roundToInt().coerceIn(0, 255) shl 16) or
+            (accG.roundToInt().coerceIn(0, 255) shl 8) or
+            accB.roundToInt().coerceIn(0, 255)
     }
 
     private fun solveHomography(
@@ -301,7 +661,6 @@ class PerspectiveTransformEngine {
             a[r2][6] = -dy * sx; a[r2][7] = -dy * sy; a[r2][8] = dy
         }
 
-        // Gaussian elimination with partial pivoting
         for (col in 0 until 8) {
             var pivotRow = col
             var maxVal = abs(a[col][col])

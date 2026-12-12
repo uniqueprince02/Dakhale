@@ -31,6 +31,11 @@ class SettingsMigrationEngineTest {
         assertFalse(result.settings.watermarkScansAndCollages)
         assertFalse(result.settings.autoCheckUpdatesOnLaunch)
         assertTrue(result.settings.downloadUpdatesOnWifiOnly)
+        assertFalse(result.settings.scannerUseGoogleScanner)
+        assertEquals("AUTO", result.settings.scannerLastCategoryMode)
+        assertEquals("AUTO_ENHANCE", result.settings.scannerLastFilterType)
+        assertEquals("OFF", result.settings.scannerLastFlashMode)
+        assertFalse(result.settings.scannerAutoCaptureEnabled)
 
         val reEncoded = SettingsMigrationEngine.encodePreservingUnknownKeys(
             settings = result.settings.copy(autoCheckUpdatesOnLaunch = true),

@@ -73,6 +73,7 @@ import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.ImageWorkspaceRoute
 import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptxWorkspaceRoute
+import com.example.ui.navigation.ScannerRoute
 import com.example.ui.navigation.SpreadsheetWorkspaceRoute
 import com.example.ui.navigation.TextCodeWorkspaceRoute
 import com.example.ui.navigation.ToolsHubRoute
@@ -409,6 +410,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingComposerImages = MutableStateFlow<List<Pair<String, File>>>(emptyList())
     val pendingComposerImages: StateFlow<List<Pair<String, File>>> = _pendingComposerImages.asStateFlow()
+
+    private val _pendingScannerImportUris = MutableStateFlow<List<Uri>>(emptyList())
+    val pendingScannerImportUris: StateFlow<List<Uri>> = _pendingScannerImportUris.asStateFlow()
 
     private val _isViewingProtectedPdf = MutableStateFlow(false)
     val isViewingProtectedPdf: StateFlow<Boolean> = _isViewingProtectedPdf.asStateFlow()
@@ -1372,6 +1376,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         uri = uri,
                         intentFlags = parsed.intentFlags
                     )
+                }
+                if (parsed.isScanWithPaperly) {
+                    openImagesInScanner(
+                        uris = parsed.uris,
+                        isColdExternalLaunch = !isWarmNewIntent
+                    )
+                    return
                 }
                 val pushPrev = isWarmNewIntent && _activeSession.value != null && !isCurrentlyOnHome
                 if (!isWarmNewIntent) {
@@ -2833,6 +2844,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideProtectedPdfsInRecentsAndScreenshots(enabled: Boolean) = viewModelScope.launch {
         prefsRepo.updateSettings { it.copy(hideProtectedPdfsInRecentsAndScreenshots = enabled) }
+    }
+
+    fun setScannerUseGoogleScanner(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(scannerUseGoogleScanner = enabled) }
+    }
+
+    fun setScannerLastCategoryMode(mode: String) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(scannerLastCategoryMode = mode) }
+    }
+
+    fun setScannerLastFilterType(filter: String) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(scannerLastFilterType = filter) }
+    }
+
+    fun setScannerLastFlashMode(flash: String) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(scannerLastFlashMode = flash) }
+    }
+
+    fun setScannerAutoCaptureEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(scannerAutoCaptureEnabled = enabled) }
+    }
+
+    fun consumePendingScannerImportUris(): List<Uri> {
+        val current = _pendingScannerImportUris.value
+        if (current.isNotEmpty()) {
+            _pendingScannerImportUris.value = emptyList()
+        }
+        return current
+    }
+
+    fun openImagesInScanner(
+        uris: List<Uri>,
+        isColdExternalLaunch: Boolean = false
+    ) {
+        if (uris.isEmpty()) return
+        _pendingScannerImportUris.value = uris
+        if (isColdExternalLaunch) {
+            _openedExternally.value = true
+            _coldStartRoute.value = ScannerRoute()
+            _isResolvingColdIntent.value = false
+        } else {
+            _navEvents.trySend(MainNavEvent.OpenScanner)
+        }
+    }
+
+    fun openCurrentImageInScanner() {
+        val s = _activeSession.value ?: return
+        val uri = if (s.workingFile.exists()) Uri.fromFile(s.workingFile) else s.sourceUri
+        if (uri != null) {
+            openImagesInScanner(listOf(uri), isColdExternalLaunch = false)
+        }
     }
 
     fun markWhatsNewSeen() = viewModelScope.launch {

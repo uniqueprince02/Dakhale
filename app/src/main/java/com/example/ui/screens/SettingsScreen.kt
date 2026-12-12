@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
@@ -566,6 +567,42 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+
+                // 5b. Document Scanner
+                GlassCard(
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency
+                ) {
+                    GlassSectionHeader(
+                        icon = Icons.Outlined.DocumentScanner,
+                        title = "Document Scanner",
+                        accent = accent
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Use Google's scanner when available",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Uses Google Play services on this device. Paperly's own scanner works fully offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = settings.scannerUseGoogleScanner,
+                            onCheckedChange = { mainVm.setScannerUseGoogleScanner(it) },
+                            modifier = Modifier.testTag("settings_google_scanner_switch")
+                        )
                     }
                 }
 

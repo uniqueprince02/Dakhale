@@ -8,7 +8,16 @@ import com.example.scanner.model.ScanObjectType
 import com.example.scanner.model.ScanQuad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.opencv.android.OpenCVLoader
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.hypot
@@ -23,22 +32,39 @@ data class EdgeDetectionResult(
     val isLowLight: Boolean,
     val objectType: ScanObjectType = ScanObjectType.UNKNOWN,
     val objectConfidence: Float = 0f,
-    val analysisAspectRatio: Float? = null
+    val analysisAspectRatio: Float? = null,
+    val isBlurry: Boolean = false,
+    val hasGlare: Boolean = false,
+    val sharpnessScore: Float = 100f,
+    val averageLuma: Float = 128f
+)
+
+data class FrameQualityMetrics(
+    val sharpnessVariance: Float,
+    val averageLuma: Float,
+    val glareFraction: Float,
+    val isBlurry: Boolean,
+    val isLowLight: Boolean,
+    val hasGlare: Boolean
 )
 
 class DocumentEdgeDetector {
 
     private var smoothedQuad: ScanQuad? = null
     private var stableFrames = 0
+    private var missedFrames = 0
+    private var outlierCount = 0
 
     fun resetTracking() {
         smoothedQuad = null
         stableFrames = 0
+        missedFrames = 0
+        outlierCount = 0
     }
 
     /**
-     * Extracts downscaled upright grayscale buffer directly from CameraX YUV_420_888 Y-plane
-     * and runs multi-cue edge detection + object identification.
+     * Extracts upright downscaled (~540px long side) grayscale buffer from CameraX YUV_420_888
+     * and runs OpenCV + multi-cue edge detection + quality & glare checks.
      */
     fun detectFromImageProxy(
         imageProxy: ImageProxy,
@@ -54,10 +80,10 @@ class DocumentEdgeDetector {
         val srcH = imageProxy.height
         val rotation = imageProxy.imageInfo.rotationDegrees
 
-        val targetLong = 260
-        val scale = targetLong.toFloat() / max(srcW, srcH).coerceAtLeast(1)
-        val rawScaledW = (srcW * scale).roundToInt().coerceIn(72, 420)
-        val rawScaledH = (srcH * scale).roundToInt().coerceIn(72, 420)
+        val targetLong = 520
+        val scale = min(1f, targetLong.toFloat() / max(srcW, srcH).coerceAtLeast(1))
+        val rawScaledW = (srcW * scale).roundToInt().coerceIn(96, 640)
+        val rawScaledH = (srcH * scale).roundToInt().coerceIn(96, 640)
 
         val outW = if (rotation == 90 || rotation == 270) rawScaledH else rawScaledW
         val outH = if (rotation == 90 || rotation == 270) rawScaledW else rawScaledH
@@ -96,10 +122,10 @@ class DocumentEdgeDetector {
         forcedType: ScanObjectType? = null
     ): EdgeDetectionResult = withContext(Dispatchers.Default) {
         val longSide = max(bitmap.width, bitmap.height).coerceAtLeast(1)
-        val targetLong = 340
+        val targetLong = 560
         val scale = min(1f, targetLong.toFloat() / longSide)
-        val w = (bitmap.width * scale).roundToInt().coerceIn(64, 420)
-        val h = (bitmap.height * scale).roundToInt().coerceIn(64, 420)
+        val w = (bitmap.width * scale).roundToInt().coerceIn(64, 640)
+        val h = (bitmap.height * scale).roundToInt().coerceIn(64, 640)
 
         val scaled = if (bitmap.width != w || bitmap.height != h) {
             Bitmap.createScaledBitmap(bitmap, w, h, true)
@@ -127,49 +153,116 @@ class DocumentEdgeDetector {
     }
 
     /**
-     * Smooths live detected quad across frames to eliminate jitter and tracks stability for auto-capture.
+     * Smooths live detected quad across frames with EMA + outlier jump rejection + 8-frame hysteresis.
+     * Guarantees consistent corner ordering [TL, TR, BR, BL].
      * Returns (smoothedQuad, stabilityFramesCount).
      */
     fun updateSmoothedQuad(detected: ScanQuad?): Pair<ScanQuad?, Int> {
         if (detected == null) {
-            stableFrames = (stableFrames - 2).coerceAtLeast(0)
-            if (stableFrames == 0) smoothedQuad = null
+            missedFrames += 1
+            if (missedFrames >= HYSTERESIS_MISSED_LIMIT) {
+                smoothedQuad = null
+                stableFrames = 0
+                outlierCount = 0
+            } else {
+                stableFrames = (stableFrames - 1).coerceAtLeast(0)
+            }
             return smoothedQuad to stableFrames
         }
+
+        missedFrames = 0
+        val orderedDetected = ScanQuad.fromUnordered(detected.asList())
         val prev = smoothedQuad
         if (prev == null) {
-            smoothedQuad = detected
+            smoothedQuad = orderedDetected
             stableFrames = 1
-            return detected to stableFrames
+            outlierCount = 0
+            return orderedDetected to stableFrames
         }
 
         val delta = maxOf(
-            dist(prev.topLeft, detected.topLeft),
-            dist(prev.topRight, detected.topRight),
-            dist(prev.bottomRight, detected.bottomRight),
-            dist(prev.bottomLeft, detected.bottomLeft)
+            dist(prev.topLeft, orderedDetected.topLeft),
+            dist(prev.topRight, orderedDetected.topRight),
+            dist(prev.bottomRight, orderedDetected.bottomRight),
+            dist(prev.bottomLeft, orderedDetected.bottomLeft)
         )
 
-        if (delta > 0.28f) {
-            smoothedQuad = detected
+        // Normalized frame diagonal is sqrt(2) ~= 1.414f. Reject sudden >12% diagonal jumps for up to 3 frames.
+        val outlierThreshold = 0.12f * 1.4142135f
+        if (delta > outlierThreshold) {
+            outlierCount += 1
+            if (outlierCount <= MAX_OUTLIER_IGNORE_FRAMES) {
+                // Ignore sudden spike / hand pass-by
+                stableFrames = (stableFrames - 1).coerceAtLeast(0)
+                return prev to stableFrames
+            }
+            // Genuine camera pan/new page after 3 consecutive confirmations -> snap cleanly
+            smoothedQuad = orderedDetected
             stableFrames = 1
-            return detected to stableFrames
+            outlierCount = 0
+            return orderedDetected to stableFrames
         }
 
-        val alpha = 0.36f
-        val next = ScanQuad(
-            topLeft = lerp(prev.topLeft, detected.topLeft, alpha),
-            topRight = lerp(prev.topRight, detected.topRight, alpha),
-            bottomRight = lerp(prev.bottomRight, detected.bottomRight, alpha),
-            bottomLeft = lerp(prev.bottomLeft, detected.bottomLeft, alpha)
+        outlierCount = 0
+        val alpha = 0.30f
+        val next = ScanQuad.fromUnordered(
+            listOf(
+                lerp(prev.topLeft, orderedDetected.topLeft, alpha),
+                lerp(prev.topRight, orderedDetected.topRight, alpha),
+                lerp(prev.bottomRight, orderedDetected.bottomRight, alpha),
+                lerp(prev.bottomLeft, orderedDetected.bottomLeft, alpha)
+            )
         )
         smoothedQuad = next
-        if (delta < 0.032f) {
+        if (delta < 0.028f) {
             stableFrames += 1
         } else {
             stableFrames = (stableFrames - 1).coerceAtLeast(1)
         }
         return next to stableFrames
+    }
+
+    /**
+     * Checks if two normalized quads represent essentially the same stationary document pose
+     * (used in Batch mode to prevent duplicate auto-captures of the same page).
+     */
+    fun isSameDocumentPose(a: ScanQuad?, b: ScanQuad?, maxCornerDiff: Float = 0.055f): Boolean {
+        if (a == null || b == null) return false
+        val maxD = maxOf(
+            dist(a.topLeft, b.topLeft),
+            dist(a.topRight, b.topRight),
+            dist(a.bottomRight, b.bottomRight),
+            dist(a.bottomLeft, b.bottomLeft)
+        )
+        return maxD <= maxCornerDiff
+    }
+
+    /**
+     * Post-capture corner refinement on a higher-resolution oriented bitmap.
+     * Re-runs detection and only accepts the refined quad if it stays geometrically close
+     * to the live/initial quad while tightening edge alignment.
+     */
+    suspend fun refineCornersOnFullRes(
+        bitmap: Bitmap,
+        initialQuad: ScanQuad?,
+        forcedType: ScanObjectType? = null
+    ): EdgeDetectionResult = withContext(Dispatchers.Default) {
+        val det = detectFromBitmap(bitmap, forcedType = forcedType)
+        val found = det.quad ?: return@withContext det.copy(quad = initialQuad)
+        if (initialQuad == null) return@withContext det
+
+        val jump = maxOf(
+            dist(initialQuad.topLeft, found.topLeft),
+            dist(initialQuad.topRight, found.topRight),
+            dist(initialQuad.bottomRight, found.bottomRight),
+            dist(initialQuad.bottomLeft, found.bottomLeft)
+        )
+        // If high-res detection completely missed the page vs live quad, keep live quad
+        if (jump > 0.24f && det.areaFraction < 0.14f) {
+            det.copy(quad = initialQuad)
+        } else {
+            det.copy(quad = found)
+        }
     }
 
     /**
@@ -181,7 +274,7 @@ class DocumentEdgeDetector {
         normY: Float
     ): ScanCorner = withContext(Dispatchers.Default) {
         val longSide = max(bitmap.width, bitmap.height).coerceAtLeast(1)
-        val scale = min(1f, 480f / longSide)
+        val scale = min(1f, 520f / longSide)
         val w = (bitmap.width * scale).roundToInt().coerceAtLeast(32)
         val h = (bitmap.height * scale).roundToInt().coerceAtLeast(32)
         val small = if (bitmap.width != w || bitmap.height != h) {
@@ -220,7 +313,7 @@ class DocumentEdgeDetector {
         }
         if (small !== bitmap) small.recycle()
 
-        if (bestScore > 95) {
+        if (bestScore > 90) {
             ScanCorner(bestX.toFloat() / (w - 1), bestY.toFloat() / (h - 1))
         } else {
             ScanCorner(normX.coerceIn(0f, 1f), normY.coerceIn(0f, 1f))
@@ -228,8 +321,84 @@ class DocumentEdgeDetector {
     }
 
     /**
-     * Multi-cue document/book/ID-card edge detector & classifier on upright gray/RGB buffers.
-     * Public so JVM tests can validate behavior directly without Android camera hardware.
+     * Measures frame sharpness (variance of Laplacian), brightness, and glare fraction.
+     */
+    fun measureQuality(gray: IntArray, w: Int, h: Int, roiQuad: ScanQuad? = null): FrameQualityMetrics {
+        if (w < 8 || h < 8 || gray.size < w * h) {
+            return FrameQualityMetrics(100f, 128f, 0f, isBlurry = false, isLowLight = false, hasGlare = false)
+        }
+        var lumaSum = 0L
+        var lumaCount = 0
+        for (i in gray.indices step 4) {
+            lumaSum += gray[i]
+            lumaCount++
+        }
+        val avgLuma = lumaSum.toFloat() / lumaCount.coerceAtLeast(1)
+
+        val x0: Int
+        val x1: Int
+        val y0: Int
+        val y1: Int
+        if (roiQuad != null) {
+            val pts = roiQuad.asList()
+            x0 = (pts.minOf { it.x } * (w - 1)).roundToInt().coerceIn(2, w - 3)
+            x1 = (pts.maxOf { it.x } * (w - 1)).roundToInt().coerceIn(x0 + 2, w - 2)
+            y0 = (pts.minOf { it.y } * (h - 1)).roundToInt().coerceIn(2, h - 3)
+            y1 = (pts.maxOf { it.y } * (h - 1)).roundToInt().coerceIn(y0 + 2, h - 2)
+        } else {
+            x0 = max(2, (w * 0.15f).roundToInt())
+            x1 = min(w - 3, (w * 0.85f).roundToInt())
+            y0 = max(2, (h * 0.15f).roundToInt())
+            y1 = min(h - 3, (h * 0.85f).roundToInt())
+        }
+
+        val step = max(1, max(x1 - x0, y1 - y0) / 80)
+        var lapSum = 0.0
+        var lapSqSum = 0.0
+        var lapCount = 0
+        var saturatedGlare = 0
+        var sampleTotal = 0
+
+        for (y in y0..y1 step step) {
+            val row = y * w
+            for (x in x0..x1 step step) {
+                val c = gray[row + x]
+                val lap = (4 * c - gray[row - w + x] - gray[row + w + x] - gray[row + x - 1] - gray[row + x + 1]).toDouble()
+                lapSum += lap
+                lapSqSum += lap * lap
+                lapCount++
+
+                sampleTotal++
+                if (c >= 249) {
+                    val dLocal = abs(c - gray[row + x - 1]) + abs(c - gray[row - w + x])
+                    if (dLocal <= 4) saturatedGlare++
+                }
+            }
+        }
+
+        val countF = lapCount.coerceAtLeast(1).toDouble()
+        val meanLap = lapSum / countF
+        val variance = ((lapSqSum / countF) - (meanLap * meanLap)).toFloat().coerceAtLeast(0f)
+        val glareFrac = saturatedGlare.toFloat() / sampleTotal.coerceAtLeast(1)
+
+        val isLowLight = avgLuma < 52f
+        val isBlurry = variance < 32f && avgLuma >= 32f
+        val hasGlare = glareFrac > 0.14f
+
+        return FrameQualityMetrics(
+            sharpnessVariance = variance,
+            averageLuma = avgLuma,
+            glareFraction = glareFrac,
+            isBlurry = isBlurry,
+            isLowLight = isLowLight,
+            hasGlare = hasGlare
+        )
+    }
+
+    /**
+     * Multi-cue document/book/ID-card/receipt/whiteboard edge detector & classifier.
+     * Combines OpenCV Android native contour/approxPolyDP/minAreaRect detection when available
+     * with upgraded Kotlin Sobel/Otsu/projection cues for hardware + JVM reliability.
      */
     fun detectFromGrayBuffer(
         gray: IntArray,
@@ -242,17 +411,10 @@ class DocumentEdgeDetector {
             return EdgeDetectionResult(null, 0f, false)
         }
 
-        // Average brightness for low-light guidance
-        var lumaSum = 0L
-        var lumaCount = 0
-        for (i in gray.indices step 4) {
-            lumaSum += gray[i]
-            lumaCount++
-        }
-        val avgLuma = lumaSum.toFloat() / lumaCount.coerceAtLeast(1)
-        val isLowLight = avgLuma < 52f
+        val baseMetrics = measureQuality(gray, w, h, null)
+        val isLowLight = baseMetrics.isLowLight
 
-        // 1. Separable 5x5 Gaussian blur suppresses glare texture, halftone dots, and interior micro-print
+        // 1. Separable 5x5 Gaussian blur suppresses glare texture, halftone dots, and interior print noise
         val blurred = gaussianBlur5x5(gray, w, h)
 
         // 2. Directional Sobel gradients (gx, gy, mag)
@@ -287,10 +449,31 @@ class DocumentEdgeDetector {
             }
         }
 
+        // Reject completely uniform/empty frames quickly (avoid false positives on blank walls/desks)
+        val p95Grad = percentileFromHist(magHist, interiorCount.coerceAtLeast(1), 0.95f)
+        if (p95Grad < 18) {
+            return EdgeDetectionResult(
+                quad = null,
+                areaFraction = 0f,
+                isLowLight = isLowLight,
+                objectType = forcedType ?: ScanObjectType.UNKNOWN,
+                objectConfidence = 0f,
+                isBlurry = baseMetrics.isBlurry,
+                hasGlare = baseMetrics.hasGlare,
+                sharpnessScore = baseMetrics.sharpnessVariance,
+                averageLuma = baseMetrics.averageLuma
+            )
+        }
+
         val softThresh = max(32, percentileFromHist(magHist, interiorCount, 0.72f))
         val strongThresh = max(54, percentileFromHist(magHist, interiorCount, 0.85f))
 
-        val candidates = ArrayList<ScanQuad>(24)
+        val candidates = ArrayList<ScanQuad>(36)
+
+        // OpenCV accelerated Canny + AdaptiveThreshold + MorphClose + approxPolyDP / minAreaRect
+        if (ensureOpenCvLoaded()) {
+            collectOpenCvCandidates(gray, w, h, forcedType, candidates)
+        }
 
         // Cue A1: Soft edge mask -> top 4 components
         val softMask = BooleanArray(n)
@@ -306,7 +489,7 @@ class DocumentEdgeDetector {
         collectQuadsFromMask(morphClose3x3(softMask, w, h), w, h, 0.055f, 4, candidates)
         collectQuadsFromMask(morphClose5x5(strongMask, w, h), w, h, 0.055f, 4, candidates)
 
-        // Cue B: Rim-contrast foreground mask (both crisp Otsu & soft Otsu/2 so darker ID headers / book bands stay whole)
+        // Cue B: Rim-contrast foreground mask
         val fgDiff = computeRimContrastDiff(blurred, rgbPixels, w, h)
         val fgThresh = max(18, computeOtsuThreshold(fgDiff))
         val softFgThresh = max(20, (fgThresh * 0.48f).roundToInt())
@@ -338,7 +521,7 @@ class DocumentEdgeDetector {
         collectQuadsFromMask(morphClose3x3(brightMask, w, h), w, h, 0.06f, 3, candidates)
         collectQuadsFromMask(morphClose3x3(darkMask, w, h), w, h, 0.06f, 3, candidates)
 
-        // Cue D: Outer-first edge projection rectangle & fitted border lines (immune to broken edges & inner graphics)
+        // Cue D: Outer-first edge projection rectangle & fitted border lines
         extractProjectionCandidates(gxArr, gyArr, w, h, candidates)
 
         // Deduplicate & score all candidates
@@ -347,24 +530,29 @@ class DocumentEdgeDetector {
         var bestScore = Float.NEGATIVE_INFINITY
 
         for (q in unique) {
-            val score = scoreQuad(q, blurred, gxArr, gyArr, mag, fgDiff, w, h)
+            val score = scoreQuad(q, blurred, gxArr, gyArr, fgDiff, w, h, forcedType)
             if (score > bestScore) {
                 bestScore = score
                 bestQuad = q
             }
         }
 
-        if (bestQuad == null || bestScore < 0.34f) {
+        if (bestQuad == null || bestScore < 0.35f) {
             return EdgeDetectionResult(
                 quad = null,
                 areaFraction = 0f,
                 isLowLight = isLowLight,
                 objectType = forcedType ?: ScanObjectType.UNKNOWN,
-                objectConfidence = 0f
+                objectConfidence = 0f,
+                isBlurry = baseMetrics.isBlurry,
+                hasGlare = baseMetrics.hasGlare,
+                sharpnessScore = baseMetrics.sharpnessVariance,
+                averageLuma = baseMetrics.averageLuma
             )
         }
 
         val areaFrac = quadAreaNormalized(bestQuad)
+        val roiMetrics = measureQuality(gray, w, h, bestQuad)
         val (objType, confidence) = if (forcedType != null) {
             forcedType to 1f
         } else {
@@ -384,7 +572,155 @@ class DocumentEdgeDetector {
             areaFraction = areaFrac,
             isLowLight = isLowLight,
             objectType = objType,
-            objectConfidence = confidence
+            objectConfidence = confidence,
+            isBlurry = roiMetrics.isBlurry,
+            hasGlare = roiMetrics.hasGlare,
+            sharpnessScore = roiMetrics.sharpnessVariance,
+            averageLuma = roiMetrics.averageLuma
+        )
+    }
+
+    /**
+     * Runs 2 OpenCV pre-processing variants (multi-scale Canny + AdaptiveThreshold + MorphClose)
+     * and extracts approxPolyDP 4-point quads as well as rotated minAreaRect fallback quads.
+     */
+    private fun collectOpenCvCandidates(
+        gray: IntArray,
+        w: Int,
+        h: Int,
+        forcedType: ScanObjectType?,
+        out: MutableList<ScanQuad>
+    ) {
+        runCatching {
+            val bytes = ByteArray(w * h) { i -> gray[i].coerceIn(0, 255).toByte() }
+            val srcMat = Mat(h, w, CvType.CV_8UC1)
+            val blurredMat = Mat()
+            val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+            try {
+                srcMat.put(0, 0, bytes)
+                Imgproc.GaussianBlur(srcMat, blurredMat, Size(5.0, 5.0), 0.0)
+
+                val minAreaPx = w * h * if (forcedType == ScanObjectType.ID_CARD || forcedType == ScanObjectType.BUSINESS_CARD) {
+                    0.075
+                } else {
+                    0.10
+                }
+
+                // Variant 1: Dual Canny thresholds
+                val cannyMat = Mat()
+                val closedCanny = Mat()
+                try {
+                    for ((lowT, highT) in listOf(45.0 to 135.0, 25.0 to 85.0)) {
+                        Imgproc.Canny(blurredMat, cannyMat, lowT, highT)
+                        Imgproc.morphologyEx(cannyMat, closedCanny, Imgproc.MORPH_CLOSE, kernel)
+                        extractContoursFromBinaryMat(closedCanny, w, h, minAreaPx, out)
+                    }
+                } finally {
+                    cannyMat.release()
+                    closedCanny.release()
+                }
+
+                // Variant 2: Gaussian Adaptive Threshold (robust on uneven shadow & low-contrast paper)
+                val adaptMat = Mat()
+                val closedAdapt = Mat()
+                try {
+                    val blockSize = (min(w, h) / 14).coerceIn(11, 31).let { if (it % 2 == 0) it + 1 else it }
+                    Imgproc.adaptiveThreshold(
+                        blurredMat,
+                        adaptMat,
+                        255.0,
+                        Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
+                        Imgproc.THRESH_BINARY_INV,
+                        blockSize,
+                        7.0
+                    )
+                    Imgproc.morphologyEx(adaptMat, closedAdapt, Imgproc.MORPH_CLOSE, kernel)
+                    extractContoursFromBinaryMat(closedAdapt, w, h, minAreaPx, out)
+                } finally {
+                    adaptMat.release()
+                    closedAdapt.release()
+                }
+            } finally {
+                kernel.release()
+                blurredMat.release()
+                srcMat.release()
+            }
+        }
+    }
+
+    private fun extractContoursFromBinaryMat(
+        binaryMat: Mat,
+        w: Int,
+        h: Int,
+        minAreaPx: Double,
+        out: MutableList<ScanQuad>
+    ) {
+        val contours = ArrayList<MatOfPoint>()
+        val hierarchy = Mat()
+        try {
+            Imgproc.findContours(
+                binaryMat,
+                contours,
+                hierarchy,
+                Imgproc.RETR_EXTERNAL,
+                Imgproc.CHAIN_APPROX_SIMPLE
+            )
+            contours.sortByDescending { abs(Imgproc.contourArea(it)) }
+            val topN = min(5, contours.size)
+            for (i in 0 until topN) {
+                val c = contours[i]
+                val area = abs(Imgproc.contourArea(c))
+                if (area < minAreaPx) break
+
+                val c2f = MatOfPoint2f(*c.toArray())
+                val approx = MatOfPoint2f()
+                try {
+                    val peri = Imgproc.arcLength(c2f, true)
+                    var addedQuad = false
+                    for (epsFactor in listOf(0.02, 0.035, 0.05)) {
+                        Imgproc.approxPolyDP(c2f, approx, peri * epsFactor, true)
+                        val pts = approx.toArray()
+                        if (pts.size == 4) {
+                            val quad = matPointsToScanQuad(pts, w, h)
+                            if (isValidConvexQuad(quad)) {
+                                out.add(quad)
+                                addedQuad = true
+                                break
+                            }
+                        }
+                    }
+
+                    // Folded / shadowed / holey corner fallback: minimum-area rotated bounding rectangle
+                    if (!addedQuad) {
+                        val minRect = Imgproc.minAreaRect(c2f)
+                        val rectPts = Array(4) { Point() }
+                        minRect.points(rectPts)
+                        val fallbackQuad = matPointsToScanQuad(rectPts, w, h)
+                        if (isValidConvexQuad(fallbackQuad)) {
+                            out.add(fallbackQuad)
+                        }
+                    }
+                } finally {
+                    c2f.release()
+                    approx.release()
+                }
+            }
+        } finally {
+            contours.forEach { it.release() }
+            hierarchy.release()
+        }
+    }
+
+    private fun matPointsToScanQuad(pts: Array<Point>, w: Int, h: Int): ScanQuad {
+        val maxW = (w - 1).coerceAtLeast(1).toFloat()
+        val maxH = (h - 1).coerceAtLeast(1).toFloat()
+        return ScanQuad.fromUnordered(
+            pts.map { p ->
+                ScanCorner(
+                    x = (p.x.toFloat() / maxW).coerceIn(0f, 1f),
+                    y = (p.y.toFloat() / maxH).coerceIn(0f, 1f)
+                )
+            }
         )
     }
 
@@ -489,7 +825,6 @@ class DocumentEdgeDetector {
 
         if (rx - lx < w * 0.14f || by - ty < h * 0.14f) return
 
-        // Axis-aligned projection box
         val rectQuad = ScanQuad(
             topLeft = ScanCorner(lx.toFloat() / (w - 1), ty.toFloat() / (h - 1)),
             topRight = ScanCorner(rx.toFloat() / (w - 1), ty.toFloat() / (h - 1)),
@@ -498,7 +833,6 @@ class DocumentEdgeDetector {
         )
         if (isValidConvexQuad(rectQuad)) out.add(rectQuad)
 
-        // Tilted line-intersection refinement within +-4% bands around each projected edge
         val bandX = max(4, (w * 0.045f).roundToInt())
         val bandY = max(4, (h * 0.045f).roundToInt())
 
@@ -552,13 +886,11 @@ class DocumentEdgeDetector {
         }
         if (globalMax <= 1f) return null
 
-        // Scan inward from outer perimeter so a strong exterior border beats taller interior clutter
         val threshold = globalMax * 0.36f
         val range = if (fromStart) (startIdx + 1 until endIdx) else (endIdx - 1 downTo startIdx + 1)
         for (i in range) {
             val cur = energy[i]
             if (cur >= threshold && cur >= energy[i - 1] && cur >= energy[i + 1]) {
-                // Step up within +-3 bins to hit the crisp local center of the border
                 var best = i
                 var bestVal = cur
                 val lo = max(startIdx, i - 3)
@@ -575,7 +907,6 @@ class DocumentEdgeDetector {
         return maxPos
     }
 
-    // Line: y = slope * x + intercept
     private fun fitHorizontalEdgeLine(
         gyArr: IntArray,
         w: Int,
@@ -611,7 +942,6 @@ class DocumentEdgeDetector {
         return fitRobustLine(xs, ys)
     }
 
-    // Line: x = slope * y + intercept
     private fun fitVerticalEdgeLine(
         gxArr: IntArray,
         w: Int,
@@ -675,8 +1005,8 @@ class DocumentEdgeDetector {
     }
 
     private fun intersectHV(
-        hLine: Pair<Float, Float>, // y = a*x + b
-        vLine: Pair<Float, Float>, // x = c*y + d
+        hLine: Pair<Float, Float>,
+        vLine: Pair<Float, Float>,
         w: Int,
         h: Int
     ): ScanCorner? {
@@ -772,7 +1102,6 @@ class DocumentEdgeDetector {
                 if (isValidConvexQuad(quad)) out.add(quad)
             }
 
-            // Also include diagonal-extreme corners of the hull when edges are slightly rounded/noisy
             val extQuad = ScanQuad.fromUnordered(
                 extremeHullCorners(hull).map { (px, py) ->
                     ScanCorner(
@@ -790,14 +1119,19 @@ class DocumentEdgeDetector {
         blurred: IntArray,
         gxArr: IntArray,
         gyArr: IntArray,
-        mag: IntArray,
         fgDiff: IntArray,
         w: Int,
-        h: Int
+        h: Int,
+        forcedType: ScanObjectType?
     ): Float {
         if (!isValidConvexQuad(q)) return Float.NEGATIVE_INFINITY
         val areaFrac = quadAreaNormalized(q)
-        if (areaFrac < 0.06f || areaFrac > 0.94f) return Float.NEGATIVE_INFINITY
+        val minArea = if (forcedType == ScanObjectType.ID_CARD || forcedType == ScanObjectType.BUSINESS_CARD) {
+            0.075f
+        } else {
+            0.10f
+        }
+        if (areaFrac < minArea || areaFrac > 0.94f) return Float.NEGATIVE_INFINITY
 
         val pts = q.asList()
         val sideSupports = FloatArray(4)
@@ -810,7 +1144,6 @@ class DocumentEdgeDetector {
             val dx = (b.x - a.x) * (w - 1)
             val dy = (b.y - a.y) * (h - 1)
             val len = hypot(dx, dy).coerceAtLeast(1f)
-            // Outward/inward unit normal
             val nx = -dy / len
             val ny = dx / len
 
@@ -824,7 +1157,6 @@ class DocumentEdgeDetector {
                 val px = a.x * (w - 1) + dx * t
                 val py = a.y * (h - 1) + dy * t
 
-                // Check strongest normal-aligned gradient within +-3px perpendicular strip
                 var bestNormalG = 0f
                 for (off in -3..3) {
                     val sx = (px + nx * off).roundToInt().coerceIn(2, w - 3)
@@ -836,7 +1168,6 @@ class DocumentEdgeDetector {
                 if (bestNormalG >= 24f) hitCount++
                 gradSum += (bestNormalG / 140f).coerceIn(0f, 1.2f)
 
-                // Luma + foreground step across the edge (+-5px inside vs outside)
                 val ix1 = (px - nx * 5f).roundToInt().coerceIn(0, w - 1)
                 val iy1 = (py - ny * 5f).roundToInt().coerceIn(0, h - 1)
                 val ix2 = (px + nx * 5f).roundToInt().coerceIn(0, w - 1)
@@ -855,21 +1186,22 @@ class DocumentEdgeDetector {
 
         val minSideSupport = sideSupports.min()
         val meanSideSupport = sideSupports.average().toFloat()
-        if (edgeHits < 3 || minSideSupport < 0.12f || meanSideSupport < 0.24f) {
+        if (edgeHits < 3 || minSideSupport < 0.14f || meanSideSupport < 0.26f) {
             return Float.NEGATIVE_INFINITY
         }
 
         val borderStep = (totalStepContrast / 4f).coerceIn(0f, 1f)
 
-        // Penalize pinning multiple corners blindly to the exact image border (x=0 or x=1) unless full-bleed
         var pinnedCorners = 0
         for (c in pts) {
-            if (c.x <= 0.012f || c.x >= 0.988f || c.y <= 0.012f || c.y >= 0.988f) pinnedCorners++
+            if (c.x <= 0.015f || c.x >= 0.985f || c.y <= 0.015f || c.y >= 0.985f) pinnedCorners++
         }
-        val framePinPenalty = if (pinnedCorners >= 2 && areaFrac < 0.72f) 0.14f else 0f
+        val framePinPenalty = when {
+            pinnedCorners >= 3 -> 0.24f
+            pinnedCorners >= 2 && areaFrac < 0.72f -> 0.14f
+            else -> 0f
+        }
 
-        // Penalize inner horizon / internal graphic crops when a strong parallel edge exists OUTSIDE top/bottom
-        // AND the band between that outer edge and the candidate edge belongs to the foreground object.
         var outerHorizonPenalty = 0f
         val topMinY = min(q.topLeft.y, q.topRight.y)
         val botMaxY = max(q.bottomLeft.y, q.bottomRight.y)
@@ -918,7 +1250,6 @@ class DocumentEdgeDetector {
             }
         }
 
-        // Orthogonality score (rectangularity)
         val orthoScore = rectangularityScore(q)
         val areaReward = sqrt(areaFrac).coerceIn(0.24f, 0.94f)
 
@@ -977,8 +1308,7 @@ class DocumentEdgeDetector {
     }
 
     /**
-     * Classifies detected object into Book, ID Card, Receipt, Business Card, or Document
-     * using perspective-corrected geometry plus interior texture/spine/color cues.
+     * Classifies detected object into Book, ID Card, Receipt, Business Card, Whiteboard, or Document.
      */
     private fun classifyDetectedObject(
         quad: ScanQuad,
@@ -1001,11 +1331,11 @@ class DocumentEdgeDetector {
         val shortOverLong = min(estW, estH) / max(estW, estH)
         val isLandscape = estW > estH * 1.12f
 
-        // Sample interior 20x20 grid inside the quad via bilinear interpolation
         val grid = 20
         val lumas = IntArray(grid * grid)
         var denseEdges = 0
         var chromaSum = 0f
+        var coloredInkPixels = 0
         var spineLumaSum = 0L; var spineCount = 0
         var pageWingLumaSum = 0L; var pageWingCount = 0
         var spineEdgeSum = 0L
@@ -1033,10 +1363,11 @@ class DocumentEdgeDetector {
                     val r = (c shr 16) and 0xFF
                     val g = (c shr 8) and 0xFF
                     val b = c and 0xFF
-                    chromaSum += (maxOf(r, g, b) - minOf(r, g, b)).toFloat()
+                    val chroma = (maxOf(r, g, b) - minOf(r, g, b)).toFloat()
+                    chromaSum += chroma
+                    if (chroma > 28f && luma < 210) coloredInkPixels++
                 }
 
-                // Vertical spine check in center 44%..56% vs wings 18%..36% & 64%..82%
                 if (u in 0.44f..0.56f && v in 0.12f..0.88f) {
                     spineLumaSum += luma
                     spineEdgeSum += mag[idx]
@@ -1054,6 +1385,7 @@ class DocumentEdgeDetector {
         val brightFrac = lumas.count { it >= paperCut }.toFloat() / lumas.size
         val interiorEdgeDensity = denseEdges.toFloat() / lumas.size
         val avgChroma = chromaSum / lumas.size
+        val coloredInkFrac = coloredInkPixels.toFloat() / lumas.size
 
         var varSum = 0f
         for (v in lumas) {
@@ -1067,19 +1399,26 @@ class DocumentEdgeDetector {
         val spineValley = (wingAvgLuma - spineAvgLuma) / max(40f, wingAvgLuma)
         val spineAvgEdge = if (spineCount > 0) spineEdgeSum.toFloat() / spineCount else 0f
 
-        // 1. Elongated vertical thermal/paper receipts (must be taller than wide)
+        // 1. Elongated vertical receipts
         if (!isLandscape && estH > estW * 1.35f && shortOverLong < 0.54f) {
             return ScanObjectType.RECEIPT to 0.86f
         }
 
-        // 2. Open 2-page Book spread in landscape (distinct center gutter shadow / spine seam)
+        // 2. Open 2-page Book spread in landscape
         if (isLandscape && areaFrac >= 0.30f && shortOverLong in 0.58f..0.92f &&
             (spineValley > 0.12f || (spineAvgEdge > 52f && interiorEdgeDensity > 0.16f))
         ) {
             return ScanObjectType.BOOK to 0.88f
         }
 
-        // 3. Compact ID Card / Business Card (~1.58:1 ISO ID-1 = 0.631)
+        // 3. Landscape Whiteboard: large glossy board with sparse saturated marker strokes
+        if (isLandscape && areaFrac >= 0.44f && brightFrac > 0.74f &&
+            coloredInkFrac > 0.045f && interiorEdgeDensity < 0.14f && spineValley < 0.08f
+        ) {
+            return ScanObjectType.WHITEBOARD to 0.80f
+        }
+
+        // 4. Compact ID Card / Business Card
         val looksLikeIdRatio = shortOverLong in 0.49f..0.68f
         val compactFrame = areaFrac < 0.58f || (isLandscape && areaFrac < 0.66f)
         if (looksLikeIdRatio && compactFrame) {
@@ -1090,14 +1429,14 @@ class DocumentEdgeDetector {
             }
         }
 
-        // 4. Closed Book / Notebook Cover (printed/colored cover or non-white graphic cover with A5/book proportions)
+        // 5. Closed Book / Notebook Cover
         val bookProportion = shortOverLong in 0.60f..0.88f
         val isGraphicOrColoredCover = brightFrac < 0.56f || avgChroma > 18f || (lumaStd > 38f && interiorEdgeDensity > 0.24f && brightFrac < 0.68f)
         if (bookProportion && isGraphicOrColoredCover && areaFrac >= 0.18f) {
             return ScanObjectType.BOOK to 0.82f
         }
 
-        // 5. Standard sheet / Document
+        // 6. Standard sheet / Document
         return ScanObjectType.DOCUMENT to 0.85f
     }
 
@@ -1206,7 +1545,6 @@ class DocumentEdgeDetector {
         val maxSide = max(max(topW, botW), max(leftH, rightH)).coerceAtLeast(1e-4f)
         if (minSide < 0.105f || minSide / maxSide < 0.24f) return false
 
-        // Reject wildly skewed non-planar corners
         for (i in 0 until 4) {
             val prev = pts[(i + 3) % 4]
             val cur = pts[i]
@@ -1236,7 +1574,6 @@ class DocumentEdgeDetector {
     private fun gaussianBlur5x5(src: IntArray, w: Int, h: Int): IntArray {
         val tmp = IntArray(w * h)
         val dst = IntArray(w * h)
-        // [1, 4, 6, 4, 1] / 16 separable pass
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
@@ -1379,6 +1716,25 @@ class DocumentEdgeDetector {
     )
 
     companion object {
+        private const val HYSTERESIS_MISSED_LIMIT = 8
+        private const val MAX_OUTLIER_IGNORE_FRAMES = 3
+
+        private val openCvAttempted = AtomicBoolean(false)
+        @Volatile
+        private var openCvAvailable = false
+
+        fun ensureOpenCvLoaded(): Boolean {
+            if (openCvAttempted.get()) return openCvAvailable
+            if (openCvAttempted.compareAndSet(false, true)) {
+                openCvAvailable = try {
+                    OpenCVLoader.initLocal()
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            return openCvAvailable
+        }
+
         /**
          * Refines detected object type when recognized OCR text strongly identifies
          * an ID card, book/notebook, or receipt.

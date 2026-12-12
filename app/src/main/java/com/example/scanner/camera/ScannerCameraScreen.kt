@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Size
@@ -27,8 +31,10 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,6 +46,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,10 +63,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -68,21 +74,28 @@ import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContactPage
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Exposure
+import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.GridOff
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -96,6 +109,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -124,9 +139,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -142,9 +160,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
 import com.example.scanner.model.CameraAccessState
 import com.example.scanner.model.CameraGuidance
 import com.example.scanner.model.ScanCategoryMode
+import com.example.scanner.model.ScanFlashMode
 import com.example.scanner.model.ScanObjectType
 import com.example.scanner.model.ScanQuad
 import com.example.scanner.model.ScannerStep
@@ -156,6 +176,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
 
 @Composable
 fun ScannerCameraStepScreen(
@@ -163,6 +186,9 @@ fun ScannerCameraStepScreen(
     scannerVm: ScannerViewModel,
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
+    onPersistCategoryMode: (ScanCategoryMode) -> Unit = {},
+    onPersistFlashMode: (ScanFlashMode) -> Unit = {},
+    onPersistAutoCapture: (Boolean) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -192,7 +218,6 @@ fun ScannerCameraStepScreen(
         }
     }
 
-    // Initial check & resume re-check (after returning from Settings)
     LaunchedEffect(Unit) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
@@ -262,6 +287,9 @@ fun ScannerCameraStepScreen(
                 scannerVm = scannerVm,
                 watermarkEnabled = watermarkEnabled,
                 onToggleWatermark = onToggleWatermark,
+                onPersistCategoryMode = onPersistCategoryMode,
+                onPersistFlashMode = onPersistFlashMode,
+                onPersistAutoCapture = onPersistAutoCapture,
                 onPickFromGallery = {
                     galleryLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -353,7 +381,7 @@ private fun PrePermissionScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "100% on-device. Photos and scans stay on your phone and are never uploaded anywhere.",
+                            text = "100% on-device. Scans stay on your phone and are never uploaded anywhere.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -384,7 +412,7 @@ private fun PrePermissionScreen(
                 ) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Upload from Gallery")
+                    Text("Import from gallery")
                 }
             }
         }
@@ -402,13 +430,13 @@ private fun CameraUnavailableFallbackScreen(
 ) {
     val (title, body) = when (state) {
         CameraAccessState.DENIED -> "Camera Permission Needed" to
-            "Camera access was declined. Allow camera access to scan documents live, or pick existing photos from your gallery."
+            "Camera access was declined. Allow camera access to scan documents live, or import photos from your gallery."
         CameraAccessState.PERMANENTLY_DENIED -> "Enable Camera in Settings" to
             "Camera permission is turned off. Open Phone Settings -> Permissions -> Camera and set to Allow, then return to Paperly."
         CameraAccessState.NO_CAMERA -> "No Camera Detected" to
             "This device doesn't report an available camera. You can still scan and straighten photos imported from your gallery."
         CameraAccessState.CAMERA_BUSY -> "Camera Is Busy" to
-            "Another app is currently using the camera. Close the other camera app and tap Retry, or pick photos from your gallery."
+            "Another app is currently using the camera. Close the other camera app and tap Retry, or import photos from your gallery."
         else -> "Camera Unavailable" to
             (detail ?: "Unable to open the camera right now. You can retry or import document photos from your gallery.")
     }
@@ -494,7 +522,7 @@ private fun CameraUnavailableFallbackScreen(
                 ) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Upload from Gallery")
+                    Text("Import from gallery")
                 }
             }
         }
@@ -507,6 +535,9 @@ private fun LiveCameraCaptureView(
     scannerVm: ScannerViewModel,
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
+    onPersistCategoryMode: (ScanCategoryMode) -> Unit,
+    onPersistFlashMode: (ScanFlashMode) -> Unit,
+    onPersistAutoCapture: (Boolean) -> Unit,
     onPickFromGallery: () -> Unit,
     onShutterHaptic: () -> Unit,
     onClose: () -> Unit
@@ -521,7 +552,6 @@ private fun LiveCameraCaptureView(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            // FIT_CENTER ensures the entire sensor frame matches the normalized 0..1 overlay quad 1:1
             scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
@@ -539,9 +569,43 @@ private fun LiveCameraCaptureView(
     var isCapturing by remember { mutableStateOf(false) }
     var isPreviewStreaming by remember { mutableStateOf(false) }
     var showModePanel by remember { mutableStateOf(false) }
+    var showExposureSlider by remember { mutableStateOf(false) }
     var shutterSoundEnabled by rememberSaveable { mutableStateOf(true) }
     var shutterFlashTarget by remember { mutableFloatStateOf(0f) }
     var shutterPressedPulse by remember { mutableStateOf(false) }
+    var horizonRollDeg by remember { mutableFloatStateOf(0f) }
+
+    // Rotation sensor for subtle horizon level indicator
+    DisposableEffect(context) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        val listener = if (sensorManager != null && rotSensor != null) {
+            object : SensorEventListener {
+                private val rMat = FloatArray(9)
+                private val ori = FloatArray(3)
+                override fun onSensorChanged(event: SensorEvent) {
+                    if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+                        SensorManager.getRotationMatrixFromVector(rMat, event.values)
+                        SensorManager.getOrientation(rMat, ori)
+                        val deg = Math.toDegrees(ori[2].toDouble()).toFloat()
+                        horizonRollDeg = (horizonRollDeg * 0.72f + deg * 0.28f)
+                    } else if (event.sensor.type == Sensor.TYPE_GRAVITY) {
+                        val gx = event.values[0]
+                        val gy = event.values[1]
+                        val deg = Math.toDegrees(atan2(gx.toDouble(), gy.toDouble())).toFloat()
+                        horizonRollDeg = (horizonRollDeg * 0.72f + deg * 0.28f)
+                    }
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }.also { l ->
+                sensorManager.registerListener(l, rotSensor, SensorManager.SENSOR_DELAY_UI)
+            }
+        } else null
+        onDispose {
+            if (listener != null) sensorManager?.unregisterListener(listener)
+        }
+    }
 
     val shutterFlashAlpha by animateFloatAsState(
         targetValue = shutterFlashTarget,
@@ -583,6 +647,7 @@ private fun LiveCameraCaptureView(
             shutterPressedPulse = false
         }
         val destFile = scannerVm.createCaptureTempFile()
+        val capturedHint = uiState.liveQuad
         val outputOptions = ImageCapture.OutputFileOptions.Builder(destFile).build()
         cap.takePicture(
             outputOptions,
@@ -590,7 +655,7 @@ private fun LiveCameraCaptureView(
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                     isCapturing = false
-                    scannerVm.onPhotoCaptured(destFile)
+                    scannerVm.onPhotoCaptured(destFile, capturedHint)
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -601,14 +666,12 @@ private fun LiveCameraCaptureView(
         )
     }
 
-    // Auto-capture trigger from edge detector stability
     LaunchedEffect(Unit) {
         scannerVm.autoCaptureTrigger.collect {
             triggerCapture()
         }
     }
 
-    // Clear focus ring after brief display
     LaunchedEffect(focusRingPos) {
         if (focusRingPos != null) {
             delay(950)
@@ -616,7 +679,7 @@ private fun LiveCameraCaptureView(
         }
     }
 
-    // Bind / re-bind CameraX use cases cleanly after PreviewView attaches, and unbind on leave
+    // Bind CameraX: full-resolution CAPTURE_MODE_MAXIMIZE_QUALITY + 4:3 + ~520-640px ImageAnalysis
     DisposableEffect(lifecycleOwner, uiState.isFrontCamera, previewView) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         var providerRef: ProcessCameraProvider? = null
@@ -650,12 +713,7 @@ private fun LiveCameraCaptureView(
 
                     val captureResSelector = ResolutionSelector.Builder()
                         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                        .setResolutionStrategy(
-                            ResolutionStrategy(
-                                Size(1920, 1440),
-                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
-                            )
-                        )
+                        .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                         .build()
 
                     val analysisResSelector = ResolutionSelector.Builder()
@@ -674,7 +732,7 @@ private fun LiveCameraCaptureView(
                         .also { it.surfaceProvider = previewView.surfaceProvider }
 
                     val capture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                         .setResolutionSelector(captureResSelector)
                         .build()
 
@@ -692,7 +750,6 @@ private fun LiveCameraCaptureView(
                     val cam = try {
                         provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
                     } catch (_: IllegalArgumentException) {
-                        // Fallback for LIMITED/LEGACY devices that cannot run all 3 concurrent streams
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
                     }
@@ -700,11 +757,15 @@ private fun LiveCameraCaptureView(
                     imageCapture = capture
 
                     val zoom = cam.cameraInfo.zoomState.value
+                    val expState = cam.cameraInfo.exposureState
+                    val expRange = expState.exposureCompensationRange
                     scannerVm.updateHardwareCapabilities(
                         hasFlash = cam.cameraInfo.hasFlashUnit(),
                         hasFront = hasFront && hasBack,
                         minZoom = zoom?.minZoomRatio ?: 1f,
-                        maxZoom = zoom?.maxZoomRatio ?: 4f
+                        maxZoom = zoom?.maxZoomRatio ?: 4f,
+                        exposureMin = if (expState.isExposureCompensationSupported) expRange.lower else 0,
+                        exposureMax = if (expState.isExposureCompensationSupported) expRange.upper else 0
                     )
                 }.onFailure { err ->
                     val msg = err.message.orEmpty()
@@ -733,11 +794,28 @@ private fun LiveCameraCaptureView(
         }
     }
 
-    // Sync flash & zoom reactively
-    LaunchedEffect(uiState.flashEnabled, boundCamera) {
-        boundCamera?.let { cam ->
-            if (cam.cameraInfo.hasFlashUnit()) {
-                cam.cameraControl.enableTorch(uiState.flashEnabled)
+    // Sync 4-state Flash (Off, Auto, On, Torch), Zoom, and Exposure Compensation
+    LaunchedEffect(uiState.flashMode, boundCamera, imageCapture) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        val cap = imageCapture
+        if (cam.cameraInfo.hasFlashUnit()) {
+            when (uiState.flashMode) {
+                ScanFlashMode.OFF -> {
+                    cam.cameraControl.enableTorch(false)
+                    cap?.flashMode = ImageCapture.FLASH_MODE_OFF
+                }
+                ScanFlashMode.AUTO -> {
+                    cam.cameraControl.enableTorch(false)
+                    cap?.flashMode = ImageCapture.FLASH_MODE_AUTO
+                }
+                ScanFlashMode.ON -> {
+                    cam.cameraControl.enableTorch(false)
+                    cap?.flashMode = ImageCapture.FLASH_MODE_ON
+                }
+                ScanFlashMode.TORCH -> {
+                    cap?.flashMode = ImageCapture.FLASH_MODE_OFF
+                    cam.cameraControl.enableTorch(true)
+                }
             }
         }
     }
@@ -746,12 +824,49 @@ private fun LiveCameraCaptureView(
         boundCamera?.cameraControl?.setZoomRatio(uiState.zoomRatio)
     }
 
+    LaunchedEffect(uiState.exposureIndex, boundCamera) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        if (cam.cameraInfo.exposureState.isExposureCompensationSupported) {
+            cam.cameraControl.setExposureCompensationIndex(uiState.exposureIndex)
+        }
+    }
+
+    // 60fps Corner Interpolation for Google-Files-smooth live overlay
+    val targetQuad = if (uiState.smartScanEnabled) uiState.liveQuad else null
+    val hasQuad = targetQuad != null
+    val cornerSpec = tween<Offset>(durationMillis = 105, easing = LinearOutSlowInEasing)
+    val animTl by animateOffsetAsState(
+        targetValue = targetQuad?.let { Offset(it.topLeft.x, it.topLeft.y) } ?: Offset(0.08f, 0.08f),
+        animationSpec = cornerSpec,
+        label = "quadTL"
+    )
+    val animTr by animateOffsetAsState(
+        targetValue = targetQuad?.let { Offset(it.topRight.x, it.topRight.y) } ?: Offset(0.92f, 0.08f),
+        animationSpec = cornerSpec,
+        label = "quadTR"
+    )
+    val animBr by animateOffsetAsState(
+        targetValue = targetQuad?.let { Offset(it.bottomRight.x, it.bottomRight.y) } ?: Offset(0.92f, 0.92f),
+        animationSpec = cornerSpec,
+        label = "quadBR"
+    )
+    val animBl by animateOffsetAsState(
+        targetValue = targetQuad?.let { Offset(it.bottomLeft.x, it.bottomLeft.y) } ?: Offset(0.08f, 0.92f),
+        animationSpec = cornerSpec,
+        label = "quadBL"
+    )
+    val quadOverlayAlpha by animateFloatAsState(
+        targetValue = if (hasQuad) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "quadAlpha"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Center camera viewfinder matching the 4:3 stream aspect so edge quad aligns 1:1
+        // Center camera viewfinder matching the 4:3 stream aspect
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -769,7 +884,6 @@ private fun LiveCameraCaptureView(
                     .aspectRatio(targetAspect)
             }
 
-            // Camera Preview + Gestures (Pinch to zoom & Tap to focus)
             Box(
                 modifier = viewfinderModifier
                     .pointerInput(boundCamera) {
@@ -812,19 +926,13 @@ private fun LiveCameraCaptureView(
                     }
                 }
 
-                // Live Grid + Detected Document Quadrilateral + Focus Ring Canvas
-                val smoothAutoProgress by animateFloatAsState(
-                    targetValue = uiState.autoCaptureProgress,
-                    label = "autoCaptureRing"
-                )
-
+                // Live Grid + Horizon Level + Translucent Rounded Document Polygon + Focus Ring Canvas
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
 
-                    // Rule-of-thirds grid overlay
                     if (uiState.showGrid) {
-                        val gridColor = Color.White.copy(alpha = 0.25f)
+                        val gridColor = Color.White.copy(alpha = 0.22f)
                         val stroke = 1.dp.toPx()
                         drawLine(gridColor, Offset(w / 3f, 0f), Offset(w / 3f, h), stroke)
                         drawLine(gridColor, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), stroke)
@@ -832,41 +940,55 @@ private fun LiveCameraCaptureView(
                         drawLine(gridColor, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), stroke)
                     }
 
-                    // Live detected paper / book / ID quad (only when Pro Scan is ON)
-                    val quad: ScanQuad? = if (uiState.smartScanEnabled) uiState.liveQuad else null
-                    if (quad != null) {
-                        val pts = quad.asList().map { Offset(it.x * w, it.y * h) }
-                        val path = Path().apply {
-                            moveTo(pts[0].x, pts[0].y)
-                            lineTo(pts[1].x, pts[1].y)
-                            lineTo(pts[2].x, pts[2].y)
-                            lineTo(pts[3].x, pts[3].y)
-                            close()
+                    // Horizon level indicator when tilted mildly (within 25 deg of horizontal)
+                    if (abs(horizonRollDeg) < 25f && uiState.showGrid) {
+                        val isLevel = abs(horizonRollDeg) <= 2.2f
+                        val levelColor = if (isLevel) Color(0xFF4ADE80).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.45f)
+                        val cx = w / 2f
+                        val cy = h / 2f
+                        rotate(degrees = -horizonRollDeg, pivot = Offset(cx, cy)) {
+                            drawLine(
+                                color = levelColor,
+                                start = Offset(cx - 32.dp.toPx(), cy),
+                                end = Offset(cx + 32.dp.toPx(), cy),
+                                strokeWidth = if (isLevel) 2.2.dp.toPx() else 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
                         }
+                    }
+
+                    // Translucent brand-tinted rounded polygon highlight (Google Files-style smooth overlay)
+                    if (quadOverlayAlpha > 0.02f) {
+                        val pts = listOf(
+                            Offset(animTl.x * w, animTl.y * h),
+                            Offset(animTr.x * w, animTr.y * h),
+                            Offset(animBr.x * w, animBr.y * h),
+                            Offset(animBl.x * w, animBl.y * h)
+                        )
+                        val roundedQuad = buildRoundedQuadPath(pts, cornerRadiusPx = 14.dp.toPx())
                         drawPath(
-                            path = path,
-                            color = BurntOrange.copy(alpha = 0.22f)
+                            path = roundedQuad,
+                            color = BurntOrange.copy(alpha = 0.27f * quadOverlayAlpha)
                         )
                         drawPath(
-                            path = path,
-                            color = BurntOrange,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            path = roundedQuad,
+                            color = BurntOrange.copy(alpha = 0.95f * quadOverlayAlpha),
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                         pts.forEach { corner ->
                             drawCircle(
-                                color = Color.White,
-                                radius = 7.dp.toPx(),
+                                color = Color.White.copy(alpha = quadOverlayAlpha),
+                                radius = 5.5.dp.toPx(),
                                 center = corner
                             )
                             drawCircle(
-                                color = BurntOrange,
-                                radius = 5.dp.toPx(),
+                                color = BurntOrange.copy(alpha = quadOverlayAlpha),
+                                radius = 3.8.dp.toPx(),
                                 center = corner
                             )
                         }
                     }
 
-                    // Tap-to-focus indicator
                     focusRingPos?.let { pos ->
                         drawCircle(
                             color = Color.White,
@@ -875,9 +997,6 @@ private fun LiveCameraCaptureView(
                             style = Stroke(width = 2.dp.toPx())
                         )
                     }
-
-                    // Avoid unused read warning
-                    smoothAutoProgress.let {}
                 }
             }
         }
@@ -891,7 +1010,7 @@ private fun LiveCameraCaptureView(
             )
         }
 
-        // Top Bar: Liquid Glass Close, Guidance Pill, Front/Back Switch
+        // Top Bar: Close (X), Mode & Status Pill, Exposure + Front/Back Switch
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -919,6 +1038,7 @@ private fun LiveCameraCaptureView(
                     activeType == ScanObjectType.BOOK -> Icons.AutoMirrored.Filled.MenuBook
                     activeType == ScanObjectType.ID_CARD -> Icons.Default.Badge
                     activeType == ScanObjectType.RECEIPT -> Icons.AutoMirrored.Filled.ReceiptLong
+                    activeType == ScanObjectType.WHITEBOARD -> Icons.Default.Dashboard
                     activeType == ScanObjectType.BUSINESS_CARD -> Icons.Default.ContactPage
                     isDetectedLock -> Icons.Default.Description
                     else -> Icons.Default.DocumentScanner
@@ -927,7 +1047,7 @@ private fun LiveCameraCaptureView(
                     !uiState.smartScanEnabled -> "Pro Scan Off • Manual"
                     isDetectedLock && uiState.guidance == CameraGuidance.DOC_DETECTED -> activeType.detectedMessage
                     uiState.scanCategoryMode != ScanCategoryMode.AUTO && uiState.guidance == CameraGuidance.PLACE_DOC ->
-                        "${uiState.scanCategoryMode.label} mode • Align"
+                        "${uiState.scanCategoryMode.label} • Align page"
                     else -> uiState.guidance.message
                 }
 
@@ -937,7 +1057,7 @@ private fun LiveCameraCaptureView(
                     elevation = 10.dp,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 6.dp)
                         .clip(RoundedCornerShape(99.dp))
                         .clickable { showModePanel = !showModePanel }
                         .minimumInteractiveComponentSize()
@@ -965,21 +1085,71 @@ private fun LiveCameraCaptureView(
                         )
                         Icon(
                             imageVector = if (showModePanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = "Pro Scan options",
+                            contentDescription = "Scan modes & settings",
                             tint = Color.White.copy(alpha = 0.82f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
-                if (uiState.hasFrontCamera) {
-                    LiquidGlassCameraCircleButton(
-                        onClick = { scannerVm.toggleFrontBackCamera() },
-                        contentDescription = "Switch camera",
-                        icon = Icons.Default.Cameraswitch
-                    )
-                } else {
-                    Spacer(Modifier.size(48.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (uiState.exposureMaxIndex > uiState.exposureMinIndex) {
+                        LiquidGlassCameraCircleButton(
+                            onClick = { showExposureSlider = !showExposureSlider },
+                            contentDescription = "Exposure compensation",
+                            icon = Icons.Default.Exposure,
+                            accent = showExposureSlider || uiState.exposureIndex != 0,
+                            modifier = Modifier.testTag("camera_exposure_button")
+                        )
+                    }
+                    if (uiState.hasFrontCamera) {
+                        LiquidGlassCameraCircleButton(
+                            onClick = { scannerVm.toggleFrontBackCamera() },
+                            contentDescription = "Switch camera",
+                            icon = Icons.Default.Cameraswitch
+                        )
+                    }
+                }
+            }
+
+            // Optional Compact Exposure Compensation Slider
+            AnimatedVisibility(
+                visible = showExposureSlider && uiState.exposureMaxIndex > uiState.exposureMinIndex,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                LiquidGlassCameraSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    accentHighlighted = false,
+                    elevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "EV ${if (uiState.exposureIndex > 0) "+${uiState.exposureIndex}" else "${uiState.exposureIndex}"}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Slider(
+                            value = uiState.exposureIndex.toFloat(),
+                            onValueChange = { scannerVm.setExposureIndex(it.roundToInt()) },
+                            valueRange = uiState.exposureMinIndex.toFloat()..uiState.exposureMaxIndex.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = BurntOrange,
+                                activeTrackColor = BurntOrange,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { scannerVm.setExposureIndex(0) }) {
+                            Text("Reset", color = BurntOrange, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
 
@@ -1013,7 +1183,7 @@ private fun LiveCameraCaptureView(
                                 )
                                 Text(
                                     text = if (uiState.smartScanEnabled) {
-                                        "Auto-frames & identifies Book, ID Card, Document"
+                                        "Auto-frames Document, Book, ID Card, Receipt & Board"
                                     } else {
                                         "Off — capture full photo manually without edge lock"
                                     },
@@ -1044,7 +1214,10 @@ private fun LiveCameraCaptureView(
                                 ScanCategoryMode.entries.forEach { mode ->
                                     FilterChip(
                                         selected = uiState.scanCategoryMode == mode,
-                                        onClick = { scannerVm.setScanCategoryMode(mode) },
+                                        onClick = {
+                                            scannerVm.setScanCategoryMode(mode)
+                                            onPersistCategoryMode(mode)
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             containerColor = Color.White.copy(alpha = 0.10f),
                                             labelColor = Color.White,
@@ -1146,7 +1319,7 @@ private fun LiveCameraCaptureView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Tip: Pro Scan detects Documents, Books & ID Cards automatically. Tap the top pill to customize.",
+                            text = "Tip: Hold steady to auto-capture or tap the orange shutter. Tap the top pill for Book, ID Card, Receipt & Whiteboard modes.",
                             color = Color.White.copy(alpha = 0.94f),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
@@ -1159,16 +1332,43 @@ private fun LiveCameraCaptureView(
             }
         }
 
-        // Bottom Floating Liquid Glass Dock + Optional Zoom Pill
+        // Bottom Floating Liquid Glass Dock + Batch Strip + Auto-Capture Ring + Privacy Footer
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Brief Batch confirmation banner ("Page 2")
+            AnimatedVisibility(
+                visible = uiState.batchLastAddedBanner != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                LiquidGlassCameraSurface(
+                    shape = RoundedCornerShape(99.dp),
+                    accentHighlighted = true,
+                    elevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = BurntOrange, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = uiState.batchLastAddedBanner.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = uiState.zoomRatio > 1.05f,
                 enter = fadeIn(),
@@ -1193,6 +1393,100 @@ private fun LiveCameraCaptureView(
                 }
             }
 
+            // Batch thumbnail strip with Done pill when pages have been captured
+            AnimatedVisibility(
+                visible = uiState.pages.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                LiquidGlassCameraSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    accentHighlighted = false,
+                    elevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            uiState.pages.forEachIndexed { idx, p ->
+                                val thumbFile = p.enhancedPreviewFile ?: p.croppedPreviewFile ?: p.rawFile
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 36.dp, height = 46.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .border(1.5.dp, BurntOrange.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            scannerVm.selectPage(idx)
+                                            scannerVm.navigateToStep(ScannerStep.ENHANCE)
+                                        }
+                                ) {
+                                    AsyncImage(
+                                        model = thumbFile,
+                                        contentDescription = "Scanned page ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        color = BurntOrange,
+                                        shape = RoundedCornerShape(bottomEnd = 4.dp),
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Surface(
+                            color = BurntOrange,
+                            shape = RoundedCornerShape(99.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable { scannerVm.navigateToStep(ScannerStep.ENHANCE) }
+                                .testTag("camera_review_pages_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(containerColor = Color.White, contentColor = BurntOrange) {
+                                            Text("${uiState.pages.size}")
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "Review scanned pages",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text("Done", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+
             LiquidGlassCameraSurface(
                 shape = RoundedCornerShape(28.dp),
                 accentHighlighted = false,
@@ -1200,10 +1494,11 @@ private fun LiveCameraCaptureView(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Secondary toggles row reachable with one thumb (Pro Scan On/Off + Flash + Grid + Auto + Batch)
+                    // Preserved 5 thumb controls: Pro On/Off, 4-mode Flash, Grid, Auto, Batch (silent toggles)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1219,13 +1514,28 @@ private fun LiveCameraCaptureView(
                                 .testTag("camera_smart_toggle_chip"),
                             onClick = { scannerVm.toggleSmartScan() }
                         )
+                        val flashIcon = when (uiState.flashMode) {
+                            ScanFlashMode.OFF -> Icons.Default.FlashOff
+                            ScanFlashMode.AUTO -> Icons.Default.FlashAuto
+                            ScanFlashMode.ON -> Icons.Default.FlashOn
+                            ScanFlashMode.TORCH -> Icons.Default.FlashlightOn
+                        }
+                        val flashLabel = when (uiState.flashMode) {
+                            ScanFlashMode.OFF -> "Flash"
+                            ScanFlashMode.AUTO -> "Auto"
+                            ScanFlashMode.ON -> "Flash On"
+                            ScanFlashMode.TORCH -> "Torch"
+                        }
                         CameraToggleChip(
-                            icon = if (uiState.flashEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                            label = if (uiState.flashEnabled) "Flash On" else "Flash",
-                            active = uiState.flashEnabled,
+                            icon = flashIcon,
+                            label = flashLabel,
+                            active = uiState.flashMode != ScanFlashMode.OFF,
                             enabled = uiState.hasFlashUnit,
                             modifier = Modifier.weight(1f),
-                            onClick = { scannerVm.toggleFlash() }
+                            onClick = {
+                                val nextFlash = scannerVm.cycleFlashMode()
+                                onPersistFlashMode(nextFlash)
+                            }
                         )
                         CameraToggleChip(
                             icon = if (uiState.showGrid) Icons.Default.GridOn else Icons.Default.GridOff,
@@ -1241,7 +1551,10 @@ private fun LiveCameraCaptureView(
                             active = uiState.autoCaptureEnabled && uiState.smartScanEnabled,
                             enabled = uiState.smartScanEnabled,
                             modifier = Modifier.weight(1f),
-                            onClick = { scannerVm.toggleAutoCapture() }
+                            onClick = {
+                                val nextAuto = scannerVm.toggleAutoCapture()
+                                onPersistAutoCapture(nextAuto)
+                            }
                         )
                         CameraToggleChip(
                             icon = Icons.Default.Layers,
@@ -1253,7 +1566,7 @@ private fun LiveCameraCaptureView(
                         )
                     }
 
-                    // Primary Shutter Row: Liquid Glass Gallery | Luminous Shutter | Next Pages Pill
+                    // Google-Files-style Bottom Shutter Row: Gallery (bottom-left) | Big Shutter (center) | Auto-Capture Ring w/ Stop (bottom-right)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1272,25 +1585,24 @@ private fun LiveCameraCaptureView(
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Default.PhotoLibrary,
-                                    contentDescription = "Upload from gallery",
+                                    contentDescription = "Import from gallery",
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
 
-                        // Large Liquid Glass circular shutter button with auto-capture progress arc & capture pulse
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(82.dp)
+                                .size(80.dp)
                                 .scale(shutterScale)
                                 .clip(CircleShape)
                                 .background(
                                     Brush.radialGradient(
                                         colors = listOf(
-                                            Color.White.copy(alpha = 0.22f),
-                                            Color.White.copy(alpha = 0.08f)
+                                            Color.White.copy(alpha = 0.24f),
+                                            Color.White.copy(alpha = 0.09f)
                                         )
                                     ),
                                     CircleShape
@@ -1299,8 +1611,8 @@ private fun LiveCameraCaptureView(
                                     width = 1.25.dp,
                                     brush = Brush.verticalGradient(
                                         listOf(
-                                            Color.White.copy(alpha = 0.55f),
-                                            Color.White.copy(alpha = 0.14f)
+                                            Color.White.copy(alpha = 0.58f),
+                                            Color.White.copy(alpha = 0.16f)
                                         )
                                     ),
                                     shape = CircleShape
@@ -1308,22 +1620,6 @@ private fun LiveCameraCaptureView(
                                 .clickable(enabled = !isCapturing && !uiState.isBusy) { triggerCapture() }
                                 .testTag("camera_shutter_button")
                         ) {
-                            val progress = uiState.autoCaptureProgress
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawCircle(
-                                    color = Color.White.copy(alpha = 0.32f),
-                                    style = Stroke(width = 3.5.dp.toPx())
-                                )
-                                if (progress > 0.01f) {
-                                    drawArc(
-                                        color = BurntOrange,
-                                        startAngle = -90f,
-                                        sweepAngle = progress * 360f,
-                                        useCenter = false,
-                                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-                            }
                             Box(
                                 modifier = Modifier
                                     .size(62.dp)
@@ -1341,55 +1637,91 @@ private fun LiveCameraCaptureView(
                             )
                         }
 
-                        if (uiState.pages.isNotEmpty()) {
-                            Surface(
-                                color = BurntOrange,
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.55f),
-                                            Color.White.copy(alpha = 0.14f)
-                                        )
+                        // Bottom-right Auto-Capture clockwise progress ring (tap to cancel/pause or resume)
+                        val smoothProgress by animateFloatAsState(
+                            targetValue = if (uiState.autoCaptureEnabled && !uiState.autoCapturePausedByUser) {
+                                uiState.autoCaptureProgress
+                            } else 0f,
+                            animationSpec = tween(durationMillis = 120),
+                            label = "autoRingArc"
+                        )
+                        val autoActive = uiState.smartScanEnabled && uiState.autoCaptureEnabled && !uiState.autoCapturePausedByUser
+                        LiquidGlassCameraSurface(
+                            shape = CircleShape,
+                            accentHighlighted = autoActive && smoothProgress > 0.04f,
+                            elevation = 8.dp,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = uiState.smartScanEnabled) {
+                                    val wasOff = !uiState.autoCaptureEnabled
+                                    scannerVm.toggleAutoCapturePause()
+                                    if (wasOff) onPersistAutoCapture(true)
+                                }
+                                .testTag("camera_auto_ring_button")
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = if (autoActive) 0.28f else 0.14f),
+                                        style = Stroke(width = 3.dp.toPx())
                                     )
-                                ),
-                                shadowElevation = 10.dp,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .clickable { scannerVm.navigateToStep(ScannerStep.ENHANCE) }
-                                    .testTag("camera_review_pages_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(containerColor = Color.White, contentColor = BurntOrange) {
-                                                Text("${uiState.pages.size}")
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = "Review scanned pages",
-                                            tint = Color.White
+                                    if (smoothProgress > 0.01f) {
+                                        drawArc(
+                                            color = BurntOrange,
+                                            startAngle = -90f,
+                                            sweepAngle = smoothProgress * 360f,
+                                            useCenter = false,
+                                            style = Stroke(width = 3.6.dp.toPx(), cap = StrokeCap.Round)
                                         )
                                     }
-                                    Text("Next", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
+                                Icon(
+                                    imageVector = if (autoActive) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = if (autoActive) "Pause auto capture" else "Enable auto capture",
+                                    tint = if (autoActive) Color.White else Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
-                        } else {
-                            Spacer(Modifier.size(54.dp))
                         }
                     }
                 }
             }
+
+            Text(
+                text = "Scans stay on your device.",
+                color = Color.White.copy(alpha = 0.66f),
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center
+            )
         }
     }
+}
+
+private fun buildRoundedQuadPath(pts: List<Offset>, cornerRadiusPx: Float): Path {
+    val path = Path()
+    if (pts.size != 4) return path
+    val n = 4
+    for (i in 0 until n) {
+        val prev = pts[(i - 1 + n) % n]
+        val curr = pts[i]
+        val next = pts[(i + 1) % n]
+        val v1 = Offset(prev.x - curr.x, prev.y - curr.y)
+        val v2 = Offset(next.x - curr.x, next.y - curr.y)
+        val l1 = kotlin.math.hypot(v1.x, v1.y).coerceAtLeast(1f)
+        val l2 = kotlin.math.hypot(v2.x, v2.y).coerceAtLeast(1f)
+        val r = cornerRadiusPx.coerceAtMost(minOf(l1, l2) * 0.35f)
+        val pStart = Offset(curr.x + v1.x / l1 * r, curr.y + v1.y / l1 * r)
+        val pEnd = Offset(curr.x + v2.x / l2 * r, curr.y + v2.y / l2 * r)
+        if (i == 0) {
+            path.moveTo(pStart.x, pStart.y)
+        } else {
+            path.lineTo(pStart.x, pStart.y)
+        }
+        path.quadraticTo(curr.x, curr.y, pEnd.x, pEnd.y)
+    }
+    path.close()
+    return path
 }
 
 @Composable
@@ -1447,7 +1779,6 @@ private fun LiquidGlassCameraSurface(
             .clip(shape)
             .background(fillBrush, shape)
             .drawBehind {
-                // Specular upper glass sheen
                 drawRect(
                     brush = Brush.verticalGradient(
                         0f to Color.White.copy(alpha = if (accentHighlighted) 0.14f else 0.12f),
@@ -1471,11 +1802,12 @@ private fun LiquidGlassCameraCircleButton(
     onClick: () -> Unit,
     contentDescription: String,
     icon: ImageVector,
+    accent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LiquidGlassCameraSurface(
         shape = CircleShape,
-        accentHighlighted = false,
+        accentHighlighted = accent,
         elevation = 8.dp,
         modifier = modifier
             .size(48.dp)
@@ -1483,7 +1815,7 @@ private fun LiquidGlassCameraCircleButton(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, tint = Color.White)
+            Icon(icon, contentDescription = contentDescription, tint = if (accent) BurntOrange else Color.White)
         }
     }
 }

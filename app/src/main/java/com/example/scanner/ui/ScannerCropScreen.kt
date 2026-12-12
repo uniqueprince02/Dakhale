@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -172,6 +173,7 @@ fun ScannerCropStepScreen(
                                 ScanObjectType.BOOK,
                                 ScanObjectType.ID_CARD,
                                 ScanObjectType.RECEIPT,
+                                ScanObjectType.WHITEBOARD,
                                 ScanObjectType.BUSINESS_CARD
                             ).forEach { objType ->
                                 val isSel = draft.detectedObjectType == objType
@@ -285,6 +287,7 @@ fun ScannerCropStepScreen(
                     ScanObjectType.BOOK -> Icons.AutoMirrored.Filled.MenuBook
                     ScanObjectType.ID_CARD -> Icons.Default.Badge
                     ScanObjectType.RECEIPT -> Icons.AutoMirrored.Filled.ReceiptLong
+                    ScanObjectType.WHITEBOARD -> Icons.Default.Dashboard
                     ScanObjectType.BUSINESS_CARD -> Icons.Default.ContactPage
                     else -> Icons.Default.Description
                 }

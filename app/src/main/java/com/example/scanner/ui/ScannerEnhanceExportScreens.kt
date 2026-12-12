@@ -1,13 +1,24 @@
 package com.example.scanner.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,16 +27,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -36,40 +46,44 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowBackIosNew
-import androidx.compose.material.icons.filled.CallMerge
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -85,32 +99,37 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.model.OcrLanguage
-import com.example.model.PdfPageSize
-import com.example.scanner.model.ExportedScanResult
-import com.example.scanner.model.ScanExportFormat
+import com.example.scanner.model.AspectPreset
 import com.example.scanner.model.ScanFilterType
+import com.example.scanner.model.ScanObjectType
 import com.example.scanner.model.ScannedPage
 import com.example.scanner.model.ScannerStep
 import com.example.scanner.viewmodel.ScannerUiState
 import com.example.scanner.viewmodel.ScannerViewModel
-import com.example.service.FileHelperService
-import com.example.ui.responsive.ResponsiveLayoutRules
+import com.example.ui.components.AppMessage
+import com.example.ui.components.MessageType
 import com.example.ui.theme.BurntOrange
 import com.example.watermark.PaperlyWatermarkPreviewOverlay
-import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class ReviewDrawerMode {
+    NONE,
+    FILTERS,
+    CROP_ROTATE
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ScannerEnhanceStepScreen(
     uiState: ScannerUiState,
@@ -118,19 +137,32 @@ fun ScannerEnhanceStepScreen(
     onAddMorePages: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val activePage = uiState.pages.getOrNull(uiState.selectedPageIndex)
-    var showAdjustments by remember { mutableStateOf(false) }
+    var drawerMode by remember { mutableStateOf(ReviewDrawerMode.NONE) }
+    var showFineTuneSliders by remember { mutableStateOf(false) }
+    var compareMode by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var pageMenuIndex by remember { mutableStateOf<Int?>(null) }
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            scannerVm.onGalleryImagesPicked(uris, forceDirectToReview = true)
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     val typeSuffix = activePage?.detectedObjectType
-                        ?.takeIf { it != com.example.scanner.model.ScanObjectType.UNKNOWN }
+                        ?.takeIf { it != ScanObjectType.UNKNOWN }
                         ?.let { " • ${it.label}" }
                         .orEmpty()
                     Text(
-                        text = if (uiState.pages.isEmpty()) "Enhance"
+                        text = if (uiState.pages.isEmpty()) "Review scan"
                         else "Page ${uiState.selectedPageIndex + 1} of ${uiState.pages.size}$typeSuffix",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -138,20 +170,21 @@ fun ScannerEnhanceStepScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to camera")
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = { scannerVm.navigateToStep(ScannerStep.EXPORT) },
-                        enabled = uiState.pages.isNotEmpty(),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("enhance_export_button")
-                    ) {
-                        Text("Export", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    if (activePage != null) {
+                        IconButton(
+                            onClick = { compareMode = !compareMode },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("review_compare_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Compare,
+                                contentDescription = if (compareMode) "Hide before/after comparison" else "Compare before and after",
+                                tint = if (compareMode) BurntOrange else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             )
@@ -163,11 +196,37 @@ fun ScannerEnhanceStepScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding()
         ) {
-            if (uiState.isApplyingFilter) {
+            if (uiState.restoredSessionNotice) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Restored your previous unfinished scan",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { scannerVm.dismissRestoredSessionNotice() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss notice", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            if (uiState.isApplyingFilter || uiState.isExtractingOcrText) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Before / After Interactive Comparison Preview
+            // Main Flattened Result Preview with Floating Re-crop / Delete / Book Spread Split / Combine ID overlay pills
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -176,97 +235,116 @@ fun ScannerEnhanceStepScreen(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                BeforeAfterComparisonView(
-                    before = uiState.enhanceBeforeBitmap,
-                    after = uiState.enhanceAfterBitmap,
-                    showWatermarkPreview = uiState.exportOptions.applyWatermark
-                )
-            }
+                if (compareMode) {
+                    BeforeAfterComparisonView(
+                        before = uiState.enhanceBeforeBitmap,
+                        after = uiState.enhanceAfterBitmap,
+                        showWatermarkPreview = uiState.exportOptions.applyWatermark
+                    )
+                } else {
+                    ZoomableScanResultView(
+                        bitmap = uiState.enhanceAfterBitmap,
+                        showWatermarkPreview = uiState.exportOptions.applyWatermark
+                    )
+                }
 
-            // Quick Page Actions Row (Re-crop, Rotate, Move Left/Right, Delete)
-            if (activePage != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(
-                            onClick = { scannerVm.openCropReviewForExistingPage(uiState.selectedPageIndex) },
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                // Contextual Book 2-page split or ID Front+Back A4 combine pill at top center
+                if (activePage != null) {
+                    val isBookSpread = activePage.detectedObjectType == ScanObjectType.BOOK && activePage.widthPx > activePage.heightPx
+                    val canCombineId = uiState.pages.size >= 2 &&
+                        uiState.selectedPageIndex < uiState.pages.lastIndex &&
+                        (activePage.detectedObjectType == ScanObjectType.ID_CARD ||
+                            uiState.pages[uiState.selectedPageIndex + 1].detectedObjectType == ScanObjectType.ID_CARD)
+
+                    if (isBookSpread || canCombineId) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(99.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable {
+                                    if (isBookSpread) {
+                                        scannerVm.splitSelectedBookSpreadPage()
+                                    } else {
+                                        scannerVm.composeIdFrontAndBackIntoA4(uiState.selectedPageIndex)
+                                    }
+                                }
+                                .minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.Crop, contentDescription = "Re-crop page")
-                        }
-                        IconButton(
-                            onClick = { scannerVm.rotateSelectedPage90Cw() },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate 90°")
-                        }
-                        IconButton(
-                            onClick = { showAdjustments = !showAdjustments },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = "Manual adjustments",
-                                tint = if (showAdjustments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isBookSpread) Icons.Default.VerticalSplit else Icons.Default.Badge,
+                                    contentDescription = null,
+                                    tint = BurntOrange,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isBookSpread) "Split 2-page spread" else "Combine ID Front & Back (A4)",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (uiState.pages.size > 1) {
-                            IconButton(
-                                onClick = { scannerVm.movePage(uiState.selectedPageIndex, uiState.selectedPageIndex - 1) },
-                                enabled = uiState.selectedPageIndex > 0,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Default.ArrowBackIosNew, contentDescription = "Move page earlier", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(
-                                onClick = { scannerVm.movePage(uiState.selectedPageIndex, uiState.selectedPageIndex + 1) },
-                                enabled = uiState.selectedPageIndex < uiState.pages.lastIndex,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Move page later", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        IconButton(
-                            onClick = { scannerVm.deletePage(uiState.selectedPageIndex) },
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                    // Google-Files-style Floating Re-crop button (bottom-start on page)
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.68f),
+                        shape = RoundedCornerShape(99.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable { scannerVm.openCropReviewForExistingPage(uiState.selectedPageIndex) }
+                            .minimumInteractiveComponentSize()
+                            .testTag("review_floating_recrop_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete page", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Default.Crop, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("Re-crop", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    // Google-Files-style Floating Delete button (bottom-end on page)
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.68f),
+                        shape = RoundedCornerShape(99.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable { scannerVm.deletePage(uiState.selectedPageIndex) }
+                            .minimumInteractiveComponentSize()
+                            .testTag("review_floating_delete_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp))
+                            Text("Delete", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
             }
 
-            // Filter Preset Strip
-            if (activePage != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ScanFilterType.entries.forEach { preset ->
-                        FilterChip(
-                            selected = activePage.filterParams.filterType == preset,
-                            onClick = {
-                                scannerVm.updateFilterParams { it.copy(filterType = preset) }
-                            },
-                            label = { Text(preset.label) }
-                        )
-                    }
-                }
-            }
-
-            // Optional Manual Sliders Panel
-            AnimatedVisibility(visible = showAdjustments && activePage != null) {
+            // Expandable Filters & Fine-Tune Drawer OR Crop & Rotate Drawer
+            AnimatedVisibility(visible = drawerMode == ReviewDrawerMode.FILTERS && activePage != null) {
                 val p = activePage!!.filterParams
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -275,78 +353,321 @@ fun ScannerEnhanceStepScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SliderRow("Brightness", p.brightness, -0.4f..0.4f) { v ->
-                            scannerVm.updateFilterParams { it.copy(brightness = v) }
+                        // Visual Filter Thumbnail Strip
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp)
+                        ) {
+                            items(ScanFilterType.entries.size) { idx ->
+                                val preset = ScanFilterType.entries[idx]
+                                val thumb = uiState.filterThumbnails[preset]
+                                val selected = p.filterType == preset
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(62.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            scannerVm.updateFilterParams {
+                                                it.copy(
+                                                    filterType = preset,
+                                                    enhanceEnabled = preset != ScanFilterType.ORIGINAL
+                                                )
+                                            }
+                                        }
+                                        .padding(2.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) BurntOrange else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = RoundedCornerShape(8.dp)
+                                            )
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (thumb != null && !thumb.isRecycled) {
+                                            Image(
+                                                bitmap = thumb.asImageBitmap(),
+                                                contentDescription = preset.label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(preset.label.take(3), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) BurntOrange else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
-                        SliderRow("Contrast", p.contrast, 0.6f..1.8f) { v ->
-                            scannerVm.updateFilterParams { it.copy(contrast = v) }
-                        }
-                        SliderRow("Sharpness", p.sharpness, 0f..1f) { v ->
-                            scannerVm.updateFilterParams { it.copy(sharpness = v) }
-                        }
-                        SliderRow("Shadow Removal", p.shadowRemoval, 0f..1f) { v ->
-                            scannerVm.updateFilterParams { it.copy(shadowRemoval = v) }
-                        }
+
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Denoise", style = MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.width(8.dp))
-                                Switch(
-                                    checked = p.denoise,
-                                    onCheckedChange = { v -> scannerVm.updateFilterParams { it.copy(denoise = v) } }
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Auto De-skew", style = MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.width(8.dp))
-                                Switch(
-                                    checked = p.deskew,
-                                    onCheckedChange = { v -> scannerVm.updateFilterParams { it.copy(deskew = v) } }
+                            FilterChip(
+                                selected = showFineTuneSliders,
+                                onClick = { showFineTuneSliders = !showFineTuneSliders },
+                                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Adjust") }
+                            )
+                            FilterChip(
+                                selected = p.dewarpCurved,
+                                onClick = { scannerVm.updateFilterParams { it.copy(dewarpCurved = !it.dewarpCurved) } },
+                                label = { Text("Flatten curve") }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    scannerVm.extractOcrTextForSelectedPage { txt ->
+                                        if (txt.isBlank()) {
+                                            AppMessage.show(MessageType.INFO, "No readable text found on this page")
+                                        } else {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("Scanned Text", txt))
+                                            AppMessage.show(MessageType.INFO, "Copied OCR text to clipboard")
+                                        }
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Copy Text") }
+                            )
+                            if (uiState.pages.size > 1) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { scannerVm.applyCurrentFilterToAllPages() },
+                                    leadingIcon = { Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text("Apply to all") }
                                 )
                             }
                         }
-                        if (uiState.pages.size > 1) {
-                            OutlinedButton(
-                                onClick = { scannerVm.applyCurrentFilterToAllPages() },
-                                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+
+                        AnimatedVisibility(visible = showFineTuneSliders) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 190.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Apply Filter to All ${uiState.pages.size} Pages")
+                                SliderRow("Brightness", p.brightness, -0.4f..0.4f) { v ->
+                                    scannerVm.updateFilterParams { it.copy(brightness = v) }
+                                }
+                                SliderRow("Contrast", p.contrast, 0.6f..1.8f) { v ->
+                                    scannerVm.updateFilterParams { it.copy(contrast = v) }
+                                }
+                                SliderRow("Sharpness", p.sharpness, 0f..1f) { v ->
+                                    scannerVm.updateFilterParams { it.copy(sharpness = v) }
+                                }
+                                SliderRow("Shadow clean", p.shadowRemoval, 0f..1f) { v ->
+                                    scannerVm.updateFilterParams { it.copy(shadowRemoval = v) }
+                                }
+                                if (p.filterType == ScanFilterType.BW_DOCUMENT) {
+                                    SliderRow("Ink weight", p.strokeThickness, -1f..1f) { v ->
+                                        scannerVm.updateFilterParams { it.copy(strokeThickness = v) }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Denoise", style = MaterialTheme.typography.bodySmall)
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(
+                                            checked = p.denoise,
+                                            onCheckedChange = { v -> scannerVm.updateFilterParams { it.copy(denoise = v) } }
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Auto De-skew", style = MaterialTheme.typography.bodySmall)
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(
+                                            checked = p.deskew,
+                                            onCheckedChange = { v -> scannerVm.updateFilterParams { it.copy(deskew = v) } }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
+            AnimatedVisibility(visible = drawerMode == ReviewDrawerMode.CROP_ROTATE && activePage != null) {
+                val p = activePage!!.filterParams
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { scannerVm.rotateSelectedPage(-90) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.RotateLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Left 90°")
+                            }
+                            OutlinedButton(
+                                onClick = { scannerVm.rotateSelectedPage(90) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Right 90°")
+                            }
+                            OutlinedButton(
+                                onClick = { scannerVm.updateFilterParams { it.copy(flipHorizontal = !it.flipHorizontal) } },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Flip H")
+                            }
+                            OutlinedButton(
+                                onClick = { scannerVm.openCropReviewForExistingPage(uiState.selectedPageIndex) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Edit corners")
+                            }
+                        }
+                        SliderRow(
+                            label = "Straighten ${String.format(Locale.US, "%+.0f°", p.freeRotateDegrees)}",
+                            value = p.freeRotateDegrees,
+                            range = -15f..15f
+                        ) { deg ->
+                            scannerVm.updateFilterParams { it.copy(freeRotateDegrees = deg.roundToInt().toFloat()) }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AspectPreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = activePage.aspectPreset == preset,
+                                    onClick = { scannerVm.updateSelectedPageAspectPreset(preset) },
+                                    label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Google-Files-style Bottom Action Chips: Enhance | Filters | Crop and rotate
+            if (activePage != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val enhanceOn = activePage.filterParams.enhanceEnabled
+                    FilterChip(
+                        selected = enhanceOn,
+                        onClick = { scannerVm.toggleSelectedPageEnhance() },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BurntOrange.copy(alpha = 0.18f),
+                            selectedLabelColor = BurntOrange,
+                            selectedLeadingIconColor = BurntOrange
+                        ),
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Enhance", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("review_chip_enhance")
+                    )
+                    FilterChip(
+                        selected = drawerMode == ReviewDrawerMode.FILTERS,
+                        onClick = {
+                            drawerMode = if (drawerMode == ReviewDrawerMode.FILTERS) ReviewDrawerMode.NONE else ReviewDrawerMode.FILTERS
+                        },
+                        leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Filters", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("review_chip_filters")
+                    )
+                    FilterChip(
+                        selected = drawerMode == ReviewDrawerMode.CROP_ROTATE,
+                        onClick = {
+                            drawerMode = if (drawerMode == ReviewDrawerMode.CROP_ROTATE) ReviewDrawerMode.NONE else ReviewDrawerMode.CROP_ROTATE
+                        },
+                        leadingIcon = { Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Crop & rotate", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1.15f).minimumInteractiveComponentSize().testTag("review_chip_crop_rotate")
+                    )
+                }
+            }
+
             HorizontalDivider()
 
-            // Multi-page Bottom Thumbnail Strip + Add Page + Done/Export
+            // Multi-Page Thumbnail Strip + Add Page Menu (Camera / Gallery)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onAddMorePages,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.minimumInteractiveComponentSize().testTag("enhance_add_page_button")
-                ) {
-                    Icon(Icons.Default.AddAPhoto, contentDescription = "Add page", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add", maxLines = 1, softWrap = false)
+                Box {
+                    OutlinedButton(
+                        onClick = { showAddMenu = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("enhance_add_page_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add page", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add page", maxLines = 1, softWrap = false)
+                    }
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Scan with camera") },
+                            leadingIcon = { Icon(Icons.Default.AddAPhoto, contentDescription = null) },
+                            onClick = {
+                                showAddMenu = false
+                                onAddMorePages()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import from gallery") },
+                            leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                            onClick = {
+                                showAddMenu = false
+                                galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        )
+                    }
                 }
 
                 LazyRow(
@@ -355,26 +676,153 @@ fun ScannerEnhanceStepScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     itemsIndexed(uiState.pages, key = { _, p -> p.id }) { idx, page ->
-                        PageStripThumb(
-                            index = idx,
-                            page = page,
-                            selected = idx == uiState.selectedPageIndex,
-                            onClick = { scannerVm.selectPage(idx) }
+                        Box {
+                            PageStripThumb(
+                                index = idx,
+                                page = page,
+                                selected = idx == uiState.selectedPageIndex,
+                                onClick = { scannerVm.selectPage(idx) },
+                                onLongClick = { pageMenuIndex = idx }
+                            )
+                            DropdownMenu(
+                                expanded = pageMenuIndex == idx,
+                                onDismissRequest = { pageMenuIndex = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Duplicate page") },
+                                    onClick = {
+                                        pageMenuIndex = null
+                                        scannerVm.duplicatePage(idx)
+                                    }
+                                )
+                                if (idx > 0) {
+                                    DropdownMenuItem(
+                                        text = { Text("Move earlier") },
+                                        leadingIcon = { Icon(Icons.Default.ArrowBackIosNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            pageMenuIndex = null
+                                            scannerVm.movePage(idx, idx - 1)
+                                        }
+                                    )
+                                }
+                                if (idx < uiState.pages.lastIndex) {
+                                    DropdownMenuItem(
+                                        text = { Text("Move later") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            pageMenuIndex = null
+                                            scannerVm.movePage(idx, idx + 1)
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Delete page", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        pageMenuIndex = null
+                                        scannerVm.deletePage(idx)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Google-Files-style Discard Scan + Next bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { scannerVm.forceAskDiscardDialog() },
+                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("review_discard_button")
+                ) {
+                    Text("Discard scan", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Button(
+                    onClick = { scannerVm.navigateToStep(ScannerStep.EXPORT) },
+                    enabled = uiState.pages.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
+                    modifier = Modifier.weight(1.2f).minimumInteractiveComponentSize().testTag("enhance_export_button")
+                ) {
+                    Text("Next", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomableScanResultView(
+    bitmap: Bitmap?,
+    showWatermarkPreview: Boolean
+) {
+    if (bitmap == null || bitmap.isRecycled) {
+        Text("Rendering crisp scan...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    var scale by remember(bitmap) { mutableFloatStateOf(1f) }
+    var pan by remember(bitmap) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .pointerInput(bitmap) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            pan = androidx.compose.ui.geometry.Offset.Zero
+                        } else {
+                            scale = 2.2f
+                        }
+                    }
+                )
+            }
+            .pointerInput(bitmap) {
+                detectTransformGestures { _, panChange, zoomChange, _ ->
+                    val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+                    scale = nextScale
+                    pan = if (nextScale <= 1.02f) {
+                        androidx.compose.ui.geometry.Offset.Zero
+                    } else {
+                        androidx.compose.ui.geometry.Offset(
+                            x = (pan.x + panChange.x).coerceIn(-600f, 600f),
+                            y = (pan.y + panChange.y).coerceIn(-800f, 800f)
                         )
                     }
                 }
-
-                Button(
-                    onClick = { scannerVm.navigateToStep(ScannerStep.EXPORT) },
-                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Done", maxLines = 1, softWrap = false)
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = pan.x
+                    translationY = pan.y
                 }
-            }
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Cleaned scan preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+            PaperlyWatermarkPreviewOverlay(
+                visible = showWatermarkPreview,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
@@ -385,7 +833,7 @@ private fun BeforeAfterComparisonView(
     after: Bitmap?,
     showWatermarkPreview: Boolean
 ) {
-    var splitFraction by remember { mutableFloatStateOf(0.28f) }
+    var splitFraction by remember { mutableFloatStateOf(0.32f) }
 
     if (after == null || after.isRecycled) {
         Text("Rendering preview...", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -405,7 +853,6 @@ private fun BeforeAfterComparisonView(
             },
         contentAlignment = Alignment.Center
     ) {
-        // After image (Enhanced) full view
         Image(
             bitmap = after.asImageBitmap(),
             contentDescription = "Enhanced scan preview",
@@ -413,7 +860,6 @@ private fun BeforeAfterComparisonView(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Before image (Original flattened) clipped to [0 .. splitFraction]
         if (before != null && !before.isRecycled) {
             Image(
                 bitmap = before.asImageBitmap(),
@@ -429,7 +875,6 @@ private fun BeforeAfterComparisonView(
             )
         }
 
-        // Comparison Divider & Handle
         val widthPx = constraints.maxWidth.toFloat()
         val lineX = (widthPx * splitFraction).roundToInt()
 
@@ -461,7 +906,6 @@ private fun BeforeAfterComparisonView(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Before / After corner labels
         Surface(
             color = Color.Black.copy(alpha = 0.58f),
             shape = RoundedCornerShape(99.dp),
@@ -495,7 +939,7 @@ private fun SliderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(102.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(106.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
@@ -505,12 +949,14 @@ private fun SliderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PageStripThumb(
     index: Int,
     page: ScannedPage,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val thumbFile = page.enhancedPreviewFile ?: page.croppedPreviewFile ?: page.rawFile
     Box(
@@ -522,7 +968,10 @@ private fun PageStripThumb(
                 color = if (selected) BurntOrange else MaterialTheme.colorScheme.outlineVariant,
                 shape = RoundedCornerShape(8.dp)
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         AsyncImage(
             model = thumbFile,
@@ -541,367 +990,6 @@ private fun PageStripThumb(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ScannerExportStepScreen(
-    uiState: ScannerUiState,
-    scannerVm: ScannerViewModel,
-    returnToImagesToPdf: Boolean,
-    watermarkEnabled: Boolean,
-    onToggleWatermark: (Boolean) -> Unit,
-    onSaveToDevice: (File, String, String) -> Unit,
-    onShareFile: (File, String, String) -> Unit,
-    onSendToPdfTool: (File, String, String) -> Unit,
-    onSendToMergePdf: (File, String) -> Unit,
-    onSendToImagesToPdf: (List<Pair<String, File>>) -> Unit,
-    onBackToEnhance: () -> Unit
-) {
-    val opts = uiState.exportOptions
-    var targetSizeInput by remember(opts.targetSizeKb) {
-        mutableStateOf(if (opts.targetSizeKb > 0) opts.targetSizeKb.toString() else "")
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Export Scan (${uiState.pages.size} page${if (uiState.pages.size == 1) "" else "s"})",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackToEnhance, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to enhance")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // File Name
-            OutlinedTextField(
-                value = opts.fileName,
-                onValueChange = { name -> scannerVm.updateExportOptions { it.copy(fileName = name) } },
-                label = { Text("File name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Format Selector
-            Text("Format", style = MaterialTheme.typography.titleSmall)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ScanExportFormat.entries.forEach { fmt ->
-                    FilterChip(
-                        selected = opts.format == fmt,
-                        onClick = { scannerVm.updateExportOptions { it.copy(format = fmt) } },
-                        label = { Text(fmt.label) }
-                    )
-                }
-            }
-
-            // PDF Specific Options
-            if (opts.format == ScanExportFormat.PDF) {
-                Text("PDF Page Size & Margins", style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PdfPageSize.entries.forEach { sz ->
-                        FilterChip(
-                            selected = opts.pageSize == sz,
-                            onClick = { scannerVm.updateExportOptions { it.copy(pageSize = sz) } },
-                            label = { Text(sz.label) }
-                        )
-                    }
-                    FilterChip(
-                        selected = opts.marginPt == 0f,
-                        onClick = {
-                            scannerVm.updateExportOptions {
-                                it.copy(marginPt = if (it.marginPt == 0f) 18f else 0f)
-                            }
-                        },
-                        label = { Text(if (opts.marginPt == 0f) "No Margins" else "18pt Margin") }
-                    )
-                }
-
-                // Target Size / Quality
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Image Quality: ${opts.quality}%", style = MaterialTheme.typography.labelMedium)
-                        Slider(
-                            value = opts.quality.toFloat(),
-                            onValueChange = { q -> scannerVm.updateExportOptions { it.copy(quality = q.roundToInt()) } },
-                            valueRange = 40f..100f
-                        )
-                    }
-                    OutlinedTextField(
-                        value = targetSizeInput,
-                        onValueChange = { raw ->
-                            val clean = raw.filter { it.isDigit() }
-                            targetSizeInput = clean
-                            scannerVm.updateExportOptions { it.copy(targetSizeKb = clean.toIntOrNull() ?: 0) }
-                        },
-                        label = { Text("Max KB") },
-                        placeholder = { Text("Auto") },
-                        singleLine = true,
-                        modifier = Modifier.width(104.dp)
-                    )
-                }
-            }
-
-            // OCR Searchable Text Layer
-            if (opts.format == ScanExportFormat.PDF || opts.format == ScanExportFormat.TXT) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Make text searchable (OCR)", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Embeds invisible selectable text layer offline",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (opts.format == ScanExportFormat.PDF) {
-                                Switch(
-                                    checked = opts.searchablePdf,
-                                    onCheckedChange = { v -> scannerVm.updateExportOptions { it.copy(searchablePdf = v) } }
-                                )
-                            }
-                        }
-
-                        if (opts.format == ScanExportFormat.TXT || opts.searchablePdf) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OcrLanguage.entries.forEach { lang ->
-                                    FilterChip(
-                                        selected = opts.ocrLanguage == lang,
-                                        onClick = { scannerVm.updateExportOptions { it.copy(ocrLanguage = lang) } },
-                                        label = { Text(lang.label) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (opts.format != ScanExportFormat.TXT) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Made in Paperly Watermark", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Adds subtle bottom-right badge on exported scans",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = watermarkEnabled,
-                            onCheckedChange = onToggleWatermark,
-                            modifier = Modifier.testTag("scanner_export_watermark_switch")
-                        )
-                    }
-                }
-            }
-
-            // Generate & Save / Share Primary Actions
-            Button(
-                onClick = { scannerVm.runExport() },
-                colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("export_generate_button")
-            ) {
-                Text("Generate ${opts.format.label}", fontWeight = FontWeight.Bold)
-            }
-
-            if (returnToImagesToPdf) {
-                OutlinedButton(
-                    onClick = {
-                        scannerVm.exportAllPagesAsFiles { files ->
-                            onSendToImagesToPdf(files)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Send Pages Back to Images to PDF")
-                }
-            }
-
-            // Exported Result Card (Save, Share, Open in Paperly Tools)
-            val result: ExportedScanResult? = uiState.exportedResult
-            if (result != null) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(result.fileName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Ready • ${FileHelperService.formatBytes(result.file.length())}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        val densityFontScale = LocalDensity.current.fontScale
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val stackActions = ResponsiveLayoutRules.shouldStackSideBySideButtons(
-                                availableWidthDp = maxWidth.value,
-                                fontScale = densityFontScale,
-                                minLabelWidthAt1xDp = 84f,
-                                extraChromePerButtonDp = 44f
-                            )
-                            if (stackActions) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(
-                                        onClick = { onSaveToDevice(result.file, result.fileName, result.mimeType) },
-                                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Save", maxLines = 1, softWrap = false)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            onShareFile(
-                                                result.file,
-                                                result.file.extension.ifBlank { opts.format.ext },
-                                                result.fileName
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Share", maxLines = 1, softWrap = false)
-                                    }
-                                }
-                            } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(
-                                        onClick = { onSaveToDevice(result.file, result.fileName, result.mimeType) },
-                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Save", maxLines = 1, softWrap = false)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            onShareFile(
-                                                result.file,
-                                                result.file.extension.ifBlank { opts.format.ext },
-                                                result.fileName
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Share", maxLines = 1, softWrap = false)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Send Straight Into Paperly Tools
-            Text("Send to Paperly Tool", style = MaterialTheme.typography.titleSmall)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        scannerVm.updateExportOptions { it.copy(format = ScanExportFormat.PDF) }
-                        scannerVm.runExport { res -> onSendToPdfTool(res.file, res.fileName, "EDIT") }
-                    },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Edit PDF")
-                }
-                OutlinedButton(
-                    onClick = {
-                        scannerVm.updateExportOptions { it.copy(format = ScanExportFormat.PDF) }
-                        scannerVm.runExport { res -> onSendToPdfTool(res.file, res.fileName, "SIGN") }
-                    },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sign PDF")
-                }
-                OutlinedButton(
-                    onClick = {
-                        scannerVm.updateExportOptions { it.copy(format = ScanExportFormat.PDF) }
-                        scannerVm.runExport { res -> onSendToPdfTool(res.file, res.fileName, "COMPRESS") }
-                    },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Compress")
-                }
-                OutlinedButton(
-                    onClick = {
-                        scannerVm.updateExportOptions { it.copy(format = ScanExportFormat.PDF) }
-                        scannerVm.runExport { res -> onSendToMergePdf(res.file, res.fileName) }
-                    },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.CallMerge, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Merge")
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 }

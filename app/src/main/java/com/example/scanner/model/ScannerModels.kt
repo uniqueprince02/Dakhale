@@ -4,14 +4,17 @@ import android.graphics.Bitmap
 import com.example.model.OcrLanguage
 import com.example.model.PdfPageSize
 import com.example.service.OcrWordBox
+import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.UUID
 
+@Serializable
 data class ScanCorner(
     val x: Float,
     val y: Float
 )
 
+@Serializable
 data class ScanQuad(
     val topLeft: ScanCorner,
     val topRight: ScanCorner,
@@ -56,61 +59,91 @@ private fun ScanCorner.coerceUnit(): ScanCorner = ScanCorner(
     y = y.coerceIn(0f, 1f)
 )
 
+@Serializable
+enum class ScanFlashMode(val label: String) {
+    OFF("Flash Off"),
+    AUTO("Auto Flash"),
+    ON("Flash On"),
+    TORCH("Torch")
+}
+
+@Serializable
 enum class AspectPreset(val label: String, val ratioWidthOverHeight: Float?) {
     AUTO("Auto", null),
     A4("A4", 210f / 297f),
     BOOK("Book", 155f / 235f),
     LETTER("Letter", 8.5f / 11f),
+    LEGAL("Legal", 8.5f / 14f),
     RECEIPT("Receipt", 1f / 2.5f),
     ID_CARD("ID Card", 85.6f / 53.98f),
     BUSINESS_CARD("Business Card", 3.5f / 2.0f)
 }
 
+@Serializable
 enum class ScanFilterType(val label: String) {
     ORIGINAL("Original"),
-    AUTO_ENHANCE("Auto Enhance"),
-    BW_DOCUMENT("B&W Doc"),
+    AUTO_ENHANCE("Auto"),
+    BW_DOCUMENT("B&W"),
     GRAYSCALE("Grayscale"),
-    MAGIC_COLOR("Magic Color"),
+    MAGIC_COLOR("Color"),
+    WHITEBOARD("Whiteboard"),
     LIGHTEN("Lighten"),
     SOFT("Soft"),
     PHOTO("Photo")
 }
 
+@Serializable
 enum class ScanObjectType(
     val label: String,
     val detectedMessage: String,
     val defaultAspectPreset: AspectPreset,
     val recommendedFilter: ScanFilterType
 ) {
-    DOCUMENT("Document", "Document detected", AspectPreset.A4, ScanFilterType.AUTO_ENHANCE),
-    BOOK("Book", "Book detected", AspectPreset.BOOK, ScanFilterType.AUTO_ENHANCE),
-    ID_CARD("ID Card", "ID Card detected", AspectPreset.ID_CARD, ScanFilterType.MAGIC_COLOR),
-    RECEIPT("Receipt", "Receipt detected", AspectPreset.RECEIPT, ScanFilterType.BW_DOCUMENT),
-    BUSINESS_CARD("Business Card", "Business Card detected", AspectPreset.BUSINESS_CARD, ScanFilterType.MAGIC_COLOR),
-    UNKNOWN("Document", "Document detected", AspectPreset.AUTO, ScanFilterType.AUTO_ENHANCE)
+    DOCUMENT("Document", "Scanning...", AspectPreset.A4, ScanFilterType.AUTO_ENHANCE),
+    BOOK("Book", "Scanning book...", AspectPreset.BOOK, ScanFilterType.AUTO_ENHANCE),
+    ID_CARD("ID Card", "Scanning ID card...", AspectPreset.ID_CARD, ScanFilterType.MAGIC_COLOR),
+    RECEIPT("Receipt", "Scanning receipt...", AspectPreset.RECEIPT, ScanFilterType.BW_DOCUMENT),
+    BUSINESS_CARD("Business Card", "Scanning card...", AspectPreset.BUSINESS_CARD, ScanFilterType.MAGIC_COLOR),
+    WHITEBOARD("Whiteboard", "Scanning board...", AspectPreset.AUTO, ScanFilterType.WHITEBOARD),
+    UNKNOWN("Document", "Scanning...", AspectPreset.AUTO, ScanFilterType.AUTO_ENHANCE)
 }
 
+@Serializable
 enum class ScanCategoryMode(
     val label: String,
     val forcedType: ScanObjectType?
 ) {
-    AUTO("Auto ID", null),
+    AUTO("Auto", null),
     DOCUMENT("Document", ScanObjectType.DOCUMENT),
     BOOK("Book", ScanObjectType.BOOK),
     ID_CARD("ID Card", ScanObjectType.ID_CARD),
     RECEIPT("Receipt", ScanObjectType.RECEIPT),
+    WHITEBOARD("Whiteboard", ScanObjectType.WHITEBOARD),
     BUSINESS_CARD("Card", ScanObjectType.BUSINESS_CARD)
 }
 
+@Serializable
+enum class ScanQualityPreset(val label: String, val jpegQuality: Int, val maxLongSidePx: Int) {
+    STANDARD("Standard", 78, 1900),
+    HIGH("High", 90, 2600),
+    ORIGINAL("Original", 98, 4000)
+}
+
+@Serializable
 data class ScanFilterParams(
     val filterType: ScanFilterType = ScanFilterType.AUTO_ENHANCE,
+    val enhanceEnabled: Boolean = true,
     val brightness: Float = 0f,        // -0.45f .. +0.45f
     val contrast: Float = 1f,          // 0.6f .. 1.8f
     val sharpness: Float = 0.25f,      // 0f .. 1f
-    val shadowRemoval: Float = 0.65f,  // 0f .. 1f
-    val denoise: Boolean = false,
-    val deskew: Boolean = false
+    val shadowRemoval: Float = 0.70f,  // 0f .. 1f
+    val denoise: Boolean = true,
+    val deskew: Boolean = true,
+    val dewarpCurved: Boolean = false,
+    val strokeThickness: Float = 0f,   // -1f (thinner) .. +1f (bolder ink in B&W)
+    val freeRotateDegrees: Float = 0f, // -15f .. +15f
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false
 )
 
 enum class ScannerStep {
@@ -134,17 +167,20 @@ enum class CameraAccessState {
 
 enum class CameraGuidance(val message: String) {
     PRO_SCAN_OFF("Pro Scan Off • Manual capture"),
-    PLACE_DOC("Align document, book or ID"),
-    MOVE_CLOSER("Move closer to fill frame"),
+    PLACE_DOC("Searching for documents"),
+    MOVE_CLOSER("Move closer"),
     HOLD_STEADY("Hold steady..."),
-    DOC_DETECTED("Document detected"),
-    LOW_LIGHT("Low light — try Flash")
+    DOC_DETECTED("Scanning..."),
+    LOW_LIGHT("Too dark, turn on flash"),
+    REDUCE_GLARE("Reduce glare")
 }
 
+@Serializable
 enum class ScanExportFormat(val label: String, val ext: String) {
     PDF("PDF Document", "pdf"),
     JPG("JPG Images", "jpg"),
     PNG("PNG Images", "png"),
+    DOCX("Word Document", "docx"),
     TXT("Plain Text (OCR)", "txt")
 }
 
@@ -171,7 +207,8 @@ data class ScanExportOptions(
     val format: ScanExportFormat = ScanExportFormat.PDF,
     val pageSize: PdfPageSize = PdfPageSize.A4,
     val marginPt: Float = 18f,
-    val quality: Int = 85,
+    val qualityPreset: ScanQualityPreset = ScanQualityPreset.HIGH,
+    val quality: Int = 90,
     val targetSizeKb: Int = 0,
     val searchablePdf: Boolean = true,
     val ocrLanguage: OcrLanguage = OcrLanguage.ENGLISH,
@@ -200,4 +237,31 @@ data class PreviewCropDraft(
     val detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
     val objectConfidence: Float = 0f,
     val editingPageId: String? = null
+)
+
+@Serializable
+data class SerializedScanPage(
+    val id: String,
+    val rawFilePath: String,
+    val quad: ScanQuad,
+    val lastAutoOrFullQuad: ScanQuad? = null,
+    val aspectPreset: AspectPreset = AspectPreset.AUTO,
+    val detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
+    val rotationDegrees: Int = 0,
+    val filterParams: ScanFilterParams = ScanFilterParams(),
+    val croppedPreviewPath: String? = null,
+    val enhancedPreviewPath: String? = null,
+    val ocrText: String = "",
+    val widthPx: Int = 0,
+    val heightPx: Int = 0
+)
+
+@Serializable
+data class ScannerSessionSnapshot(
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val selectedPageIndex: Int = 0,
+    val scanCategoryMode: ScanCategoryMode = ScanCategoryMode.AUTO,
+    val exportFormat: ScanExportFormat = ScanExportFormat.PDF,
+    val fileName: String = "",
+    val pages: List<SerializedScanPage> = emptyList()
 )

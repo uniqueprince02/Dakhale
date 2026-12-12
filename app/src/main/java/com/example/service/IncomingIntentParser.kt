@@ -17,7 +17,8 @@ sealed interface ParsedExternalIntent {
     data class OpenUris(
         val action: String,
         val uris: List<Uri>,
-        val intentFlags: Int
+        val intentFlags: Int,
+        val isScanWithPaperly: Boolean = false
     ) : ParsedExternalIntent
     data class Invalid(val reason: String) : ParsedExternalIntent
 }
@@ -29,6 +30,8 @@ enum class ExternalBackAction {
 }
 
 object IncomingIntentParser {
+
+    const val EXTRA_SCAN_WITH_PAPERLY = "com.example.paperly.extra.SCAN_WITH_PAPERLY"
 
     val SUPPORTED_EXTERNAL_ACTIONS: Set<String> = setOf(
         Intent.ACTION_VIEW,
@@ -73,6 +76,13 @@ object IncomingIntentParser {
         return (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
     }
 
+    fun isScanWithPaperlyIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.getBooleanExtra(EXTRA_SCAN_WITH_PAPERLY, false)) return true
+        val cls = intent.component?.className.orEmpty()
+        return cls.endsWith("ScanWithPaperlyAlias")
+    }
+
     fun parse(intent: Intent?): ParsedExternalIntent {
         if (intent == null) return ParsedExternalIntent.Ignore
         if (shouldIgnoreHistoryLaunch(intent.flags)) return ParsedExternalIntent.Ignore
@@ -99,7 +109,8 @@ object IncomingIntentParser {
         return ParsedExternalIntent.OpenUris(
             action = action,
             uris = uris,
-            intentFlags = intent.flags
+            intentFlags = intent.flags,
+            isScanWithPaperly = isScanWithPaperlyIntent(intent)
         )
     }
 

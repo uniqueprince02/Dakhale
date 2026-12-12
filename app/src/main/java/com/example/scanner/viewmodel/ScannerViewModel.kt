@@ -10,7 +10,6 @@ import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.OcrLanguage
-import com.example.model.PdfPageSize
 import com.example.scanner.detection.DocumentEdgeDetector
 import com.example.scanner.export.ScanExportEngine
 import com.example.scanner.filters.DocumentFilterEngine
@@ -25,9 +24,12 @@ import com.example.scanner.model.ScanExportFormat
 import com.example.scanner.model.ScanExportOptions
 import com.example.scanner.model.ScanFilterParams
 import com.example.scanner.model.ScanFilterType
+import com.example.scanner.model.ScanFlashMode
 import com.example.scanner.model.ScanObjectType
 import com.example.scanner.model.ScanQuad
+import com.example.scanner.model.ScanQualityPreset
 import com.example.scanner.model.ScannedPage
+import com.example.scanner.model.ScannerSessionStorage
 import com.example.scanner.model.ScannerStep
 import com.example.scanner.perspective.PerspectiveTransformEngine
 import com.example.service.FileHelperService
@@ -38,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +51,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 data class ScannerUiState(
     val step: ScannerStep = ScannerStep.PRE_PERMISSION,
@@ -57,6 +61,7 @@ data class ScannerUiState(
     val showFirstTimeTip: Boolean = true,
 
     // Live Camera Controls
+    val flashMode: ScanFlashMode = ScanFlashMode.OFF,
     val flashEnabled: Boolean = false,
     val hasFlashUnit: Boolean = false,
     val isFrontCamera: Boolean = false,
@@ -65,10 +70,16 @@ data class ScannerUiState(
     val smartScanEnabled: Boolean = true,
     val scanCategoryMode: ScanCategoryMode = ScanCategoryMode.AUTO,
     val autoCaptureEnabled: Boolean = false,
+    val autoCapturePausedByUser: Boolean = false,
     val batchModeEnabled: Boolean = false,
+    val batchLastAddedBanner: String? = null,
     val zoomRatio: Float = 1f,
     val minZoomRatio: Float = 1f,
     val maxZoomRatio: Float = 4f,
+    val exposureIndex: Int = 0,
+    val exposureMinIndex: Int = 0,
+    val exposureMaxIndex: Int = 0,
+    val defaultFilterType: ScanFilterType = ScanFilterType.AUTO_ENHANCE,
 
     // Live Detection Overlay
     val liveQuad: ScanQuad? = null,
@@ -80,6 +91,7 @@ data class ScannerUiState(
     // Multi-page Stack
     val pages: List<ScannedPage> = emptyList(),
     val selectedPageIndex: Int = 0,
+    val restoredSessionNotice: Boolean = false,
 
     // Crop Review
     val cropDraft: PreviewCropDraft? = null,
@@ -89,7 +101,10 @@ data class ScannerUiState(
     // Enhance Screen
     val enhanceBeforeBitmap: Bitmap? = null,
     val enhanceAfterBitmap: Bitmap? = null,
+    val filterThumbnails: Map<ScanFilterType, Bitmap> = emptyMap(),
     val isApplyingFilter: Boolean = false,
+    val extractedOcrPreviewText: String = "",
+    val isExtractingOcrText: Boolean = false,
 
     // Export Screen
     val exportOptions: ScanExportOptions = ScanExportOptions(fileName = "Scan"),
@@ -121,9 +136,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private val exportEngine = ScanExportEngine(perspectiveEngine, filterEngine, ocrService)
 
     private val sessionDir: File by lazy {
-        File(application.cacheDir, "scanner_session").apply {
-            if (!exists()) mkdirs()
-        }
+        ScannerSessionStorage.getSessionDir(application)
     }
 
     private val _state = MutableStateFlow(
@@ -133,8 +146,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     )
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
-    // Dedicated high-frequency crop state flow in image pixel coordinates so pointer moves
-    // redraw only the Canvas without recomposing the rest of ScannerCropStepScreen.
     private val _cropState = MutableStateFlow<CropState?>(null)
     val cropState: StateFlow<CropState?> = _cropState.asStateFlow()
 
@@ -147,25 +158,76 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private val isAnalyzingFrame = AtomicBoolean(false)
     private var lastAnalysisMs = 0L
     private var lastAutoCaptureMs = 0L
+    private var lastAutoCapturedQuad: ScanQuad? = null
+    private var requirePageChangeBeforeAutoCapture = false
+
     private var activeTaskJob: Job? = null
     private var filterPreviewJob: Job? = null
+    private var filterThumbsJob: Job? = null
     private var cropPreviewJob: Job? = null
+    private var prefsInitialized = false
     private val recentDetectedTypes = ArrayDeque<ScanObjectType>(5)
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
-            // Brief warm-up marker for detector readiness indicator
-            _state.value = _state.value.copy(isDetectorReady = true)
+            DocumentEdgeDetector.ensureOpenCvLoaded()
+            val restored = ScannerSessionStorage.loadSnapshot(sessionDir)
+            if (restored != null) {
+                val (snapshot, restoredPages) = restored
+                _state.value = _state.value.copy(
+                    isDetectorReady = true,
+                    pages = restoredPages,
+                    selectedPageIndex = snapshot.selectedPageIndex.coerceIn(0, restoredPages.lastIndex),
+                    scanCategoryMode = snapshot.scanCategoryMode,
+                    exportOptions = _state.value.exportOptions.copy(
+                        format = snapshot.exportFormat,
+                        fileName = snapshot.fileName.ifBlank { exportEngine.defaultScanTitle() }
+                    ),
+                    step = ScannerStep.ENHANCE,
+                    restoredSessionNotice = true
+                )
+                loadEnhancePreviewsForSelectedPage()
+            } else {
+                _state.value = _state.value.copy(isDetectorReady = true)
+            }
         }
+    }
+
+    fun applyInitialPreferences(
+        categoryModeName: String,
+        filterTypeName: String,
+        flashModeName: String,
+        autoCapture: Boolean
+    ) {
+        if (prefsInitialized) return
+        prefsInitialized = true
+        val mode = ScanCategoryMode.entries.firstOrNull { it.name == categoryModeName } ?: ScanCategoryMode.AUTO
+        val filter = ScanFilterType.entries.firstOrNull { it.name == filterTypeName } ?: ScanFilterType.AUTO_ENHANCE
+        val flash = ScanFlashMode.entries.firstOrNull { it.name == flashModeName } ?: ScanFlashMode.OFF
+        _state.value = _state.value.copy(
+            scanCategoryMode = mode,
+            defaultFilterType = filter,
+            flashMode = flash,
+            flashEnabled = flash == ScanFlashMode.TORCH || flash == ScanFlashMode.ON,
+            autoCaptureEnabled = autoCapture
+        )
     }
 
     fun dismissFirstTimeTip() {
         _state.value = _state.value.copy(showFirstTimeTip = false)
     }
 
+    fun dismissRestoredSessionNotice() {
+        _state.value = _state.value.copy(restoredSessionNotice = false)
+    }
+
     fun setCameraAccessState(accessState: CameraAccessState, detail: String? = null) {
         val nextStep = if (accessState == CameraAccessState.READY && _state.value.step == ScannerStep.PRE_PERMISSION) {
-            ScannerStep.CAMERA
+            if (_state.value.pages.isNotEmpty() && _state.value.restoredSessionNotice) {
+                ScannerStep.ENHANCE
+            } else {
+                ScannerStep.CAMERA
+            }
         } else if (accessState == CameraAccessState.PRE_PERMISSION) {
             ScannerStep.PRE_PERMISSION
         } else {
@@ -182,7 +244,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         hasFlash: Boolean,
         hasFront: Boolean,
         minZoom: Float,
-        maxZoom: Float
+        maxZoom: Float,
+        exposureMin: Int = 0,
+        exposureMax: Int = 0
     ) {
         val safeMin = minZoom.coerceAtLeast(0.5f)
         val safeMax = maxZoom.coerceAtLeast(safeMin)
@@ -191,13 +255,33 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             hasFrontCamera = hasFront,
             minZoomRatio = safeMin,
             maxZoomRatio = safeMax,
-            zoomRatio = _state.value.zoomRatio.coerceIn(safeMin, safeMax)
+            zoomRatio = _state.value.zoomRatio.coerceIn(safeMin, safeMax),
+            exposureMinIndex = exposureMin,
+            exposureMaxIndex = exposureMax,
+            exposureIndex = _state.value.exposureIndex.coerceIn(exposureMin, exposureMax)
         )
     }
 
+    fun cycleFlashMode(): ScanFlashMode {
+        if (!_state.value.hasFlashUnit) return ScanFlashMode.OFF
+        val order = ScanFlashMode.entries
+        val next = order[(_state.value.flashMode.ordinal + 1) % order.size]
+        _state.value = _state.value.copy(
+            flashMode = next,
+            flashEnabled = next == ScanFlashMode.TORCH || next == ScanFlashMode.ON
+        )
+        return next
+    }
+
     fun toggleFlash() {
-        if (!_state.value.hasFlashUnit) return
-        _state.value = _state.value.copy(flashEnabled = !_state.value.flashEnabled)
+        cycleFlashMode()
+    }
+
+    fun setExposureIndex(index: Int) {
+        val minE = _state.value.exposureMinIndex
+        val maxE = _state.value.exposureMaxIndex
+        if (maxE <= minE) return
+        _state.value = _state.value.copy(exposureIndex = index.coerceIn(minE, maxE))
     }
 
     fun toggleFrontBackCamera() {
@@ -205,6 +289,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         edgeDetector.resetTracking()
         _state.value = _state.value.copy(
             isFrontCamera = !_state.value.isFrontCamera,
+            flashMode = ScanFlashMode.OFF,
             flashEnabled = false,
             liveQuad = null,
             autoCaptureProgress = 0f
@@ -222,6 +307,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun setSmartScanEnabled(enabled: Boolean) {
         edgeDetector.resetTracking()
         recentDetectedTypes.clear()
+        requirePageChangeBeforeAutoCapture = false
         val curMode = _state.value.scanCategoryMode
         _state.value = _state.value.copy(
             smartScanEnabled = enabled,
@@ -235,25 +321,57 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun setScanCategoryMode(mode: ScanCategoryMode) {
         edgeDetector.resetTracking()
         recentDetectedTypes.clear()
+        requirePageChangeBeforeAutoCapture = false
         _state.value = _state.value.copy(
             scanCategoryMode = mode,
             detectedObjectType = mode.forcedType ?: ScanObjectType.UNKNOWN,
             autoCaptureProgress = 0f
         )
+        persistSnapshotAsync()
     }
 
-    fun toggleAutoCapture() {
+    fun toggleAutoCapture(): Boolean {
         val next = !_state.value.autoCaptureEnabled
         if (next && !_state.value.smartScanEnabled) {
             setSmartScanEnabled(true)
         }
         edgeDetector.resetTracking()
-        _state.value = _state.value.copy(autoCaptureEnabled = next, autoCaptureProgress = 0f)
+        requirePageChangeBeforeAutoCapture = false
+        _state.value = _state.value.copy(
+            autoCaptureEnabled = next,
+            autoCapturePausedByUser = false,
+            autoCaptureProgress = 0f
+        )
+        return next
+    }
+
+    fun toggleAutoCapturePause() {
+        val st = _state.value
+        if (!st.autoCaptureEnabled) {
+            // Turn auto-capture on cleanly if currently off
+            if (!st.smartScanEnabled) setSmartScanEnabled(true)
+            edgeDetector.resetTracking()
+            _state.value = _state.value.copy(
+                autoCaptureEnabled = true,
+                autoCapturePausedByUser = false,
+                autoCaptureProgress = 0f
+            )
+            return
+        }
+        val nextPaused = !st.autoCapturePausedByUser
+        _state.value = st.copy(
+            autoCapturePausedByUser = nextPaused,
+            autoCaptureProgress = 0f
+        )
     }
 
     fun toggleBatchMode() {
         val next = !_state.value.batchModeEnabled
-        _state.value = _state.value.copy(batchModeEnabled = next)
+        requirePageChangeBeforeAutoCapture = false
+        _state.value = _state.value.copy(
+            batchModeEnabled = next,
+            batchLastAddedBanner = null
+        )
     }
 
     fun setZoomRatio(zoom: Float) {
@@ -262,14 +380,14 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Throttled live CameraX frame analysis (~8-10 fps) on background executor/coroutine.
-     * Always closes imageProxy.
+     * Throttled live CameraX frame analysis (~9 fps) with blur/glare/low-light gates,
+     * 1.2s clockwise auto-capture progression, and duplicate stationary page suppression.
      */
     fun analyzeCameraFrame(imageProxy: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
         if (_state.value.step != ScannerStep.CAMERA ||
             !_state.value.smartScanEnabled ||
-            now - lastAnalysisMs < 110L ||
+            now - lastAnalysisMs < 105L ||
             !isAnalyzingFrame.compareAndSet(false, true)
         ) {
             if (_state.value.step == ScannerStep.CAMERA && !_state.value.smartScanEnabled && _state.value.liveQuad != null) {
@@ -284,9 +402,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
         lastAnalysisMs = now
 
-        val isFront = _state.value.isFrontCamera
-        val autoCap = _state.value.autoCaptureEnabled
-        val forcedType = _state.value.scanCategoryMode.forcedType
+        val curState = _state.value
+        val isFront = curState.isFrontCamera
+        val autoCapActive = curState.autoCaptureEnabled && !curState.autoCapturePausedByUser
+        val forcedType = curState.scanCategoryMode.forcedType
 
         viewModelScope.launch(Dispatchers.Default) {
             try {
@@ -295,7 +414,15 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     isFrontCamera = isFront,
                     forcedType = forcedType
                 )
-                val (smoothed, stableFrames) = edgeDetector.updateSmoothedQuad(res.quad)
+                val (smoothed, rawStableFrames) = edgeDetector.updateSmoothedQuad(res.quad)
+
+                // Batch duplicate page suppression: reset lock once document leaves frame or moves notably
+                if (requirePageChangeBeforeAutoCapture) {
+                    if (smoothed == null || !edgeDetector.isSameDocumentPose(smoothed, lastAutoCapturedQuad, maxCornerDiff = 0.065f)) {
+                        requirePageChangeBeforeAutoCapture = false
+                    }
+                }
+
                 val stableType = if (forcedType != null) {
                     forcedType
                 } else if (res.quad != null && res.objectType != ScanObjectType.UNKNOWN) {
@@ -309,23 +436,29 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     _state.value.detectedObjectType
                 }
 
-                val neededFrames = 9 // ~1 second at 9 fps
-                val autoProgress = if (autoCap && smoothed != null) {
-                    (stableFrames.toFloat() / neededFrames).coerceIn(0f, 1f)
-                } else 0f
-
+                val neededFrames = 11 // ~1.2 seconds at ~9 fps
                 val minFilledFrac = if (stableType == ScanObjectType.ID_CARD || stableType == ScanObjectType.BUSINESS_CARD) {
                     0.075f
                 } else {
-                    0.16f
+                    0.15f
                 }
+                val qualityReadyForAuto = !res.isBlurry &&
+                    (res.areaFraction == 0f || res.areaFraction >= minFilledFrac) &&
+                    !requirePageChangeBeforeAutoCapture
+
+                val effectiveStable = if (qualityReadyForAuto) rawStableFrames else minOf(rawStableFrames, 2)
+                val autoProgress = if (autoCapActive && smoothed != null && !requirePageChangeBeforeAutoCapture) {
+                    (effectiveStable.toFloat() / neededFrames).coerceIn(0f, 1f)
+                } else 0f
 
                 val guidance = when {
                     !_state.value.smartScanEnabled -> CameraGuidance.PRO_SCAN_OFF
-                    res.isLowLight && !_state.value.flashEnabled -> CameraGuidance.LOW_LIGHT
+                    res.isLowLight && _state.value.flashMode == ScanFlashMode.OFF -> CameraGuidance.LOW_LIGHT
                     smoothed == null -> CameraGuidance.PLACE_DOC
+                    res.hasGlare -> CameraGuidance.REDUCE_GLARE
                     res.areaFraction in 0.01f..minFilledFrac -> CameraGuidance.MOVE_CLOSER
-                    autoCap && stableFrames in 2 until neededFrames -> CameraGuidance.HOLD_STEADY
+                    res.isBlurry -> CameraGuidance.HOLD_STEADY
+                    autoCapActive && effectiveStable in 2 until neededFrames -> CameraGuidance.HOLD_STEADY
                     else -> CameraGuidance.DOC_DETECTED
                 }
 
@@ -337,14 +470,17 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     guidance = guidance
                 )
 
-                if (autoCap &&
+                if (autoCapActive &&
                     _state.value.smartScanEnabled &&
                     smoothed != null &&
-                    stableFrames >= neededFrames &&
-                    now - lastAutoCaptureMs > 2400L &&
+                    qualityReadyForAuto &&
+                    effectiveStable >= neededFrames &&
+                    now - lastAutoCaptureMs > 2500L &&
                     !_state.value.isBusy
                 ) {
                     lastAutoCaptureMs = now
+                    lastAutoCapturedQuad = smoothed
+                    requirePageChangeBeforeAutoCapture = _state.value.batchModeEnabled
                     edgeDetector.resetTracking()
                     _autoCaptureTrigger.trySend(Unit)
                 }
@@ -360,31 +496,42 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
             tg.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
             viewModelScope.launch {
-                kotlinx.coroutines.delay(180)
+                delay(180)
                 tg.release()
             }
         }
     }
 
     fun createCaptureTempFile(): File {
+        if (!sessionDir.exists()) sessionDir.mkdirs()
         return File(sessionDir, "raw_${UUID.randomUUID().toString().take(8)}.jpg")
     }
 
     /**
      * Called when camera finishes capturing a full-resolution JPEG file.
+     * Re-detects/refines corners on the full oriented frame before perspective flattening.
      */
-    fun onPhotoCaptured(rawFile: File) {
+    fun onPhotoCaptured(rawFile: File, liveHintQuad: ScanQuad? = _state.value.liveQuad) {
         playShutterFeedback()
         viewModelScope.launch {
             if (_state.value.batchModeEnabled) {
-                addBatchCapturedPage(rawFile)
+                addBatchCapturedPage(rawFile, liveHintQuad)
             } else {
-                openCropReviewForNewFile(rawFile)
+                processSingleCapturedFile(rawFile, liveHintQuad)
             }
         }
     }
 
-    fun onGalleryImagesPicked(uris: List<Uri>) {
+    /**
+     * Imports external images from "Scan with Paperly" intent or gallery.
+     * Detects corners + flattens + Clean Scans directly into the Review screen.
+     */
+    fun importSharedUrisToScanner(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        onGalleryImagesPicked(uris, forceDirectToReview = true)
+    }
+
+    fun onGalleryImagesPicked(uris: List<Uri>, forceDirectToReview: Boolean = false) {
         if (uris.isEmpty()) return
         cancelActiveTask()
         activeTaskJob = viewModelScope.launch {
@@ -395,38 +542,49 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 busyProgress = null
             )
             try {
-                if (uris.size == 1 && _state.value.pages.isEmpty() && !_state.value.batchModeEnabled) {
+                if (uris.size == 1 && _state.value.pages.isEmpty() && !_state.value.batchModeEnabled && !forceDirectToReview) {
                     val info = fileHelper.inspectUri(uris.first())
                     val raw = fileHelper.copyUriToTempFile(uris.first(), info.name)
+                    val stableRaw = copyToSessionDir(raw)
                     _state.value = _state.value.copy(isBusy = false)
-                    openCropReviewForNewFile(raw)
+                    openCropReviewForNewFile(stableRaw)
                 } else {
                     val newPages = mutableListOf<ScannedPage>()
+                    val smartEnabled = _state.value.smartScanEnabled
+                    val forcedType = _state.value.scanCategoryMode.forcedType
+                    val defaultFilter = _state.value.defaultFilterType
+
                     uris.forEachIndexed { idx, uri ->
                         _state.value = _state.value.copy(
-                            busyDetail = "Detecting edges ${idx + 1}/${uris.size}...",
+                            busyDetail = "Detecting & cleaning page ${idx + 1}/${uris.size}...",
                             busyProgress = (idx + 1).toFloat() / uris.size
                         )
                         val info = fileHelper.inspectUri(uri)
-                        val raw = fileHelper.copyUriToTempFile(uri, info.name)
-                        val oriented = perspectiveEngine.loadOrientedBitmap(raw, 0, 1200)
-                        val smartEnabled = _state.value.smartScanEnabled
-                        val forcedType = _state.value.scanCategoryMode.forcedType
+                        val rawTmp = fileHelper.copyUriToTempFile(uri, info.name)
+                        val stableRaw = copyToSessionDir(rawTmp)
+                        val oriented = perspectiveEngine.loadOrientedBitmap(stableRaw, 0, 1440)
                         val det = try {
                             if (smartEnabled) edgeDetector.detectFromBitmap(oriented, forcedType = forcedType) else null
                         } finally {
                             oriented.recycle()
                         }
                         val quad = det?.quad ?: ScanQuad.FULL
-                        val objType = det?.objectType ?: forcedType ?: ScanObjectType.UNKNOWN
+                        val objType = det?.objectType ?: forcedType ?: ScanObjectType.DOCUMENT
                         val preset = if (objType == ScanObjectType.ID_CARD) AspectPreset.ID_CARD else AspectPreset.AUTO
+                        val recommendedFilter = if (objType == ScanObjectType.WHITEBOARD) ScanFilterType.WHITEBOARD else defaultFilter
                         val page = buildProcessedPage(
-                            rawFile = raw,
+                            rawFile = stableRaw,
                             quad = quad,
+                            lastAutoOrFullQuad = quad,
                             aspectPreset = preset,
                             detectedObjectType = objType,
                             rotationDegrees = 0,
-                            filterParams = ScanFilterParams()
+                            filterParams = ScanFilterParams(
+                                filterType = recommendedFilter,
+                                enhanceEnabled = true,
+                                dewarpCurved = objType == ScanObjectType.BOOK
+                            ),
+                            applySafeEdgeInset = (det?.quad != null)
                         )
                         newPages.add(page)
                     }
@@ -438,10 +596,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         selectedPageIndex = targetIdx,
                         step = ScannerStep.ENHANCE
                     )
+                    persistSnapshotAsync()
                     loadEnhancePreviewsForSelectedPage()
                 }
             } catch (_: CancellationException) {
-                // Cancelled
+                // Cancelled cleanly
             } catch (e: Exception) {
                 _toast.trySend(ScannerToastEvent(e.message ?: "Failed to import gallery images.", MessageType.ERROR))
             } finally {
@@ -450,25 +609,34 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun addBatchCapturedPage(rawFile: File) {
+    private fun copyToSessionDir(srcFile: File): File {
+        if (srcFile.parentFile?.absolutePath == sessionDir.absolutePath) return srcFile
+        if (!sessionDir.exists()) sessionDir.mkdirs()
+        val dst = File(sessionDir, "raw_${UUID.randomUUID().toString().take(8)}.jpg")
+        srcFile.copyTo(dst, overwrite = true)
+        return dst
+    }
+
+    private suspend fun addBatchCapturedPage(rawFile: File, liveHintQuad: ScanQuad?) {
         _state.value = _state.value.copy(
             isBusy = true,
             busyTitle = "Processing page",
-            busyDetail = "Detecting edges & flattening...",
+            busyDetail = "Refining corners & cleaning page...",
             busyProgress = null
         )
         try {
             val smartEnabled = _state.value.smartScanEnabled
             val forcedType = _state.value.scanCategoryMode.forcedType
-            val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1200)
+            val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1440)
             val det = try {
-                if (smartEnabled) edgeDetector.detectFromBitmap(oriented, forcedType = forcedType) else null
+                if (smartEnabled) edgeDetector.refineCornersOnFullRes(oriented, liveHintQuad, forcedType) else null
             } finally {
                 oriented.recycle()
             }
-            val quad = if (smartEnabled) (det?.quad ?: ScanQuad.DEFAULT_INSET) else ScanQuad.FULL
-            val objType = det?.objectType ?: forcedType ?: ScanObjectType.UNKNOWN
+            val quad = if (smartEnabled) (det?.quad ?: liveHintQuad ?: ScanQuad.DEFAULT_INSET) else ScanQuad.FULL
+            val objType = det?.objectType ?: forcedType ?: ScanObjectType.DOCUMENT
             val preset = if (objType == ScanObjectType.ID_CARD) AspectPreset.ID_CARD else AspectPreset.AUTO
+            val chosenFilter = if (objType == ScanObjectType.WHITEBOARD) ScanFilterType.WHITEBOARD else _state.value.defaultFilterType
             val page = buildProcessedPage(
                 rawFile = rawFile,
                 quad = quad,
@@ -476,21 +644,106 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 aspectPreset = preset,
                 detectedObjectType = objType,
                 rotationDegrees = 0,
-                filterParams = ScanFilterParams()
+                filterParams = ScanFilterParams(
+                    filterType = chosenFilter,
+                    enhanceEnabled = true,
+                    dewarpCurved = objType == ScanObjectType.BOOK
+                ),
+                applySafeEdgeInset = smartEnabled && (quad != ScanQuad.FULL)
             )
             val nextPages = _state.value.pages + page
+            val badgeText = "Page ${nextPages.size}"
             _state.value = _state.value.copy(
                 pages = nextPages,
                 selectedPageIndex = nextPages.lastIndex,
+                batchLastAddedBanner = badgeText,
                 isBusy = false
             )
+            persistSnapshotAsync()
+            viewModelScope.launch {
+                delay(1800)
+                if (_state.value.batchLastAddedBanner == badgeText) {
+                    _state.value = _state.value.copy(batchLastAddedBanner = null)
+                }
+            }
         } catch (e: Exception) {
             _state.value = _state.value.copy(isBusy = false)
             _toast.trySend(ScannerToastEvent(e.message ?: "Could not process captured page.", MessageType.ERROR))
         }
     }
 
-    private suspend fun openCropReviewForNewFile(rawFile: File) {
+    /**
+     * Single-page capture: when Pro Scan detects a confident document quad, refine corners at high res,
+     * warp & Clean Scan directly to the Result/Review screen (matching Google Files), with Re-crop available.
+     * Otherwise (Pro Off or no edge lock), open the manual Corner Editor directly.
+     */
+    private suspend fun processSingleCapturedFile(rawFile: File, liveHintQuad: ScanQuad?) {
+        val smartEnabled = _state.value.smartScanEnabled
+        if (!smartEnabled) {
+            openCropReviewForNewFile(rawFile, liveHintQuad = null)
+            return
+        }
+
+        val forcedType = _state.value.scanCategoryMode.forcedType
+        _state.value = _state.value.copy(
+            isBusy = true,
+            busyTitle = "Cleaning scan",
+            busyDetail = "Detecting corners & flattening page...",
+            busyProgress = null
+        )
+        try {
+            val previewBmp = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1440)
+            val det = try {
+                edgeDetector.refineCornersOnFullRes(previewBmp, liveHintQuad, forcedType)
+            } finally {
+                if (!previewBmp.isRecycled) previewBmp.recycle()
+            }
+
+            val finalQuad = det.quad ?: liveHintQuad
+            if (finalQuad == null) {
+                // No confident edge found -> let user manually drag corners on original photo
+                _state.value = _state.value.copy(isBusy = false)
+                openCropReviewForNewFile(rawFile, liveHintQuad = null)
+                return
+            }
+
+            val objType = det.objectType
+            val preset = if (objType == ScanObjectType.ID_CARD && det.objectConfidence >= 0.7f) {
+                AspectPreset.ID_CARD
+            } else {
+                AspectPreset.AUTO
+            }
+            val filter = if (objType == ScanObjectType.WHITEBOARD) ScanFilterType.WHITEBOARD else _state.value.defaultFilterType
+            val built = buildProcessedPage(
+                rawFile = rawFile,
+                quad = finalQuad,
+                lastAutoOrFullQuad = finalQuad,
+                aspectPreset = preset,
+                detectedObjectType = objType,
+                rotationDegrees = 0,
+                filterParams = ScanFilterParams(
+                    filterType = filter,
+                    enhanceEnabled = true,
+                    dewarpCurved = objType == ScanObjectType.BOOK
+                ),
+                applySafeEdgeInset = true
+            )
+            val updated = _state.value.pages + built
+            _state.value = _state.value.copy(
+                isBusy = false,
+                pages = updated,
+                selectedPageIndex = updated.lastIndex,
+                step = ScannerStep.ENHANCE
+            )
+            persistSnapshotAsync()
+            loadEnhancePreviewsForSelectedPage()
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(isBusy = false)
+            _toast.trySend(ScannerToastEvent(e.message ?: "Failed to process scan.", MessageType.ERROR))
+        }
+    }
+
+    private suspend fun openCropReviewForNewFile(rawFile: File, liveHintQuad: ScanQuad? = null) {
         val smartEnabled = _state.value.smartScanEnabled
         val forcedType = _state.value.scanCategoryMode.forcedType
         _state.value = _state.value.copy(
@@ -502,12 +755,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         try {
             val previewBmp = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1440)
             val det = if (smartEnabled) {
-                edgeDetector.detectFromBitmap(previewBmp, forcedType = forcedType)
+                edgeDetector.refineCornersOnFullRes(previewBmp, liveHintQuad, forcedType)
             } else {
                 null
             }
             val detectedQuad = if (smartEnabled) {
-                det?.quad ?: ScanQuad.DEFAULT_INSET
+                det?.quad ?: liveHintQuad ?: ScanQuad.DEFAULT_INSET
             } else {
                 ScanQuad.FULL
             }
@@ -554,56 +807,23 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     editingPageId = null
                 )
             )
-
-            // Asynchronous fast OCR cue check (refines label only when user hasn't dragged/edited; never moves corners)
-            if (smartEnabled && forcedType == null && detectedQuad != ScanQuad.FULL) {
-                viewModelScope.launch(Dispatchers.Default) {
-                    val croppedForOcr = runCatching {
-                        perspectiveEngine.warpPerspective(previewBmp, detectedQuad, initialPreset, 900)
-                    }.getOrNull() ?: return@launch
-                    val ocr = runCatching {
-                        ocrService.recognizeBitmap(croppedForOcr, _state.value.exportOptions.ocrLanguage)
-                    }.getOrNull()
-                    if (!croppedForOcr.isRecycled) croppedForOcr.recycle()
-                    val txt = ocr?.fullText.orEmpty()
-                    if (txt.isNotBlank()) {
-                        val refined = DocumentEdgeDetector.refineTypeWithOcrText(initialType, txt)
-                        val curDraft = _state.value.cropDraft
-                        val activeCrop = _cropState.value
-                        val hasUserEdited = curDraft?.userEdited == true || activeCrop?.userEdited == true
-                        if (curDraft != null &&
-                            curDraft.rawFile == rawFile &&
-                            !hasUserEdited &&
-                            refined != curDraft.detectedObjectType
-                        ) {
-                            val refinedPreset = if (refined == ScanObjectType.ID_CARD && curDraft.aspectPreset == AspectPreset.AUTO) {
-                                AspectPreset.ID_CARD
-                            } else curDraft.aspectPreset
-                            _state.value = _state.value.copy(
-                                cropDraft = curDraft.copy(
-                                    detectedObjectType = refined,
-                                    aspectPreset = refinedPreset,
-                                    objectConfidence = maxOf(curDraft.objectConfidence, 0.90f)
-                                )
-                            )
-                        }
-                    }
-                }
-            }
         } catch (e: Exception) {
             _state.value = _state.value.copy(isBusy = false)
             _toast.trySend(ScannerToastEvent(e.message ?: "Failed to inspect captured image.", MessageType.ERROR))
         }
     }
 
+    /**
+     * Re-opens the original uncropped photo with preserved manual corners (never re-runs auto-detection).
+     */
     fun openCropReviewForExistingPage(index: Int) {
         val page = _state.value.pages.getOrNull(index) ?: return
         viewModelScope.launch {
             _state.value = _state.value.copy(
                 selectedPageIndex = index,
                 isBusy = true,
-                busyTitle = "Loading crop",
-                busyDetail = "Preparing original frame..."
+                busyTitle = "Loading corners",
+                busyDetail = "Opening original uncropped frame..."
             )
             try {
                 val previewBmp = perspectiveEngine.loadOrientedBitmap(
@@ -648,18 +868,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /**
-     * Called on every drag delta (60fps) — updates single-source CropState in image coordinates
-     * without triggering whole-screen recomposition.
-     */
     fun updateCropStateDuringDrag(updated: CropState) {
         _cropState.value = updated
     }
 
-    /**
-     * Commits current image-coordinate CropState into CropDraft when gesture ends or before export/preview.
-     * Never snaps or overrides manual placement.
-     */
     fun commitCropState(finalState: CropState? = _cropState.value) {
         val draft = _state.value.cropDraft ?: return
         val resolved = finalState ?: return
@@ -688,7 +900,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             } else if (nextLocked) {
                 it.withAspectLock(locked = true, ratioWidthOverHeight = preset.ratioWidthOverHeight)
             } else {
-                // Output aspect preset only constrains output sizing unless user explicitly locked handles
                 it.copy(aspectLocked = false, fixedRatioWidthOverHeight = preset.ratioWidthOverHeight)
             }
         }
@@ -904,15 +1115,18 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun retakeFromCropReview() {
         val draft = _state.value.cropDraft
-        if (draft?.editingPageId == null) {
-            draft?.rawFile?.delete()
+        if (draft?.editingPageId == null && draft?.rawFile != null) {
+            val path = draft.rawFile.absolutePath
+            if (_state.value.pages.none { it.rawFile.absolutePath == path }) {
+                draft.rawFile.delete()
+            }
         }
         _cropState.value = null
         _state.value = _state.value.copy(
             cropDraft = null,
             cropLiveWarpedBitmap = null,
             showWarpedPreviewInCrop = false,
-            step = ScannerStep.CAMERA
+            step = if (draft?.editingPageId != null) ScannerStep.ENHANCE else ScannerStep.CAMERA
         )
     }
 
@@ -934,6 +1148,16 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 } ?: -1
                 val existingPage = if (existingIdx >= 0) _state.value.pages[existingIdx] else null
 
+                val filterForPage = existingPage?.filterParams ?: ScanFilterParams(
+                    filterType = if (draft.detectedObjectType == ScanObjectType.WHITEBOARD) {
+                        ScanFilterType.WHITEBOARD
+                    } else {
+                        _state.value.defaultFilterType
+                    },
+                    enhanceEnabled = true,
+                    dewarpCurved = draft.detectedObjectType == ScanObjectType.BOOK
+                )
+
                 val built = buildProcessedPage(
                     rawFile = draft.rawFile,
                     quad = finalQuad,
@@ -941,8 +1165,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     aspectPreset = draft.aspectPreset,
                     detectedObjectType = draft.detectedObjectType,
                     rotationDegrees = draft.rotationDegrees,
-                    filterParams = existingPage?.filterParams ?: ScanFilterParams(),
-                    existingId = existingPage?.id
+                    filterParams = filterForPage,
+                    existingId = existingPage?.id,
+                    applySafeEdgeInset = !draft.userEdited
                 )
 
                 val newPages = if (existingIdx >= 0) {
@@ -962,6 +1187,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     showWarpedPreviewInCrop = false,
                     step = ScannerStep.ENHANCE
                 )
+                persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isBusy = false)
@@ -980,22 +1206,39 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
         rotationDegrees: Int,
         filterParams: ScanFilterParams,
-        existingId: String? = null
+        existingId: String? = null,
+        applySafeEdgeInset: Boolean = false
     ): ScannedPage = withContext(Dispatchers.Default) {
+        if (!sessionDir.exists()) sessionDir.mkdirs()
         val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, rotationDegrees, 2400)
         val warped = perspectiveEngine.warpPerspective(
             sourceBitmap = oriented,
             quad = quad,
             aspectPreset = aspectPreset,
-            maxOutputLongSide = 1200
+            maxOutputLongSide = 1120,
+            applySafeEdgeInset = applySafeEdgeInset
         )
         oriented.recycle()
 
-        val afterDeskew = if (filterParams.deskew) {
-            perspectiveEngine.deskewSmallAngle(warped).also {
-                if (it !== warped) warped.recycle()
+        val xformed = perspectiveEngine.applyFreeRotationAndFlip(
+            bitmap = warped,
+            freeRotateDegrees = filterParams.freeRotateDegrees,
+            flipHorizontal = filterParams.flipHorizontal,
+            flipVertical = filterParams.flipVertical
+        )
+        if (xformed !== warped) warped.recycle()
+
+        val afterDewarp = if (filterParams.dewarpCurved) {
+            perspectiveEngine.dewarpCurvedPage(xformed).also {
+                if (it !== xformed) xformed.recycle()
             }
-        } else warped
+        } else xformed
+
+        val afterDeskew = if (filterParams.deskew) {
+            perspectiveEngine.deskewSmallAngle(afterDewarp).also {
+                if (it !== afterDewarp) afterDewarp.recycle()
+            }
+        } else afterDewarp
 
         val croppedFile = File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.jpg")
         FileOutputStream(croppedFile).use { fos ->
@@ -1031,13 +1274,17 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectPage(index: Int) {
         if (index !in _state.value.pages.indices) return
-        _state.value = _state.value.copy(selectedPageIndex = index)
+        _state.value = _state.value.copy(
+            selectedPageIndex = index,
+            extractedOcrPreviewText = ""
+        )
+        persistSnapshotAsync()
         if (_state.value.step == ScannerStep.ENHANCE) {
             loadEnhancePreviewsForSelectedPage()
         }
     }
 
-    fun rotateSelectedPage90Cw() {
+    fun rotateSelectedPage(deltaDegrees: Int = 90) {
         val idx = _state.value.selectedPageIndex
         val page = _state.value.pages.getOrNull(idx) ?: return
         cancelActiveTask()
@@ -1048,9 +1295,15 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 busyDetail = "Updating orientation..."
             )
             try {
-                val nextRot = (page.rotationDegrees + 90) % 360
-                val nextQuad = perspectiveEngine.rotateQuad90Cw(page.quad)
-                val nextRef = page.lastAutoOrFullQuad?.let { perspectiveEngine.rotateQuad90Cw(it) }
+                val steps = (((deltaDegrees % 360) + 360) % 360) / 90
+                var nextRot = page.rotationDegrees
+                var nextQuad = page.quad
+                var nextRef = page.lastAutoOrFullQuad
+                repeat(steps) {
+                    nextRot = (nextRot + 90) % 360
+                    nextQuad = perspectiveEngine.rotateQuad90Cw(nextQuad)
+                    nextRef = nextRef?.let { perspectiveEngine.rotateQuad90Cw(it) }
+                }
                 val updated = buildProcessedPage(
                     rawFile = page.rawFile,
                     quad = nextQuad,
@@ -1063,6 +1316,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 )
                 val list = _state.value.pages.toMutableList().apply { set(idx, updated) }
                 _state.value = _state.value.copy(isBusy = false, pages = list)
+                persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isBusy = false)
@@ -1071,18 +1325,171 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun rotateSelectedPage90Cw() = rotateSelectedPage(90)
+
+    fun splitSelectedBookSpreadPage() {
+        val idx = _state.value.selectedPageIndex
+        val page = _state.value.pages.getOrNull(idx) ?: return
+        cancelActiveTask()
+        activeTaskJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isBusy = true,
+                busyTitle = "Splitting 2-page spread",
+                busyDetail = "Detecting book spine & separating pages..."
+            )
+            try {
+                val full = exportEngine.renderFullProcessedBitmap(page, maxLongSide = 2600)
+                val (leftBmp, rightBmp) = try {
+                    perspectiveEngine.splitBookSpread(full)
+                } finally {
+                    if (!full.isRecycled) full.recycle()
+                }
+
+                val leftRaw = createCaptureTempFile()
+                val rightRaw = createCaptureTempFile()
+                withContext(Dispatchers.IO) {
+                    FileOutputStream(leftRaw).use { leftBmp.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                    FileOutputStream(rightRaw).use { rightBmp.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                }
+                leftBmp.recycle()
+                rightBmp.recycle()
+
+                val baseParams = page.filterParams.copy(dewarpCurved = false)
+                val leftPage = buildProcessedPage(
+                    rawFile = leftRaw,
+                    quad = ScanQuad.FULL,
+                    lastAutoOrFullQuad = ScanQuad.FULL,
+                    aspectPreset = AspectPreset.BOOK,
+                    detectedObjectType = ScanObjectType.BOOK,
+                    rotationDegrees = 0,
+                    filterParams = baseParams
+                )
+                val rightPage = buildProcessedPage(
+                    rawFile = rightRaw,
+                    quad = ScanQuad.FULL,
+                    lastAutoOrFullQuad = ScanQuad.FULL,
+                    aspectPreset = AspectPreset.BOOK,
+                    detectedObjectType = ScanObjectType.BOOK,
+                    rotationDegrees = 0,
+                    filterParams = baseParams
+                )
+
+                val list = _state.value.pages.toMutableList()
+                list.removeAt(idx)
+                list.add(idx, rightPage)
+                list.add(idx, leftPage)
+                _state.value = _state.value.copy(
+                    isBusy = false,
+                    pages = list,
+                    selectedPageIndex = idx
+                )
+                persistSnapshotAsync()
+                loadEnhancePreviewsForSelectedPage()
+                _toast.trySend(ScannerToastEvent("Split into 2 separate pages", MessageType.INFO))
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isBusy = false)
+                _toast.trySend(ScannerToastEvent(e.message ?: "Could not split book spread.", MessageType.ERROR))
+            }
+        }
+    }
+
+    fun composeIdFrontAndBackIntoA4(firstIdx: Int = _state.value.selectedPageIndex) {
+        val list = _state.value.pages
+        if (list.size < 2 || firstIdx !in 0 until list.lastIndex) {
+            _toast.trySend(ScannerToastEvent("Scan both front and back ID pages first.", MessageType.INFO))
+            return
+        }
+        val front = list[firstIdx]
+        val back = list[firstIdx + 1]
+        cancelActiveTask()
+        activeTaskJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isBusy = true,
+                busyTitle = "Composing A4 ID Sheet",
+                busyDetail = "Placing front & back onto one A4 page..."
+            )
+            try {
+                val fBmp = exportEngine.renderFullProcessedBitmap(front, maxLongSide = 1600)
+                val bBmp = exportEngine.renderFullProcessedBitmap(back, maxLongSide = 1600)
+                val combined = try {
+                    perspectiveEngine.composeTwoSidedIdPage(fBmp, bBmp)
+                } finally {
+                    if (!fBmp.isRecycled) fBmp.recycle()
+                    if (!bBmp.isRecycled) bBmp.recycle()
+                }
+                val combinedRaw = createCaptureTempFile()
+                withContext(Dispatchers.IO) {
+                    FileOutputStream(combinedRaw).use { combined.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                }
+                combined.recycle()
+
+                val combinedPage = buildProcessedPage(
+                    rawFile = combinedRaw,
+                    quad = ScanQuad.FULL,
+                    lastAutoOrFullQuad = ScanQuad.FULL,
+                    aspectPreset = AspectPreset.A4,
+                    detectedObjectType = ScanObjectType.ID_CARD,
+                    rotationDegrees = 0,
+                    filterParams = ScanFilterParams(filterType = ScanFilterType.ORIGINAL, enhanceEnabled = false, deskew = false)
+                )
+                val nextList = list.toMutableList()
+                nextList.removeAt(firstIdx + 1)
+                nextList[firstIdx] = combinedPage
+                _state.value = _state.value.copy(
+                    isBusy = false,
+                    pages = nextList,
+                    selectedPageIndex = firstIdx
+                )
+                persistSnapshotAsync()
+                loadEnhancePreviewsForSelectedPage()
+                _toast.trySend(ScannerToastEvent("Combined front & back onto one A4 page", MessageType.SUCCESS))
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isBusy = false)
+                _toast.trySend(ScannerToastEvent(e.message ?: "Failed to combine ID pages.", MessageType.ERROR))
+            }
+        }
+    }
+
+    fun duplicatePage(index: Int) {
+        val list = _state.value.pages.toMutableList()
+        val src = list.getOrNull(index) ?: return
+        val copyCrop = src.croppedPreviewFile?.let { f ->
+            File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.jpg").also { dst ->
+                runCatching { f.copyTo(dst, overwrite = true) }
+            }
+        }
+        val copyEnh = src.enhancedPreviewFile?.let { f ->
+            File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg").also { dst ->
+                runCatching { f.copyTo(dst, overwrite = true) }
+            }
+        }
+        val dup = src.copy(
+            id = UUID.randomUUID().toString(),
+            croppedPreviewFile = copyCrop,
+            enhancedPreviewFile = copyEnh
+        )
+        list.add(index + 1, dup)
+        _state.value = _state.value.copy(pages = list, selectedPageIndex = index + 1)
+        persistSnapshotAsync()
+        loadEnhancePreviewsForSelectedPage()
+    }
+
     fun deletePage(index: Int) {
         val list = _state.value.pages.toMutableList()
         if (index !in list.indices) return
         val removed = list.removeAt(index)
         removed.croppedPreviewFile?.delete()
         removed.enhancedPreviewFile?.delete()
+        if (list.none { it.rawFile.absolutePath == removed.rawFile.absolutePath }) {
+            removed.rawFile.delete()
+        }
         val nextIdx = if (list.isEmpty()) 0 else index.coerceAtMost(list.lastIndex)
         _state.value = _state.value.copy(
             pages = list,
             selectedPageIndex = nextIdx,
             step = if (list.isEmpty()) ScannerStep.CAMERA else _state.value.step
         )
+        persistSnapshotAsync()
         if (list.isNotEmpty() && _state.value.step == ScannerStep.ENHANCE) {
             loadEnhancePreviewsForSelectedPage()
         }
@@ -1094,6 +1501,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val item = list.removeAt(fromIndex)
         list.add(toIndex, item)
         _state.value = _state.value.copy(pages = list, selectedPageIndex = toIndex)
+        persistSnapshotAsync()
     }
 
     fun loadEnhancePreviewsForSelectedPage() {
@@ -1102,7 +1510,33 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         filterPreviewJob = viewModelScope.launch {
             _state.value = _state.value.copy(isApplyingFilter = true)
             try {
-                val cropFile = page.croppedPreviewFile ?: return@launch
+                val cropFile = page.croppedPreviewFile
+                if (cropFile == null || !cropFile.exists()) {
+                    val rebuilt = buildProcessedPage(
+                        rawFile = page.rawFile,
+                        quad = page.quad,
+                        lastAutoOrFullQuad = page.lastAutoOrFullQuad,
+                        aspectPreset = page.aspectPreset,
+                        detectedObjectType = page.detectedObjectType,
+                        rotationDegrees = page.rotationDegrees,
+                        filterParams = page.filterParams,
+                        existingId = page.id
+                    )
+                    val list = _state.value.pages.toMutableList()
+                    val curIdx = _state.value.selectedPageIndex
+                    if (curIdx in list.indices) list[curIdx] = rebuilt
+                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    _state.value = _state.value.copy(
+                        pages = list,
+                        enhanceBeforeBitmap = beforeBmp,
+                        enhanceAfterBitmap = afterBmp,
+                        isApplyingFilter = false
+                    )
+                    generateFilterThumbnails(beforeBmp)
+                    return@launch
+                }
+
                 val enhFile = page.enhancedPreviewFile
                 val beforeBmp = perspectiveEngine.loadOrientedBitmap(cropFile, 0, 1080)
                 val afterBmp = if (enhFile != null && enhFile.exists()) {
@@ -1115,8 +1549,73 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     enhanceAfterBitmap = afterBmp,
                     isApplyingFilter = false
                 )
+                generateFilterThumbnails(beforeBmp)
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isApplyingFilter = false)
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(isApplyingFilter = false)
+            }
+        }
+    }
+
+    private fun generateFilterThumbnails(beforeBmp: Bitmap?) {
+        if (beforeBmp == null || beforeBmp.isRecycled) return
+        filterThumbsJob?.cancel()
+        filterThumbsJob = viewModelScope.launch(Dispatchers.Default) {
+            val scale = 124f / maxOf(beforeBmp.width, beforeBmp.height).coerceAtLeast(1)
+            val tw = (beforeBmp.width * scale).roundToInt().coerceAtLeast(24)
+            val th = (beforeBmp.height * scale).roundToInt().coerceAtLeast(24)
+            val tiny = Bitmap.createScaledBitmap(beforeBmp, tw, th, true)
+            val map = LinkedHashMap<ScanFilterType, Bitmap>(ScanFilterType.entries.size)
+            try {
+                for (preset in ScanFilterType.entries) {
+                    val bmp = filterEngine.applyFilters(
+                        tiny,
+                        ScanFilterParams(filterType = preset, enhanceEnabled = preset != ScanFilterType.ORIGINAL)
+                    )
+                    map[preset] = bmp
+                }
+                _state.value = _state.value.copy(filterThumbnails = map)
+            } finally {
+                if (tiny !== beforeBmp && !tiny.isRecycled) tiny.recycle()
+            }
+        }
+    }
+
+    fun toggleSelectedPageEnhance() {
+        val page = _state.value.pages.getOrNull(_state.value.selectedPageIndex) ?: return
+        val nextEnabled = !page.filterParams.enhanceEnabled
+        updateFilterParams {
+            if (nextEnabled && it.filterType == ScanFilterType.ORIGINAL) {
+                it.copy(enhanceEnabled = true, filterType = _state.value.defaultFilterType)
+            } else {
+                it.copy(enhanceEnabled = nextEnabled)
+            }
+        }
+    }
+
+    fun updateSelectedPageAspectPreset(preset: AspectPreset) {
+        val idx = _state.value.selectedPageIndex
+        val page = _state.value.pages.getOrNull(idx) ?: return
+        if (page.aspectPreset == preset) return
+        cancelActiveTask()
+        activeTaskJob = viewModelScope.launch {
+            _state.value = _state.value.copy(isApplyingFilter = true)
+            try {
+                val rebuilt = buildProcessedPage(
+                    rawFile = page.rawFile,
+                    quad = page.quad,
+                    lastAutoOrFullQuad = page.lastAutoOrFullQuad,
+                    aspectPreset = preset,
+                    detectedObjectType = page.detectedObjectType,
+                    rotationDegrees = page.rotationDegrees,
+                    filterParams = page.filterParams,
+                    existingId = page.id
+                )
+                val list = _state.value.pages.toMutableList().apply { set(idx, rebuilt) }
+                _state.value = _state.value.copy(pages = list, isApplyingFilter = false)
+                persistSnapshotAsync()
+                loadEnhancePreviewsForSelectedPage()
             } catch (_: Exception) {
                 _state.value = _state.value.copy(isApplyingFilter = false)
             }
@@ -1127,6 +1626,13 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val idx = _state.value.selectedPageIndex
         val page = _state.value.pages.getOrNull(idx) ?: return
         val newParams = transform(page.filterParams)
+        val geometryChanged =
+            newParams.deskew != page.filterParams.deskew ||
+                newParams.dewarpCurved != page.filterParams.dewarpCurved ||
+                newParams.freeRotateDegrees != page.filterParams.freeRotateDegrees ||
+                newParams.flipHorizontal != page.filterParams.flipHorizontal ||
+                newParams.flipVertical != page.filterParams.flipVertical
+
         val updatedPage = page.copy(filterParams = newParams)
         val updatedList = _state.value.pages.toMutableList().apply { set(idx, updatedPage) }
         _state.value = _state.value.copy(pages = updatedList)
@@ -1135,29 +1641,49 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         filterPreviewJob = viewModelScope.launch {
             _state.value = _state.value.copy(isApplyingFilter = true)
             try {
-                val baseFile = updatedPage.croppedPreviewFile ?: return@launch
-                var base = perspectiveEngine.loadOrientedBitmap(baseFile, 0, 1080)
-                if (newParams.deskew && newParams.deskew != page.filterParams.deskew) {
-                    val deskewed = perspectiveEngine.deskewSmallAngle(base)
-                    if (deskewed !== base) base.recycle()
-                    base = deskewed
+                if (geometryChanged || updatedPage.croppedPreviewFile == null) {
+                    val rebuilt = buildProcessedPage(
+                        rawFile = updatedPage.rawFile,
+                        quad = updatedPage.quad,
+                        lastAutoOrFullQuad = updatedPage.lastAutoOrFullQuad,
+                        aspectPreset = updatedPage.aspectPreset,
+                        detectedObjectType = updatedPage.detectedObjectType,
+                        rotationDegrees = updatedPage.rotationDegrees,
+                        filterParams = newParams,
+                        existingId = updatedPage.id
+                    )
+                    updatedPage.croppedPreviewFile?.delete()
+                    updatedPage.enhancedPreviewFile?.delete()
+                    val latestList = _state.value.pages.toMutableList()
+                    if (idx in latestList.indices) latestList[idx] = rebuilt
+                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    _state.value = _state.value.copy(
+                        pages = latestList,
+                        enhanceBeforeBitmap = beforeBmp,
+                        enhanceAfterBitmap = afterBmp,
+                        isApplyingFilter = false
+                    )
+                } else {
+                    val base = perspectiveEngine.loadOrientedBitmap(updatedPage.croppedPreviewFile, 0, 1080)
+                    val filtered = filterEngine.applyFilters(base, newParams)
+                    val outEnh = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg")
+                    FileOutputStream(outEnh).use { fos ->
+                        filtered.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                    }
+                    updatedPage.enhancedPreviewFile?.delete()
+                    val latestList = _state.value.pages.toMutableList()
+                    if (idx in latestList.indices) {
+                        latestList[idx] = latestList[idx].copy(enhancedPreviewFile = outEnh)
+                    }
+                    _state.value = _state.value.copy(
+                        pages = latestList,
+                        enhanceBeforeBitmap = base,
+                        enhanceAfterBitmap = filtered,
+                        isApplyingFilter = false
+                    )
                 }
-                val filtered = filterEngine.applyFilters(base, newParams)
-                val outEnh = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg")
-                FileOutputStream(outEnh).use { fos ->
-                    filtered.compress(Bitmap.CompressFormat.JPEG, 90, fos)
-                }
-                updatedPage.enhancedPreviewFile?.delete()
-                val latestList = _state.value.pages.toMutableList()
-                if (idx in latestList.indices) {
-                    latestList[idx] = latestList[idx].copy(enhancedPreviewFile = outEnh)
-                }
-                _state.value = _state.value.copy(
-                    pages = latestList,
-                    enhanceBeforeBitmap = base,
-                    enhanceAfterBitmap = filtered,
-                    isApplyingFilter = false
-                )
+                persistSnapshotAsync()
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isApplyingFilter = false)
             } catch (e: Exception) {
@@ -1171,9 +1697,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val current = _state.value.pages.getOrNull(_state.value.selectedPageIndex) ?: return
         val targetParams = current.filterParams
         val allPages = _state.value.pages
-        if (allPages.size <= 1) {
-            return
-        }
+        if (allPages.size <= 1) return
+
         cancelActiveTask()
         activeTaskJob = viewModelScope.launch {
             _state.value = _state.value.copy(
@@ -1200,12 +1725,47 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 _state.value = _state.value.copy(isBusy = false, pages = updated)
+                persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isBusy = false)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isBusy = false)
                 _toast.trySend(ScannerToastEvent(e.message ?: "Failed applying filter to all pages.", MessageType.ERROR))
+            }
+        }
+    }
+
+    fun extractOcrTextForSelectedPage(
+        language: OcrLanguage = _state.value.exportOptions.ocrLanguage,
+        onReady: ((String) -> Unit)? = null
+    ) {
+        val page = _state.value.pages.getOrNull(_state.value.selectedPageIndex) ?: return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isExtractingOcrText = true)
+            try {
+                val bmp = exportEngine.renderFullProcessedBitmap(page, maxLongSide = 2200)
+                val ocr = try {
+                    ocrService.recognizeBitmap(bmp, language)
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+                val txt = ocr.fullText.trim()
+                val idx = _state.value.selectedPageIndex
+                val list = _state.value.pages.toMutableList()
+                if (idx in list.indices) {
+                    list[idx] = list[idx].copy(ocrText = txt, ocrBoxes = ocr.lineBoxes)
+                }
+                _state.value = _state.value.copy(
+                    pages = list,
+                    extractedOcrPreviewText = txt,
+                    isExtractingOcrText = false
+                )
+                persistSnapshotAsync()
+                onReady?.invoke(txt)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isExtractingOcrText = false)
+                _toast.trySend(ScannerToastEvent(e.message ?: "OCR text extraction failed.", MessageType.ERROR))
             }
         }
     }
@@ -1231,6 +1791,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun navigateToStep(step: ScannerStep) {
         if (step == ScannerStep.CAMERA) {
             edgeDetector.resetTracking()
+            requirePageChangeBeforeAutoCapture = false
         }
         if (step == ScannerStep.EXPORT) {
             _state.value = _state.value.copy(
@@ -1248,6 +1809,16 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun updateExportOptions(transform: (ScanExportOptions) -> ScanExportOptions) {
         _state.value = _state.value.copy(
             exportOptions = transform(_state.value.exportOptions),
+            exportedResult = null
+        )
+    }
+
+    fun setQualityPreset(preset: ScanQualityPreset) {
+        _state.value = _state.value.copy(
+            exportOptions = _state.value.exportOptions.copy(
+                qualityPreset = preset,
+                quality = preset.jpegQuality
+            ),
             exportedResult = null
         )
     }
@@ -1291,9 +1862,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /**
-     * Renders full-resolution enhanced JPG files for every scanned page (used when sending to Images to PDF).
-     */
     fun exportAllPagesAsFiles(onFilesReady: (List<Pair<String, File>>) -> Unit) {
         val pages = _state.value.pages
         if (pages.isEmpty()) return
@@ -1312,7 +1880,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         busyDetail = "Rendering page ${idx + 1} of ${pages.size}...",
                         busyProgress = (idx + 1).toFloat() / pages.size
                     )
-                    val bmp = exportEngine.renderFullProcessedBitmap(p, 2600)
+                    val bmp = exportEngine.renderFullProcessedBitmap(p, _state.value.exportOptions.qualityPreset.maxLongSidePx)
                     val outBmp = if (_state.value.exportOptions.applyWatermark) {
                         val mutable = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true)
                         if (mutable !== bmp && !bmp.isRecycled) bmp.recycle()
@@ -1363,6 +1931,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun forceAskDiscardDialog() {
+        if (_state.value.hasUnsavedScans) {
+            _state.value = _state.value.copy(showUnsavedDiscardDialog = true)
+        }
+    }
+
     fun dismissDiscardDialog() {
         _state.value = _state.value.copy(showUnsavedDiscardDialog = false)
     }
@@ -1370,21 +1944,44 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun clearSession() {
         activeTaskJob?.cancel()
         filterPreviewJob?.cancel()
+        filterThumbsJob?.cancel()
         cropPreviewJob?.cancel()
         edgeDetector.resetTracking()
-        sessionDir.listFiles()?.forEach { it.delete() }
-        val currentWm = _state.value.exportOptions.applyWatermark
+        ScannerSessionStorage.clearSessionDir(sessionDir)
+        val st = _state.value
         _cropState.value = null
         _state.value = ScannerUiState(
+            defaultFilterType = st.defaultFilterType,
+            scanCategoryMode = st.scanCategoryMode,
+            flashMode = st.flashMode,
+            flashEnabled = st.flashEnabled,
+            autoCaptureEnabled = st.autoCaptureEnabled,
             exportOptions = ScanExportOptions(
                 fileName = exportEngine.defaultScanTitle(),
-                applyWatermark = currentWm
+                applyWatermark = st.exportOptions.applyWatermark
             )
         )
     }
 
+    private fun persistSnapshotAsync() {
+        val st = _state.value
+        viewModelScope.launch(Dispatchers.IO) {
+            ScannerSessionStorage.saveSnapshot(
+                sessionDir = sessionDir,
+                pages = st.pages,
+                selectedPageIndex = st.selectedPageIndex,
+                scanCategoryMode = st.scanCategoryMode,
+                exportOptions = st.exportOptions
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        clearSession()
+        // Only cancel coroutines; do NOT wipe filesDir/scanner_session so accidental kills recover seamlessly.
+        activeTaskJob?.cancel()
+        filterPreviewJob?.cancel()
+        filterThumbsJob?.cancel()
+        cropPreviewJob?.cancel()
     }
 }
