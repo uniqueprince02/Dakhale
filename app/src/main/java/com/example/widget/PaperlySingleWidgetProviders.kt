@@ -81,3 +81,6 @@ class SlidesWidgetProvider : BaseSinglePaperlyWidgetProvider(PaperlyWidgetAction
 class OpenFileWidgetProvider : BaseSinglePaperlyWidgetProvider(PaperlyWidgetActionType.OPEN_FILE)
 
 class MergePdfWidgetProvider : BaseSinglePaperlyWidgetProvider(PaperlyWidgetActionType.MERGE)
+
+class ScreenshotEditorWidgetProvider : BaseSinglePaperlyWidgetProvider(PaperlyWidgetActionType.SCREENSHOT_EDITOR)
+

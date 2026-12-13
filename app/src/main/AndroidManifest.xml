@@ -51,6 +51,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
 
             <!-- Open With / View / Edit Documents & Images from WhatsApp, Files, Chrome, Gmail, Drive -->
             <intent-filter>
@@ -184,6 +187,33 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Dedicated Share & Edit target: "Edit in Paperly" for screenshots and images -->
+        <activity-alias
+            android:name=".EditInPaperlyAlias"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/edit_in_paperly_alias"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -278,6 +308,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/paperly_widget_merge_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ScreenshotEditorWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_screenshot_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/paperly_widget_screenshot_info" />
         </receiver>
     </application>
 

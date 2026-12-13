@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FilterBAndW
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -588,6 +589,13 @@ fun ImageWorkspaceScreen(
                                             Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("Scan with Paperly")
+                                        }
+                                        OutlinedButton(onClick = {
+                                            mainVm.openCurrentImageInScreenshotEditor()
+                                        }) {
+                                            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Edit text & markup")
                                         }
                                         OutlinedButton(onClick = {
                                             mainVm.runTask("Running OCR", "Recognizing text in image...") {

@@ -21,10 +21,13 @@ class PaperlyApplication : Application() {
         if (BuildConfig.DEBUG) {
             logDebugBuildSelfCheck()
         }
-        // Initialize heavy PDFBox assets off the main thread so cold launch paints Frame 1 immediately
+        // Initialize heavy PDFBox assets and prune expired temp screenshot artifacts off the main thread
         appScope.launch {
             runCatching {
                 PDFBoxResourceLoader.init(applicationContext)
+            }
+            runCatching {
+                com.example.screenshot.model.ScreenshotDraftStorage.cleanupTempFiles(applicationContext)
             }
         }
     }

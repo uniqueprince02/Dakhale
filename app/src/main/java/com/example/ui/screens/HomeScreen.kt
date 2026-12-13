@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
@@ -221,6 +222,7 @@ fun HomeScreen(
     onNewDocument: () -> Unit,
     onNewTextFile: () -> Unit,
     onNewPresentation: () -> Unit = {},
+    onOpenScreenshotEditor: () -> Unit = {},
     onOpenRecent: (RecentFileItem) -> Unit,
     onClearRecents: () -> Unit,
     onOpenScanner: () -> Unit,
@@ -482,7 +484,8 @@ fun HomeScreen(
                                     onNewDocument = onNewDocument,
                                     onNewTextFile = onNewTextFile,
                                     onNewPresentation = onNewPresentation,
-                                    onPickImagesForPdf = onPickImagesForPdf
+                                    onPickImagesForPdf = onPickImagesForPdf,
+                                    onOpenScreenshotEditor = onOpenScreenshotEditor
                                 )
                             }
                         }
@@ -493,7 +496,8 @@ fun HomeScreen(
                                 onNewDocument = onNewDocument,
                                 onNewTextFile = onNewTextFile,
                                 onNewPresentation = onNewPresentation,
-                                onPickImagesForPdf = onPickImagesForPdf
+                                onPickImagesForPdf = onPickImagesForPdf,
+                                onOpenScreenshotEditor = onOpenScreenshotEditor
                             )
                         }
                     }
@@ -1942,7 +1946,8 @@ private fun QuickStartButtons(
     onNewDocument: () -> Unit,
     onNewTextFile: () -> Unit,
     onNewPresentation: () -> Unit,
-    onPickImagesForPdf: () -> Unit
+    onPickImagesForPdf: () -> Unit,
+    onOpenScreenshotEditor: () -> Unit
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -2004,6 +2009,18 @@ private fun QuickStartButtons(
                     Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Images to PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenScreenshotEditor,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_screenshot_editor_button")
+                ) {
+                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Screenshot Editor", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         } else {
@@ -2069,6 +2086,19 @@ private fun QuickStartButtons(
                         Spacer(Modifier.width(6.dp))
                         Text("Images to PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                OutlinedButton(
+                    onClick = onOpenScreenshotEditor,
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_screenshot_editor_button")
+                ) {
+                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Screenshot Editor", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

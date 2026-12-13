@@ -1442,7 +1442,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 )
                 persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
-                _toast.trySend(ScannerToastEvent("Combined front & back onto one A4 page", MessageType.SUCCESS))
+                _toast.trySend(ScannerToastEvent("Combined front & back onto one A4 page", MessageType.INFO))
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isBusy = false)
                 _toast.trySend(ScannerToastEvent(e.message ?: "Failed to combine ID pages.", MessageType.ERROR))

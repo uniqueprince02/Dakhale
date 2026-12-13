@@ -318,6 +318,7 @@ class PaperlyQuickWidgetProvider : AppWidgetProvider() {
             PaperlyWidgetActionType.MERGE -> R.drawable.ic_widget_merge
             PaperlyWidgetActionType.IMAGES_TO_PDF -> R.drawable.ic_widget_images_pdf
             PaperlyWidgetActionType.UNLOCK_PDF -> R.drawable.ic_widget_unlock
+            PaperlyWidgetActionType.SCREENSHOT_EDITOR -> R.drawable.ic_widget_screenshot
             PaperlyWidgetActionType.TOOLS,
             PaperlyWidgetActionType.OPEN_RECENT -> R.drawable.ic_widget_tools
         }

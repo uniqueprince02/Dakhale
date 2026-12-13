@@ -51,6 +51,7 @@ import androidx.navigation.toRoute
 import com.example.model.DocType
 import com.example.composer.ui.PageComposerScreen
 import com.example.scanner.ui.DocumentScannerScreen
+import com.example.screenshot.ui.ScreenshotEditorScreen
 import com.example.service.AppUpdaterInstaller
 import com.example.service.ExternalBackAction
 import com.example.service.IncomingIntentParser
@@ -78,6 +79,7 @@ import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptTemplatesRoute
 import com.example.ui.navigation.PptxWorkspaceRoute
 import com.example.ui.navigation.ScannerRoute
+import com.example.ui.navigation.ScreenshotEditorRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SpreadsheetWorkspaceRoute
 import com.example.ui.navigation.TextCodeWorkspaceRoute
@@ -482,6 +484,12 @@ fun PaperlyRootApp(
                     navController.popBackStack(HomeRoute, inclusive = false)
                     navController.navigate(ScannerRoute()) { launchSingleTop = true }
                 }
+                MainNavEvent.OpenScreenshotEditor -> {
+                    activeOptionsTarget = null
+                    activeRenameTarget = null
+                    navController.popBackStack(HomeRoute, inclusive = false)
+                    navController.navigate(ScreenshotEditorRoute()) { launchSingleTop = true }
+                }
                 is MainNavEvent.OpenPptTemplates -> {
                     activeOptionsTarget = null
                     activeRenameTarget = null
@@ -635,6 +643,7 @@ fun PaperlyRootApp(
                             onNewDocument = { mainVm.createNewDocx() },
                             onNewTextFile = { mainVm.createNewTextFile() },
                             onNewPresentation = { navController.navigate(PptTemplatesRoute(openGalleryImmediately = false)) },
+                            onOpenScreenshotEditor = { navController.navigate(ScreenshotEditorRoute()) },
                             onOpenRecent = { item ->
                                 val parsed = runCatching { Uri.parse(item.uriString) }.getOrNull()
                                 if (parsed != null && item.uriString.isNotBlank()) {
@@ -655,6 +664,7 @@ fun PaperlyRootApp(
                                     "NEW_PPT" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = false))
                                     "PPT_TEMPLATES" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = true))
                                     "PAGE_COMPOSER" -> navController.navigate(PageComposerRoute)
+                                    "SCREENSHOT_EDITOR" -> navController.navigate(ScreenshotEditorRoute())
                                     "MERGE", "IMAGES_TO_PDF", "BATCH", "DIFF", "CONVERT", "UNLOCK_PDF", "PROTECT_PDF" -> {
                                         navController.navigate(ToolsHubRoute(toolId))
                                     }
@@ -785,6 +795,7 @@ fun PaperlyRootApp(
                         },
                         onOpenScannerFromImages = { navController.navigate(ScannerRoute(returnToImagesToPdf = true)) },
                         onOpenPageComposer = { navController.navigate(PageComposerRoute) },
+                        onOpenScreenshotEditor = { navController.navigate(ScreenshotEditorRoute()) },
                         onOpenPptCreator = { openGallery ->
                             navController.navigate(PptTemplatesRoute(openGalleryImmediately = openGallery))
                         },
@@ -843,6 +854,22 @@ fun PaperlyRootApp(
                     )
                 }
 
+                composable<ScreenshotEditorRoute> {
+                    ScreenshotEditorScreen(
+                        mainVm = mainVm,
+                        storagePermissionGranted = storageGranted,
+                        onRequestFolderAccess = requestStoragePermission,
+                        onOpenPageComposerWithImages = { imgs ->
+                            mainVm.openImagesInPageComposer(imgs)
+                        },
+                        onOpenTextEditor = { fileName, content ->
+                            mainVm.openTextContentInEditor(fileName, content)
+                        },
+                        onNavigateBack = onWorkspaceNavigateBack,
+                        onOpenPaperlyHome = if (openedExternally) onOpenPaperlyHome else null
+                    )
+                }
+
                     composable<SettingsRoute> { entry ->
                         val route = entry.toRoute<SettingsRoute>()
                         SettingsScreen(
@@ -862,7 +889,8 @@ fun PaperlyRootApp(
                     dest?.hasRoute<PptxWorkspaceRoute>() == true ||
                     dest?.hasRoute<ImageWorkspaceRoute>() == true ||
                     dest?.hasRoute<PageComposerRoute>() == true ||
-                    dest?.hasRoute<ScannerRoute>() == true -> 92.dp
+                    dest?.hasRoute<ScannerRoute>() == true ||
+                    dest?.hasRoute<ScreenshotEditorRoute>() == true -> 92.dp
                 else -> 20.dp
             }
             AppMessageHost(bottomClearance = messageBottomClearance)

@@ -9,6 +9,7 @@ import java.util.Locale
 
 sealed interface ParsedExternalIntent {
     data object Ignore : ParsedExternalIntent
+    data object OpenScreenshotEditorShortcut : ParsedExternalIntent
     data class PinnedShortcut(
         val filePath: String?,
         val uriString: String?,
@@ -18,7 +19,8 @@ sealed interface ParsedExternalIntent {
         val action: String,
         val uris: List<Uri>,
         val intentFlags: Int,
-        val isScanWithPaperly: Boolean = false
+        val isScanWithPaperly: Boolean = false,
+        val isEditInPaperly: Boolean = false
     ) : ParsedExternalIntent
     data class Invalid(val reason: String) : ParsedExternalIntent
 }
@@ -32,6 +34,8 @@ enum class ExternalBackAction {
 object IncomingIntentParser {
 
     const val EXTRA_SCAN_WITH_PAPERLY = "com.example.paperly.extra.SCAN_WITH_PAPERLY"
+    const val EXTRA_EDIT_IN_PAPERLY = "com.example.paperly.extra.EDIT_IN_PAPERLY"
+    const val ACTION_SHORTCUT_EDIT_SCREENSHOT = "com.example.paperly.action.EDIT_SCREENSHOT"
 
     val SUPPORTED_EXTERNAL_ACTIONS: Set<String> = setOf(
         Intent.ACTION_VIEW,
@@ -66,6 +70,7 @@ object IncomingIntentParser {
         if (intent == null) return false
         if (shouldIgnoreHistoryLaunch(intent.flags)) return false
         if (intent.action == "com.example.paperly.action.WIDGET_LAUNCH") return false
+        if (intent.action == ACTION_SHORTCUT_EDIT_SCREENSHOT) return true
         val hasPinned = !intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_PATH).isNullOrBlank() ||
             !intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_URI).isNullOrBlank()
         if (hasPinned) return true
@@ -83,10 +88,26 @@ object IncomingIntentParser {
         return cls.endsWith("ScanWithPaperlyAlias")
     }
 
+    fun isEditInPaperlyIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.getBooleanExtra(EXTRA_EDIT_IN_PAPERLY, false)) return true
+        val cls = intent.component?.className.orEmpty()
+        if (cls.endsWith("EditInPaperlyAlias")) return true
+        if (intent.action == Intent.ACTION_EDIT) {
+            val mime = intent.type?.lowercase(Locale.US).orEmpty()
+            val ext = intent.data?.lastPathSegment?.substringAfterLast('.', "")?.lowercase(Locale.US).orEmpty()
+            if (mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "bmp")) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun parse(intent: Intent?): ParsedExternalIntent {
         if (intent == null) return ParsedExternalIntent.Ignore
         if (shouldIgnoreHistoryLaunch(intent.flags)) return ParsedExternalIntent.Ignore
         if (intent.action == "com.example.paperly.action.WIDGET_LAUNCH") return ParsedExternalIntent.Ignore
+        if (intent.action == ACTION_SHORTCUT_EDIT_SCREENSHOT) return ParsedExternalIntent.OpenScreenshotEditorShortcut
 
         val pinnedPath = intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_PATH)
         val pinnedUri = intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_URI)
@@ -110,7 +131,8 @@ object IncomingIntentParser {
             action = action,
             uris = uris,
             intentFlags = intent.flags,
-            isScanWithPaperly = isScanWithPaperlyIntent(intent)
+            isScanWithPaperly = isScanWithPaperlyIntent(intent),
+            isEditInPaperly = isEditInPaperlyIntent(intent)
         )
     }
 

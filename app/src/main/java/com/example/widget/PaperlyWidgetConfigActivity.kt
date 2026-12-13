@@ -502,6 +502,7 @@ private fun composeIconForAction(action: PaperlyWidgetActionType): ImageVector =
     PaperlyWidgetActionType.MERGE -> Icons.Outlined.MergeType
     PaperlyWidgetActionType.IMAGES_TO_PDF -> Icons.Outlined.PhotoLibrary
     PaperlyWidgetActionType.UNLOCK_PDF -> Icons.Outlined.LockOpen
+    PaperlyWidgetActionType.SCREENSHOT_EDITOR -> Icons.Outlined.AutoFixHigh
     PaperlyWidgetActionType.TOOLS,
     PaperlyWidgetActionType.OPEN_RECENT -> Icons.Outlined.Tune
 }

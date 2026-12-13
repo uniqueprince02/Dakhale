@@ -133,6 +133,7 @@ fun ToolsHubScreen(
     onOpenPdfToolPicker: (String) -> Unit,
     onOpenScannerFromImages: () -> Unit,
     onOpenPageComposer: () -> Unit,
+    onOpenScreenshotEditor: () -> Unit = {},
     onOpenPptCreator: (Boolean) -> Unit = {},
     onNavigateBack: () -> Unit,
     onOpenPaperlyHome: (() -> Unit)? = null
@@ -294,6 +295,7 @@ fun ToolsHubScreen(
                                 "CONVERT_PDF_DOCX" -> pdfToWordLauncher.launch(arrayOf("application/pdf"))
                                 "CONVERT_DOCX_PDF" -> wordToPdfLauncher.launch(arrayOf("*/*"))
                                 "PAGE_COMPOSER" -> onOpenPageComposer()
+                                "SCREENSHOT_EDITOR" -> onOpenScreenshotEditor()
                                 else -> onOpenPdfToolPicker(toolId)
                             }
                         }

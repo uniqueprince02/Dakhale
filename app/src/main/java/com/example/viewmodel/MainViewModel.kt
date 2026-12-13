@@ -74,6 +74,8 @@ import com.example.ui.navigation.ImageWorkspaceRoute
 import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptxWorkspaceRoute
 import com.example.ui.navigation.ScannerRoute
+import com.example.ui.navigation.ScreenshotEditorRoute
+import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SpreadsheetWorkspaceRoute
 import com.example.ui.navigation.TextCodeWorkspaceRoute
 import com.example.ui.navigation.ToolsHubRoute
@@ -109,6 +111,7 @@ sealed interface MainNavEvent {
     data object OpenPageComposer : MainNavEvent
     data object OpenHome : MainNavEvent
     data object OpenScanner : MainNavEvent
+    data object OpenScreenshotEditor : MainNavEvent
     data class OpenPptTemplates(val openGalleryImmediately: Boolean = false) : MainNavEvent
     data object LaunchSingleFilePicker : MainNavEvent
 }
@@ -413,6 +416,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingScannerImportUris = MutableStateFlow<List<Uri>>(emptyList())
     val pendingScannerImportUris: StateFlow<List<Uri>> = _pendingScannerImportUris.asStateFlow()
+
+    private val _pendingScreenshotImportUris = MutableStateFlow<List<Uri>>(emptyList())
+    val pendingScreenshotImportUris: StateFlow<List<Uri>> = _pendingScreenshotImportUris.asStateFlow()
+
+    private val _pendingScreenshotProtectedFlag = MutableStateFlow(false)
+    val pendingScreenshotProtectedFlag: StateFlow<Boolean> = _pendingScreenshotProtectedFlag.asStateFlow()
 
     private val _isViewingProtectedPdf = MutableStateFlow(false)
     val isViewingProtectedPdf: StateFlow<Boolean> = _isViewingProtectedPdf.asStateFlow()
@@ -1306,6 +1315,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ParsedExternalIntent.Ignore -> {
                 if (!isWarmNewIntent) _isResolvingColdIntent.value = false
             }
+            ParsedExternalIntent.OpenScreenshotEditorShortcut -> {
+                if (!isWarmNewIntent) {
+                    _openedExternally.value = true
+                    _coldStartRoute.value = ScreenshotEditorRoute()
+                    _isResolvingColdIntent.value = false
+                } else {
+                    _navEvents.trySend(MainNavEvent.OpenScreenshotEditor)
+                }
+            }
             is ParsedExternalIntent.Invalid -> {
                 showToast(parsed.reason, MessageType.ERROR)
                 if (!isWarmNewIntent) {
@@ -1384,6 +1402,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     return
                 }
+                if (parsed.isEditInPaperly) {
+                    openImagesInScreenshotEditor(
+                        uris = parsed.uris,
+                        isColdExternalLaunch = !isWarmNewIntent,
+                        sourceWasProtectedPdf = false
+                    )
+                    return
+                }
                 val pushPrev = isWarmNewIntent && _activeSession.value != null && !isCurrentlyOnHome
                 if (!isWarmNewIntent) {
                     _openedExternally.value = true
@@ -1429,6 +1455,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             ParsedWidgetIntent.Scan -> {
                 _navEvents.trySend(MainNavEvent.OpenScanner)
+            }
+            ParsedWidgetIntent.ScreenshotEditor -> {
+                _navEvents.trySend(MainNavEvent.OpenScreenshotEditor)
             }
             ParsedWidgetIntent.PageComposer -> {
                 _navEvents.trySend(MainNavEvent.OpenPageComposer)
@@ -2895,6 +2924,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (uri != null) {
             openImagesInScanner(listOf(uri), isColdExternalLaunch = false)
         }
+    }
+
+    fun consumePendingScreenshotImportUris(): List<Uri> {
+        val current = _pendingScreenshotImportUris.value
+        if (current.isNotEmpty()) {
+            _pendingScreenshotImportUris.value = emptyList()
+        }
+        return current
+    }
+
+    fun openImagesInScreenshotEditor(
+        uris: List<Uri>,
+        isColdExternalLaunch: Boolean = false,
+        sourceWasProtectedPdf: Boolean = false
+    ) {
+        if (uris.isEmpty()) return
+        _pendingScreenshotProtectedFlag.value = sourceWasProtectedPdf
+        _pendingScreenshotImportUris.value = uris
+        if (isColdExternalLaunch) {
+            _openedExternally.value = true
+            _coldStartRoute.value = ScreenshotEditorRoute()
+            _isResolvingColdIntent.value = false
+        } else {
+            _navEvents.trySend(MainNavEvent.OpenScreenshotEditor)
+        }
+    }
+
+    fun openCurrentImageInScreenshotEditor() {
+        val s = _activeSession.value ?: return
+        val uri = if (s.workingFile.exists()) Uri.fromFile(s.workingFile) else s.sourceUri
+        if (uri != null) {
+            openImagesInScreenshotEditor(
+                uris = listOf(uri),
+                isColdExternalLaunch = false,
+                sourceWasProtectedPdf = s.isProtectedPdf
+            )
+        }
+    }
+
+    fun openTextContentInEditor(suggestedFileName: String, content: String) {
+        viewModelScope.launch {
+            val ext = suggestedFileName.substringAfterLast('.', "md").lowercase()
+            val file = fileHelper.createTempFile("extracted_text", ext)
+            withContext(Dispatchers.IO) { file.writeText(content) }
+            val docType = fileHelper.classifyFile(ext, FileHelperService.mimeForExtension(ext)).first
+            _activeSession.value = ActiveDocumentSession(
+                fileName = suggestedFileName,
+                workingFile = file,
+                docType = docType,
+                sizeBytes = file.length(),
+                isDirty = true
+            )
+            _navEvents.trySend(MainNavEvent.OpenWorkspace(docType))
+        }
+    }
+
+    fun openImagesInPageComposer(images: List<Pair<String, File>>) {
+        if (images.isEmpty()) return
+        _pendingComposerImages.value = _pendingComposerImages.value + images
+        _navEvents.trySend(MainNavEvent.OpenPageComposer)
+    }
+
+    suspend fun overwriteContentUri(sourceFile: File, destUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            if (destUri.scheme == "file" && destUri.path != null) {
+                val target = File(destUri.path!!)
+                sourceFile.copyTo(target, overwrite = true)
+                true
+            } else {
+                val ctx = getApplication<Application>()
+                ctx.contentResolver.openOutputStream(destUri, "wt")?.use { out ->
+                    sourceFile.inputStream().use { inp -> inp.copyTo(out) }
+                    true
+                } ?: false
+            }
+        }.getOrDefault(false)
     }
 
     fun markWhatsNewSeen() = viewModelScope.launch {

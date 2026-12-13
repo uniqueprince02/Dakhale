@@ -359,7 +359,7 @@ class PdfSecurityAndUnlockTest {
         """.trimIndent()
         val migrated = SettingsMigrationEngine.migrateRawSettings(v3Json)
         assertTrue(migrated.didMigrate)
-        assertEquals(4, migrated.settings.schemaVersion)
+        assertEquals(SettingsMigrationEngine.CURRENT_SCHEMA_VERSION, migrated.settings.schemaVersion)
         assertTrue(migrated.settings.hideProtectedPdfsInRecentsAndScreenshots)
         assertTrue(migrated.settings.autoCheckUpdatesOnLaunch)
 

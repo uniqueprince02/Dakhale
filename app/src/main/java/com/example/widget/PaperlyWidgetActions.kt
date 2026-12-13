@@ -25,6 +25,7 @@ enum class PaperlyWidgetActionType(
     MERGE("MERGE", 4108, "Merge", "Merge PDF", "Combine multiple PDFs"),
     IMAGES_TO_PDF("IMAGES_TO_PDF", 4109, "Img->PDF", "Images to PDF", "Convert photos to PDF"),
     UNLOCK_PDF("UNLOCK_PDF", 4111, "Unlock", "Unlock PDF", "Remove PDF password"),
+    SCREENSHOT_EDITOR("SCREENSHOT_EDITOR", 4112, "Screenshot", "Screenshot Editor", "Edit text & markups"),
     TOOLS("TOOLS", 4105, "Tools", "Paperly Tools", "All PDF & Office tools"),
     OPEN_RECENT("OPEN_RECENT", 4120, "Recent", "Recent File", "Open recent document", isSelectableShortcut = false);
 
@@ -49,6 +50,7 @@ sealed interface ParsedWidgetIntent {
     data object MergePdf : ParsedWidgetIntent
     data object ImagesToPdf : ParsedWidgetIntent
     data object UnlockPdf : ParsedWidgetIntent
+    data object ScreenshotEditor : ParsedWidgetIntent
     data object OpenTools : ParsedWidgetIntent
     data class OpenRecent(val uriString: String, val displayName: String?) : ParsedWidgetIntent
 }
@@ -166,6 +168,7 @@ object PaperlyWidgetActions {
             PaperlyWidgetActionType.MERGE -> ParsedWidgetIntent.MergePdf
             PaperlyWidgetActionType.IMAGES_TO_PDF -> ParsedWidgetIntent.ImagesToPdf
             PaperlyWidgetActionType.UNLOCK_PDF -> ParsedWidgetIntent.UnlockPdf
+            PaperlyWidgetActionType.SCREENSHOT_EDITOR -> ParsedWidgetIntent.ScreenshotEditor
             PaperlyWidgetActionType.TOOLS -> ParsedWidgetIntent.OpenTools
             PaperlyWidgetActionType.OPEN_RECENT -> {
                 val uri = recentUri?.trim().orEmpty()

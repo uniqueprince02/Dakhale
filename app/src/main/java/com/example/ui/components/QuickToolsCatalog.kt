@@ -47,6 +47,7 @@ object QuickToolsCatalog {
         QuickToolItem("CONVERT_DOCX_PDF", "Word to PDF", "DOCX to clean PDF", Icons.Default.PictureAsPdf),
         QuickToolItem("IMAGES_TO_PDF", "Images to PDF", "Photos & scans", Icons.Default.Image),
         QuickToolItem("PAGE_COMPOSER", "Page Composer", "Collage & layout to A4", Icons.Default.GridView),
+        QuickToolItem("SCREENSHOT_EDITOR", "Screenshot Editor", "Edit text & markups", Icons.Default.Draw),
         QuickToolItem("CONVERT", "All Converters", "More formats", Icons.Default.SwapHoriz)
     )
 
