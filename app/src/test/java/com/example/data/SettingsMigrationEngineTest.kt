@@ -32,6 +32,7 @@ class SettingsMigrationEngineTest {
         assertFalse(result.settings.autoCheckUpdatesOnLaunch)
         assertTrue(result.settings.downloadUpdatesOnWifiOnly)
         assertFalse(result.settings.scannerUseGoogleScanner)
+        assertFalse(result.settings.hasSeenGoogleScannerDisclosure)
         assertEquals("AUTO", result.settings.scannerLastCategoryMode)
         assertEquals("AUTO_ENHANCE", result.settings.scannerLastFilterType)
         assertEquals("OFF", result.settings.scannerLastFlashMode)

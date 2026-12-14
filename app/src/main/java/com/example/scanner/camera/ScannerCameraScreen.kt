@@ -186,6 +186,8 @@ fun ScannerCameraStepScreen(
     scannerVm: ScannerViewModel,
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
+    useGoogleScanner: Boolean = false,
+    onSelectScannerEngine: (Boolean) -> Unit = {},
     onPersistCategoryMode: (ScanCategoryMode) -> Unit = {},
     onPersistFlashMode: (ScanFlashMode) -> Unit = {},
     onPersistAutoCapture: (Boolean) -> Unit = {},
@@ -287,6 +289,8 @@ fun ScannerCameraStepScreen(
                 scannerVm = scannerVm,
                 watermarkEnabled = watermarkEnabled,
                 onToggleWatermark = onToggleWatermark,
+                useGoogleScanner = useGoogleScanner,
+                onSelectScannerEngine = onSelectScannerEngine,
                 onPersistCategoryMode = onPersistCategoryMode,
                 onPersistFlashMode = onPersistFlashMode,
                 onPersistAutoCapture = onPersistAutoCapture,
@@ -535,6 +539,8 @@ private fun LiveCameraCaptureView(
     scannerVm: ScannerViewModel,
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
+    useGoogleScanner: Boolean,
+    onSelectScannerEngine: (Boolean) -> Unit,
     onPersistCategoryMode: (ScanCategoryMode) -> Unit,
     onPersistFlashMode: (ScanFlashMode) -> Unit,
     onPersistAutoCapture: (Boolean) -> Unit,
@@ -1295,6 +1301,60 @@ private fun LiveCameraCaptureView(
                                 ),
                                 modifier = Modifier.testTag("camera_watermark_switch")
                             )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Scanner engine",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = !useGoogleScanner,
+                                    onClick = {
+                                        showModePanel = false
+                                        onSelectScannerEngine(false)
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color.White.copy(alpha = 0.10f),
+                                        labelColor = Color.White,
+                                        selectedContainerColor = BurntOrange,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = !useGoogleScanner,
+                                        borderColor = Color.White.copy(alpha = 0.24f)
+                                    ),
+                                    label = { Text("Paperly (offline)", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("camera_engine_paperly")
+                                )
+                                FilterChip(
+                                    selected = useGoogleScanner,
+                                    onClick = {
+                                        showModePanel = false
+                                        onSelectScannerEngine(true)
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color.White.copy(alpha = 0.10f),
+                                        labelColor = Color.White,
+                                        selectedContainerColor = BurntOrange,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = useGoogleScanner,
+                                        borderColor = Color.White.copy(alpha = 0.24f)
+                                    ),
+                                    label = { Text("Google scanner", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("camera_engine_google")
+                                )
+                            }
                         }
                     }
                 }

@@ -140,7 +140,7 @@ class PerspectiveTransformEngine {
             val dx = (cx - c.x) * safeW
             val dy = (cy - c.y) * safeH
             val d = hypot(dx, dy).coerceAtLeast(1f)
-            val clampedPull = insetPx.coerceIn(0f, min(6f, d * 0.04f))
+            val clampedPull = insetPx.coerceIn(0f, min(24f, d * 0.04f))
             val nx = c.x + (dx / d) * (clampedPull / safeW)
             val ny = c.y + (dy / d) * (clampedPull / safeH)
             return ScanCorner(nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f))
@@ -168,7 +168,7 @@ class PerspectiveTransformEngine {
         val sh = sourceBitmap.height
 
         val effectiveQuad = if (applySafeEdgeInset && quad != ScanQuad.FULL) {
-            insetQuadSafely(quad, sw, sh, insetPx = max(2f, min(6f, max(sw, sh) * 0.0022f)))
+            insetQuadSafely(quad, sw, sh, insetPx = max(2f, min(10f, max(sw, sh) * 0.0025f)))
         } else {
             quad
         }
@@ -278,7 +278,7 @@ class PerspectiveTransformEngine {
 
         val maxSx = sw - 1.001
         val maxSy = sh - 1.001
-        val useBicubic = dstW * dstH <= 2_400_000
+        val useBicubic = dstW * dstH <= 12_000_000
 
         for (y in 0 until dstH) {
             if ((y and 63) == 0) coroutineContext.ensureActive()
@@ -296,7 +296,7 @@ class PerspectiveTransformEngine {
                 dstPixels[rowOffset + x] = if (useBicubic && sw >= 4 && sh >= 4) {
                     sampleBicubic(srcPixels, sw, sh, sx, sy)
                 } else {
-                    sampleBilinear(srcPixels, sw, sx, sy)
+                    sampleBilinear(srcPixels, sw, sh, sx, sy)
                 }
             }
         }
@@ -370,8 +370,9 @@ class PerspectiveTransformEngine {
                 val s1 = min(strips - 1, s0 + 1)
                 val frac = stripPos - s0
                 val shift = (yCurveOffsets[s0] * (1f - frac) + yCurveOffsets[s1] * frac) * edgeEnvelope
+                val sx = x.toDouble().coerceIn(0.0, w - 1.001)
                 val sy = (y + shift).toDouble().coerceIn(0.0, h - 1.001)
-                dstPixels[rowOff + x] = sampleBilinear(pixels, w, x.toDouble(), sy)
+                dstPixels[rowOff + x] = sampleBilinear(pixels, w, h, sx, sy)
             }
         }
         Bitmap.createBitmap(dstPixels, w, h, Bitmap.Config.ARGB_8888)
@@ -490,24 +491,37 @@ class PerspectiveTransformEngine {
     }
 
     /**
-     * Detects and corrects small document tilt angles (-10 deg .. +10 deg) using coarse + fine
-     * horizontal projection variance maximization.
+     * Estimates residual page tilt in degrees (-8..+8) using high-res horizontal projection + gradient edges.
      */
-    suspend fun deskewSmallAngle(bitmap: Bitmap): Bitmap = withContext(Dispatchers.Default) {
-        val longSide = max(bitmap.width, bitmap.height).coerceAtLeast(1)
-        val scale = min(1f, 320f / longSide)
-        val sw = (bitmap.width * scale).roundToInt().coerceAtLeast(32)
-        val sh = (bitmap.height * scale).roundToInt().coerceAtLeast(32)
-        val small = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+    fun estimateResidualTiltDeg(bitmap: Bitmap): Float {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 64 || h < 64) return 0f
+        val longSide = max(w, h).coerceAtLeast(1)
+        val scale = min(1f, 640f / longSide)
+        val sw = (w * scale).roundToInt().coerceAtLeast(48)
+        val sh = (h * scale).roundToInt().coerceAtLeast(48)
+        val small = if (w != sw || h != sh) Bitmap.createScaledBitmap(bitmap, sw, sh, true) else bitmap
         val pixels = IntArray(sw * sh)
         small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
-        small.recycle()
+        if (small !== bitmap) small.recycle()
 
-        val dark = BooleanArray(sw * sh)
+        val luma = IntArray(sw * sh)
         for (i in pixels.indices) {
             val c = pixels[i]
-            val luma = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
-            dark[i] = luma < 148
+            luma[i] = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
+        }
+        // Combine dark ink mask + strong directional vertical edge cue (catches ruled lines & handwriting baselines)
+        val edgeFeature = BooleanArray(sw * sh)
+        for (y in 2 until sh - 2) {
+            val row = y * sw
+            for (x in 2 until sw - 2) {
+                val c = luma[row + x]
+                val gy = abs(luma[row - sw + x] - luma[row + sw + x])
+                if (c < 148 || gy >= 26) {
+                    edgeFeature[row + x] = true
+                }
+            }
         }
 
         val cx = sw / 2f
@@ -518,9 +532,10 @@ class PerspectiveTransformEngine {
             val sinA = sin(rad)
             val cosA = cos(rad)
             val rowCounts = IntArray(sh)
-            for (y in 2 until sh - 2) {
-                for (x in 2 until sw - 2) {
-                    if (dark[y * sw + x]) {
+            for (y in 3 until sh - 3) {
+                val rowOff = y * sw
+                for (x in 3 until sw - 3) {
+                    if (edgeFeature[rowOff + x]) {
                         val ny = ((x - cx) * sinA + (y - cy) * cosA + cy).roundToInt()
                         if (ny in 0 until sh) rowCounts[ny]++
                     }
@@ -535,48 +550,119 @@ class PerspectiveTransformEngine {
             return varSum
         }
 
-        // Coarse pass: -10..+10 deg step 1.5
         var bestAngle = 0f
         var bestVariance = -1.0
-        var deg = -9.0f
-        while (deg <= 9.01f) {
-            coroutineContext.ensureActive()
+        var deg = -8.0f
+        while (deg <= 8.01f) {
             val v = scoreAngle(deg)
             if (v > bestVariance) {
                 bestVariance = v
                 bestAngle = deg
             }
-            deg += 1.5f
+            deg += 1.0f
         }
 
-        // Fine pass: +-1.5 deg around coarse peak step 0.5
-        var fineDeg = bestAngle - 1.0f
-        while (fineDeg <= bestAngle + 1.01f) {
+        var fineDeg = (bestAngle - 1.2f).coerceAtLeast(-8.0f)
+        val fineEnd = (bestAngle + 1.2f).coerceAtMost(8.0f)
+        while (fineDeg <= fineEnd + 0.01f) {
             val v = scoreAngle(fineDeg)
             if (v > bestVariance) {
                 bestVariance = v
                 bestAngle = fineDeg
             }
-            fineDeg += 0.5f
+            fineDeg += 0.12f
         }
-
-        if (abs(bestAngle) < 0.7f) return@withContext bitmap
-
-        val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.WHITE)
-        val m = Matrix().apply {
-            postRotate(bestAngle, bitmap.width / 2f, bitmap.height / 2f)
-        }
-        canvas.drawBitmap(bitmap, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        out
+        return bestAngle
     }
 
-    private fun sampleBilinear(srcPixels: IntArray, sw: Int, sx: Double, sy: Double): Int {
-        val x0 = sx.toInt()
-        val y0 = sy.toInt()
-        val fx = (sx - x0).toFloat()
-        val fy = (sy - y0).toFloat()
+    /**
+     * Detects and corrects small document tilt angles (-8 deg .. +8 deg) down to 0.22 deg
+     * using high-res projection variance maximization, followed by border trim.
+     */
+    suspend fun deskewSmallAngle(bitmap: Bitmap): Bitmap = withContext(Dispatchers.Default) {
+        coroutineContext.ensureActive()
+        val bestAngle = estimateResidualTiltDeg(bitmap)
+        if (abs(bestAngle) < 0.22f) return@withContext bitmap
+
+        val rotated = if (DocumentEdgeDetector.ensureOpenCvLoaded()) {
+            runCatching {
+                val srcMat = Mat()
+                val dstMat = Mat()
+                val rotMat = Imgproc.getRotationMatrix2D(
+                    Point(bitmap.width / 2.0, bitmap.height / 2.0),
+                    -bestAngle.toDouble(),
+                    1.0
+                )
+                try {
+                    Utils.bitmapToMat(bitmap, srcMat)
+                    Imgproc.warpAffine(
+                        srcMat,
+                        dstMat,
+                        rotMat,
+                        Size(bitmap.width.toDouble(), bitmap.height.toDouble()),
+                        Imgproc.INTER_CUBIC,
+                        Core.BORDER_REPLICATE
+                    )
+                    val res = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+                    Utils.matToBitmap(dstMat, res)
+                    res
+                } finally {
+                    srcMat.release()
+                    dstMat.release()
+                    rotMat.release()
+                }
+            }.getOrNull()
+        } else null
+
+        val deskewedBmp = rotated ?: run {
+            val bw = bitmap.width
+            val bh = bitmap.height
+            val srcPx = IntArray(bw * bh)
+            bitmap.getPixels(srcPx, 0, bw, 0, 0, bw, bh)
+            val dstPx = IntArray(bw * bh)
+            val cx = (bw - 1) / 2.0
+            val cy = (bh - 1) / 2.0
+            // Match OpenCV warpAffine(getRotationMatrix2D(-bestAngle)) inverse transform direction:
+            // Screen/output rotation by +bestAngle means sampling source by rotating offset by -bestAngle.
+            val rad = Math.toRadians(bestAngle.toDouble())
+            val cosA = cos(rad)
+            val sinA = sin(rad)
+            val maxSx = bw - 1.001
+            val maxSy = bh - 1.001
+            val useBicubic = bw * bh <= 12_000_000 && bw >= 4 && bh >= 4
+
+            for (y in 0 until bh) {
+                if ((y and 63) == 0) coroutineContext.ensureActive()
+                val dy = y - cy
+                val rowOff = y * bw
+                for (x in 0 until bw) {
+                    val dx = x - cx
+                    val sx = (cx + dx * cosA + dy * sinA).coerceIn(0.0, maxSx)
+                    val sy = (cy - dx * sinA + dy * cosA).coerceIn(0.0, maxSy)
+                    dstPx[rowOff + x] = if (useBicubic) {
+                        sampleBicubic(srcPx, bw, bh, sx, sy)
+                    } else {
+                        sampleBilinear(srcPx, bw, bh, sx, sy)
+                    }
+                }
+            }
+            Bitmap.createBitmap(dstPx, bw, bh, Bitmap.Config.ARGB_8888)
+        }
+
+        // Trim any rotated border triangles / residual outer edge strip cleanly
+        val trimmed = DocumentEdgeDetector.trimWarpedPageBorders(deskewedBmp, maxTrimFraction = 0.08f)
+        if (trimmed !== deskewedBmp && !deskewedBmp.isRecycled) {
+            deskewedBmp.recycle()
+        }
+        trimmed
+    }
+
+    private fun sampleBilinear(srcPixels: IntArray, sw: Int, sh: Int, sx: Double, sy: Double): Int {
+        if (sw < 2 || sh < 2) return srcPixels.firstOrNull() ?: Color.WHITE
+        val x0 = sx.toInt().coerceIn(0, sw - 2)
+        val y0 = sy.toInt().coerceIn(0, sh - 2)
+        val fx = (sx - x0).toFloat().coerceIn(0f, 1f)
+        val fy = (sy - y0).toFloat().coerceIn(0f, 1f)
         val invFx = 1f - fx
         val invFy = 1f - fy
 

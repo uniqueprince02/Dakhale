@@ -2879,6 +2879,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.updateSettings { it.copy(scannerUseGoogleScanner = enabled) }
     }
 
+    fun markGoogleScannerDisclosureSeen() = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(hasSeenGoogleScannerDisclosure = true) }
+    }
+
     fun setScannerLastCategoryMode(mode: String) = viewModelScope.launch {
         prefsRepo.updateSettings { it.copy(scannerLastCategoryMode = mode) }
     }

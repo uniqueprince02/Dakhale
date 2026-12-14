@@ -39,12 +39,14 @@ object ScannerSessionStorage {
                 rawFilePath = p.rawFile.absolutePath,
                 quad = p.quad,
                 lastAutoOrFullQuad = p.lastAutoOrFullQuad,
+                userEditedCrop = p.userEditedCrop,
                 aspectPreset = p.aspectPreset,
                 detectedObjectType = p.detectedObjectType,
                 rotationDegrees = p.rotationDegrees,
                 filterParams = p.filterParams,
                 croppedPreviewPath = p.croppedPreviewFile?.absolutePath,
                 enhancedPreviewPath = p.enhancedPreviewFile?.absolutePath,
+                fullEnhancedPath = p.fullEnhancedFile?.absolutePath,
                 ocrText = p.ocrText,
                 widthPx = p.widthPx,
                 heightPx = p.heightPx
@@ -80,17 +82,20 @@ object ScannerSessionStorage {
             if (!raw.exists() || raw.length() == 0L) return@mapNotNull null
             val crop = sp.croppedPreviewPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
             val enh = sp.enhancedPreviewPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            val fullEnh = sp.fullEnhancedPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
             ScannedPage(
                 id = sp.id,
                 rawFile = raw,
                 quad = sp.quad,
                 lastAutoOrFullQuad = sp.lastAutoOrFullQuad,
+                userEditedCrop = sp.userEditedCrop,
                 aspectPreset = sp.aspectPreset,
                 detectedObjectType = sp.detectedObjectType,
                 rotationDegrees = sp.rotationDegrees,
                 filterParams = sp.filterParams,
                 croppedPreviewFile = crop,
                 enhancedPreviewFile = enh,
+                fullEnhancedFile = fullEnh,
                 ocrText = sp.ocrText,
                 widthPx = sp.widthPx,
                 heightPx = sp.heightPx

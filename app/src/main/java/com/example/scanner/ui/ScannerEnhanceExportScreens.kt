@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ContentCopy
@@ -103,12 +104,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.scanner.model.AspectPreset
 import com.example.scanner.model.ScanFilterType
 import com.example.scanner.model.ScanObjectType
@@ -121,6 +124,7 @@ import com.example.ui.components.MessageType
 import com.example.ui.theme.BurntOrange
 import com.example.watermark.PaperlyWatermarkPreviewOverlay
 import java.util.Locale
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class ReviewDrawerMode {
@@ -144,6 +148,7 @@ fun ScannerEnhanceStepScreen(
     var compareMode by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var pageMenuIndex by remember { mutableStateOf<Int?>(null) }
+    var showDebugDialog by remember { mutableStateOf(false) }
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -174,6 +179,23 @@ fun ScannerEnhanceStepScreen(
                     }
                 },
                 actions = {
+                    if (activePage != null && BuildConfig.DEBUG) {
+                        IconButton(
+                            onClick = {
+                                if (activePage.debugData == null) {
+                                    scannerVm.rebuildDebugDataForSelectedPage()
+                                }
+                                showDebugDialog = true
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("review_debug_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = "Open scan pipeline debug",
+                                tint = BurntOrange
+                            )
+                        }
+                    }
                     if (activePage != null) {
                         IconButton(
                             onClick = { compareMode = !compareMode },
@@ -226,13 +248,14 @@ fun ScannerEnhanceStepScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Main Flattened Result Preview with Floating Re-crop / Delete / Book Spread Split / Combine ID overlay pills
+            // Main Flattened Result Preview (edge-to-edge fit-width, watermark strictly inside page bounds,
+            // floating Re-crop & Delete in top corners cleanly separated from watermark & each other)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                    .padding(12.dp),
+                    .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (compareMode) {
@@ -248,7 +271,7 @@ fun ScannerEnhanceStepScreen(
                     )
                 }
 
-                // Contextual Book 2-page split or ID Front+Back A4 combine pill at top center
+                // Floating Re-crop (TopStart), Delete (TopEnd), and optional Book/ID contextual pill on a clean second row
                 if (activePage != null) {
                     val isBookSpread = activePage.detectedObjectType == ScanObjectType.BOOK && activePage.widthPx > activePage.heightPx
                     val canCombineId = uiState.pages.size >= 2 &&
@@ -256,88 +279,102 @@ fun ScannerEnhanceStepScreen(
                         (activePage.detectedObjectType == ScanObjectType.ID_CARD ||
                             uiState.pages[uiState.selectedPageIndex + 1].detectedObjectType == ScanObjectType.ID_CARD)
 
-                    if (isBookSpread || canCombineId) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(99.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 8.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .clickable {
-                                    if (isBookSpread) {
-                                        scannerVm.splitSelectedBookSpreadPage()
-                                    } else {
-                                        scannerVm.composeIdFrontAndBackIntoA4(uiState.selectedPageIndex)
-                                    }
-                                }
-                                .minimumInteractiveComponentSize()
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(99.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .clickable { scannerVm.openCropReviewForExistingPage(uiState.selectedPageIndex) }
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("review_floating_recrop_button")
                             ) {
-                                Icon(
-                                    imageVector = if (isBookSpread) Icons.Default.VerticalSplit else Icons.Default.Badge,
-                                    contentDescription = null,
-                                    tint = BurntOrange,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (isBookSpread) "Split 2-page spread" else "Combine ID Front & Back (A4)",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Default.Crop, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Text("Re-crop", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                            }
+
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(99.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .clickable { scannerVm.deletePage(uiState.selectedPageIndex) }
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("review_floating_delete_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp))
+                                    Text("Delete", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
                             }
                         }
-                    }
 
-                    // Google-Files-style Floating Re-crop button (bottom-start on page)
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.68f),
-                        shape = RoundedCornerShape(99.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .clickable { scannerVm.openCropReviewForExistingPage(uiState.selectedPageIndex) }
-                            .minimumInteractiveComponentSize()
-                            .testTag("review_floating_recrop_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Default.Crop, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Re-crop", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    // Google-Files-style Floating Delete button (bottom-end on page)
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.68f),
-                        shape = RoundedCornerShape(99.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .clickable { scannerVm.deletePage(uiState.selectedPageIndex) }
-                            .minimumInteractiveComponentSize()
-                            .testTag("review_floating_delete_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp))
-                            Text("Delete", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        if (isBookSpread || canCombineId) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(99.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable {
+                                            if (isBookSpread) {
+                                                scannerVm.splitSelectedBookSpreadPage()
+                                            } else {
+                                                scannerVm.composeIdFrontAndBackIntoA4(uiState.selectedPageIndex)
+                                            }
+                                        }
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("review_contextual_split_combine_pill")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isBookSpread) Icons.Default.VerticalSplit else Icons.Default.Badge,
+                                            contentDescription = null,
+                                            tint = BurntOrange,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (isBookSpread) "Split 2-page spread" else "Combine ID Front & Back (A4)",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -757,6 +794,14 @@ fun ScannerEnhanceStepScreen(
             }
         }
     }
+
+    if (showDebugDialog && BuildConfig.DEBUG) {
+        ScanPipelineDebugDialog(
+            debugData = activePage?.debugData,
+            onRefresh = { scannerVm.rebuildDebugDataForSelectedPage() },
+            onDismiss = { showDebugDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -770,11 +815,11 @@ private fun ZoomableScanResultView(
     }
     var scale by remember(bitmap) { mutableFloatStateOf(1f) }
     var pan by remember(bitmap) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val density = LocalDensity.current
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(16.dp))
             .pointerInput(bitmap) {
                 detectTapGestures(
                     onDoubleTap = {
@@ -803,25 +848,35 @@ private fun ZoomableScanResultView(
             },
         contentAlignment = Alignment.Center
     ) {
+        val availW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val availH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val bmpW = bitmap.width.toFloat().coerceAtLeast(1f)
+        val bmpH = bitmap.height.toFloat().coerceAtLeast(1f)
+        val fitScale = min(availW / bmpW, availH / bmpH)
+        val fittedW = with(density) { (bmpW * fitScale).toDp() }
+        val fittedH = with(density) { (bmpH * fitScale).toDp() }
+
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .size(fittedW, fittedH)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     translationX = pan.x
                     translationY = pan.y
                 }
+                .clip(RoundedCornerShape(6.dp))
+                .testTag("review_page_image_bounds")
         ) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Cleaned scan preview",
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
             PaperlyWatermarkPreviewOverlay(
                 visible = showWatermarkPreview,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().testTag("review_watermark_overlay")
             )
         }
     }
@@ -834,6 +889,7 @@ private fun BeforeAfterComparisonView(
     showWatermarkPreview: Boolean
 ) {
     var splitFraction by remember { mutableFloatStateOf(0.32f) }
+    val density = LocalDensity.current
 
     if (after == null || after.isRecycled) {
         Text("Rendering preview...", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -843,7 +899,6 @@ private fun BeforeAfterComparisonView(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(16.dp))
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, dragAmount ->
                     change.consume()
@@ -853,76 +908,90 @@ private fun BeforeAfterComparisonView(
             },
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            bitmap = after.asImageBitmap(),
-            contentDescription = "Enhanced scan preview",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        if (before != null && !before.isRecycled) {
-            Image(
-                bitmap = before.asImageBitmap(),
-                contentDescription = "Original scan preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        clipRect(right = size.width * splitFraction) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
-            )
-        }
-
-        val widthPx = constraints.maxWidth.toFloat()
-        val lineX = (widthPx * splitFraction).roundToInt()
+        val availW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val availH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val bmpW = after.width.toFloat().coerceAtLeast(1f)
+        val bmpH = after.height.toFloat().coerceAtLeast(1f)
+        val fitScale = min(availW / bmpW, availH / bmpH)
+        val fittedW = with(density) { (bmpW * fitScale).toDp() }
+        val fittedH = with(density) { (bmpH * fitScale).toDp() }
+        val fittedPxW = bmpW * fitScale
+        val lineX = (fittedPxW * splitFraction).roundToInt()
 
         Box(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset(lineX - 2, 0) }
-                .width(2.5.dp)
-                .fillMaxHeight()
-                .background(BurntOrange)
-        )
-
-        Surface(
-            color = BurntOrange,
-            shape = CircleShape,
-            shadowElevation = 4.dp,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset(lineX - 36, 0) }
-                .size(28.dp)
+                .size(fittedW, fittedH)
+                .clip(RoundedCornerShape(6.dp))
+                .testTag("review_page_image_bounds")
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("↔", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Image(
+                bitmap = after.asImageBitmap(),
+                contentDescription = "Enhanced scan preview",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            if (before != null && !before.isRecycled) {
+                Image(
+                    bitmap = before.asImageBitmap(),
+                    contentDescription = "Original scan preview",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipRect(right = size.width * splitFraction) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                )
             }
-        }
 
-        PaperlyWatermarkPreviewOverlay(
-            visible = showWatermarkPreview,
-            modifier = Modifier.fillMaxSize()
-        )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset(lineX - 2, 0) }
+                    .width(2.5.dp)
+                    .fillMaxHeight()
+                    .background(BurntOrange)
+            )
 
-        Surface(
-            color = Color.Black.copy(alpha = 0.58f),
-            shape = RoundedCornerShape(99.dp),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(10.dp)
-        ) {
-            Text("Before", color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-        }
-        Surface(
-            color = BurntOrange.copy(alpha = 0.9f),
-            shape = RoundedCornerShape(99.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-        ) {
-            Text("After", color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            Surface(
+                color = BurntOrange,
+                shape = CircleShape,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset(lineX - 36, 0) }
+                    .size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("↔", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            PaperlyWatermarkPreviewOverlay(
+                visible = showWatermarkPreview,
+                modifier = Modifier.fillMaxSize().testTag("review_watermark_overlay")
+            )
+
+            Surface(
+                color = Color.Black.copy(alpha = 0.58f),
+                shape = RoundedCornerShape(99.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                Text("Before", color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+            Surface(
+                color = BurntOrange.copy(alpha = 0.9f),
+                shape = RoundedCornerShape(99.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Text("After", color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
         }
     }
 }

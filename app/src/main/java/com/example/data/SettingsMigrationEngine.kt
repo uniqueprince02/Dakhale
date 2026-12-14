@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 6
+    const val CURRENT_SCHEMA_VERSION = 7
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -116,7 +116,15 @@ object SettingsMigrationEngine {
             didChange = true
         }
 
-        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 7) { ... })
+        // v6 -> v7: Add one-time Google scanner disclosure confirmation flag
+        if (currentVersion < 7) {
+            mutable.putIfAbsent("hasSeenGoogleScannerDisclosure", JsonPrimitive(false))
+            mutable["schemaVersion"] = JsonPrimitive(7)
+            currentVersion = 7
+            didChange = true
+        }
+
+        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 8) { ... })
         val effectiveVersion = maxOf(currentVersion, CURRENT_SCHEMA_VERSION)
         val mergedJsonObj = JsonObject(mutable)
         val decoded = runCatching {

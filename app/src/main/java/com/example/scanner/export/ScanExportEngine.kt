@@ -5,11 +5,13 @@ import com.example.model.BlockAlignment
 import com.example.model.PdfPageSize
 import com.example.model.RichBlock
 import com.example.model.RichBlockType
+import com.example.scanner.detection.DocumentEdgeDetector
 import com.example.scanner.filters.DocumentFilterEngine
 import com.example.scanner.model.ExportedScanResult
 import com.example.scanner.model.ScanExportFormat
 import com.example.scanner.model.ScanExportOptions
 import com.example.scanner.model.ScanFilterType
+import com.example.scanner.model.ScanQuad
 import com.example.scanner.model.ScanQualityPreset
 import com.example.scanner.model.ScannedPage
 import com.example.scanner.perspective.PerspectiveTransformEngine
@@ -72,6 +74,7 @@ class ScanExportEngine(
         var xformed: Bitmap? = null
         var dewarped: Bitmap? = null
         var deskewed: Bitmap? = null
+        var trimmed: Bitmap? = null
         try {
             warped = perspectiveEngine.warpPerspective(
                 sourceBitmap = oriented,
@@ -106,9 +109,17 @@ class ScanExportEngine(
                 dewarped
             }
 
-            val filtered = filterEngine.applyFilters(deskewed, page.filterParams)
-            if (filtered !== deskewed && !deskewed.isRecycled) {
-                deskewed.recycle()
+            trimmed = if (!page.userEditedCrop && page.quad != ScanQuad.FULL) {
+                DocumentEdgeDetector.trimWarpedPageBorders(deskewed).also { res ->
+                    if (res !== deskewed && !deskewed.isRecycled) deskewed.recycle()
+                }
+            } else {
+                deskewed
+            }
+
+            val filtered = filterEngine.applyFilters(trimmed, page.filterParams)
+            if (filtered !== trimmed && !trimmed.isRecycled) {
+                trimmed.recycle()
             }
             return filtered
         } catch (t: Throwable) {
@@ -117,6 +128,7 @@ class ScanExportEngine(
             xformed?.let { if (!it.isRecycled) it.recycle() }
             dewarped?.let { if (!it.isRecycled) it.recycle() }
             deskewed?.let { if (!it.isRecycled) it.recycle() }
+            trimmed?.let { if (!it.isRecycled) it.recycle() }
             throw t
         }
     }
@@ -159,14 +171,25 @@ class ScanExportEngine(
             pages.forEachIndexed { idx, page ->
                 coroutineContext.ensureActive()
                 onProgress("Enhancing page ${idx + 1} of ${pages.size}...", (idx + 0.3f) / (pages.size * 1.4f))
-                val fullBmp = renderFullProcessedBitmap(page, maxLongSide = renderCap)
+                val cachedFull = page.fullEnhancedFile?.takeIf {
+                    it.exists() && maxOf(page.widthPx, page.heightPx) >= min(renderCap, 2400)
+                }
+                val fullBmp = if (cachedFull != null) {
+                    perspectiveEngine.loadOrientedBitmap(cachedFull, 0, renderCap)
+                } else {
+                    renderFullProcessedBitmap(
+                        page = page,
+                        maxLongSide = renderCap,
+                        applySafeEdgeInset = !page.userEditedCrop && page.quad != ScanQuad.FULL
+                    )
+                }
                 try {
                     val ocrRes = if (needOcr) {
                         onProgress("Recognizing text ${idx + 1} of ${pages.size}...", (idx + 0.65f) / (pages.size * 1.4f))
                         runCatching { ocrService.recognizeBitmap(fullBmp, options.ocrLanguage) }.getOrNull()
                     } else null
 
-                    // Save intermediate master lossless PNG so PDF/JPEG encoding occurs at most once
+                    // Save intermediate master lossless PNG so final JPEG/PDF encoding compresses at most once (zero EXIF)
                     val tmpImg = File(exportDir, "tmp_scan_full_${idx}.png")
                     FileOutputStream(tmpImg).use { fos ->
                         fullBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)

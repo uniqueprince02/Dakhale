@@ -184,11 +184,33 @@ enum class ScanExportFormat(val label: String, val ext: String) {
     TXT("Plain Text (OCR)", "txt")
 }
 
+data class ScanPipelineDebugData(
+    val sourceWidthPx: Int = 0,
+    val sourceHeightPx: Int = 0,
+    val warpedWidthPx: Int = 0,
+    val warpedHeightPx: Int = 0,
+    val cropAreaRatio: Float = 0f,
+    val borderDarknessFraction: Float = 0f,
+    val paperMeanLuma: Float = 0f,
+    val paperNoiseStd: Float = 0f,
+    val textSharpnessLapVar: Float = 0f,
+    val residualTiltDeg: Float = 0f,
+    val pipelineTimeMs: Long = 0L,
+    val stageTimingsMs: Map<String, Long> = emptyMap(),
+    val refinedOverlayBitmap: Bitmap? = null,
+    val tightenedOverlayBitmap: Bitmap? = null,
+    val warpedBitmap: Bitmap? = null,
+    val whiteBalancedBitmap: Bitmap? = null,
+    val illuminationCorrectedBitmap: Bitmap? = null,
+    val finalBitmap: Bitmap? = null
+)
+
 data class ScannedPage(
     val id: String = UUID.randomUUID().toString(),
     val rawFile: File,
     val quad: ScanQuad = ScanQuad.DEFAULT_INSET,
     val lastAutoOrFullQuad: ScanQuad? = null,
+    val userEditedCrop: Boolean = false,
     val aspectPreset: AspectPreset = AspectPreset.AUTO,
     val detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
     val rotationDegrees: Int = 0,
@@ -199,7 +221,8 @@ data class ScannedPage(
     val ocrText: String = "",
     val ocrBoxes: List<OcrWordBox> = emptyList(),
     val widthPx: Int = 0,
-    val heightPx: Int = 0
+    val heightPx: Int = 0,
+    val debugData: ScanPipelineDebugData? = null
 )
 
 data class ScanExportOptions(
@@ -245,12 +268,14 @@ data class SerializedScanPage(
     val rawFilePath: String,
     val quad: ScanQuad,
     val lastAutoOrFullQuad: ScanQuad? = null,
+    val userEditedCrop: Boolean = false,
     val aspectPreset: AspectPreset = AspectPreset.AUTO,
     val detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
     val rotationDegrees: Int = 0,
     val filterParams: ScanFilterParams = ScanFilterParams(),
     val croppedPreviewPath: String? = null,
     val enhancedPreviewPath: String? = null,
+    val fullEnhancedPath: String? = null,
     val ocrText: String = "",
     val widthPx: Int = 0,
     val heightPx: Int = 0

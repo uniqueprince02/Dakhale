@@ -2,6 +2,9 @@ package com.example.scanner.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -9,6 +12,7 @@ import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.model.OcrLanguage
 import com.example.scanner.detection.DocumentEdgeDetector
 import com.example.scanner.export.ScanExportEngine
@@ -26,6 +30,7 @@ import com.example.scanner.model.ScanFilterParams
 import com.example.scanner.model.ScanFilterType
 import com.example.scanner.model.ScanFlashMode
 import com.example.scanner.model.ScanObjectType
+import com.example.scanner.model.ScanPipelineDebugData
 import com.example.scanner.model.ScanQuad
 import com.example.scanner.model.ScanQualityPreset
 import com.example.scanner.model.ScannedPage
@@ -165,6 +170,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private var filterPreviewJob: Job? = null
     private var filterThumbsJob: Job? = null
     private var cropPreviewJob: Job? = null
+    private val fullResUpgradeJobs = LinkedHashMap<String, Job>()
     private var prefsInitialized = false
     private val recentDetectedTypes = ArrayDeque<ScanObjectType>(5)
 
@@ -562,7 +568,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         val info = fileHelper.inspectUri(uri)
                         val rawTmp = fileHelper.copyUriToTempFile(uri, info.name)
                         val stableRaw = copyToSessionDir(rawTmp)
-                        val oriented = perspectiveEngine.loadOrientedBitmap(stableRaw, 0, 1440)
+                        val oriented = perspectiveEngine.loadOrientedBitmap(stableRaw, 0, 1600)
                         val det = try {
                             if (smartEnabled) edgeDetector.detectFromBitmap(oriented, forcedType = forcedType) else null
                         } finally {
@@ -576,6 +582,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                             rawFile = stableRaw,
                             quad = quad,
                             lastAutoOrFullQuad = quad,
+                            userEditedCrop = false,
                             aspectPreset = preset,
                             detectedObjectType = objType,
                             rotationDegrees = 0,
@@ -598,6 +605,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     )
                     persistSnapshotAsync()
                     loadEnhancePreviewsForSelectedPage()
+                    newPages.forEach { scheduleFullResUpgrade(it.id) }
                 }
             } catch (_: CancellationException) {
                 // Cancelled cleanly
@@ -627,7 +635,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         try {
             val smartEnabled = _state.value.smartScanEnabled
             val forcedType = _state.value.scanCategoryMode.forcedType
-            val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1440)
+            val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1600)
             val det = try {
                 if (smartEnabled) edgeDetector.refineCornersOnFullRes(oriented, liveHintQuad, forcedType) else null
             } finally {
@@ -641,6 +649,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 rawFile = rawFile,
                 quad = quad,
                 lastAutoOrFullQuad = quad,
+                userEditedCrop = false,
                 aspectPreset = preset,
                 detectedObjectType = objType,
                 rotationDegrees = 0,
@@ -660,6 +669,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 isBusy = false
             )
             persistSnapshotAsync()
+            scheduleFullResUpgrade(page.id)
             viewModelScope.launch {
                 delay(1800)
                 if (_state.value.batchLastAddedBanner == badgeText) {
@@ -692,7 +702,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             busyProgress = null
         )
         try {
-            val previewBmp = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1440)
+            val previewBmp = perspectiveEngine.loadOrientedBitmap(rawFile, 0, 1600)
             val det = try {
                 edgeDetector.refineCornersOnFullRes(previewBmp, liveHintQuad, forcedType)
             } finally {
@@ -718,6 +728,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 rawFile = rawFile,
                 quad = finalQuad,
                 lastAutoOrFullQuad = finalQuad,
+                userEditedCrop = false,
                 aspectPreset = preset,
                 detectedObjectType = objType,
                 rotationDegrees = 0,
@@ -737,6 +748,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             )
             persistSnapshotAsync()
             loadEnhancePreviewsForSelectedPage()
+            // Progressive background upgrade: refine corners on full-res raw photo + warp/clean up to 3600px lossless PNG
+            scheduleFullResUpgrade(built.id)
         } catch (e: Exception) {
             _state.value = _state.value.copy(isBusy = false)
             _toast.trySend(ScannerToastEvent(e.message ?: "Failed to process scan.", MessageType.ERROR))
@@ -1162,6 +1175,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     rawFile = draft.rawFile,
                     quad = finalQuad,
                     lastAutoOrFullQuad = draft.lastAutoOrFullQuad,
+                    userEditedCrop = draft.userEdited,
                     aspectPreset = draft.aspectPreset,
                     detectedObjectType = draft.detectedObjectType,
                     rotationDegrees = draft.rotationDegrees,
@@ -1189,6 +1203,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 )
                 persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
+                scheduleFullResUpgrade(built.id)
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isBusy = false)
             } catch (e: Exception) {
@@ -1202,20 +1217,23 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         rawFile: File,
         quad: ScanQuad,
         lastAutoOrFullQuad: ScanQuad? = quad,
+        userEditedCrop: Boolean = false,
         aspectPreset: AspectPreset,
         detectedObjectType: ScanObjectType = ScanObjectType.UNKNOWN,
         rotationDegrees: Int,
         filterParams: ScanFilterParams,
         existingId: String? = null,
-        applySafeEdgeInset: Boolean = false
+        applySafeEdgeInset: Boolean = false,
+        sourceLoadCap: Int = 2400,
+        outputMaxLongSide: Int = 1600
     ): ScannedPage = withContext(Dispatchers.Default) {
         if (!sessionDir.exists()) sessionDir.mkdirs()
-        val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, rotationDegrees, 2400)
+        val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, rotationDegrees, sourceLoadCap)
         val warped = perspectiveEngine.warpPerspective(
             sourceBitmap = oriented,
             quad = quad,
             aspectPreset = aspectPreset,
-            maxOutputLongSide = 1120,
+            maxOutputLongSide = outputMaxLongSide,
             applySafeEdgeInset = applySafeEdgeInset
         )
         oriented.recycle()
@@ -1240,36 +1258,287 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             }
         } else afterDewarp
 
-        val croppedFile = File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.jpg")
+        val trimmed = if (!userEditedCrop && quad != ScanQuad.FULL) {
+            DocumentEdgeDetector.trimWarpedPageBorders(afterDeskew).also {
+                if (it !== afterDeskew) afterDeskew.recycle()
+            }
+        } else afterDeskew
+
+        val croppedFile = File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.png")
         FileOutputStream(croppedFile).use { fos ->
-            afterDeskew.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            trimmed.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
 
-        val enhanced = filterEngine.applyFilters(afterDeskew, filterParams)
-        val enhancedFile = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg")
+        val enhanced = filterEngine.applyFilters(trimmed, filterParams)
+        val enhancedFile = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.png")
         FileOutputStream(enhancedFile).use { fos ->
-            enhanced.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+            enhanced.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
 
         val w = enhanced.width
         val h = enhanced.height
-        if (enhanced !== afterDeskew) enhanced.recycle()
-        afterDeskew.recycle()
+        if (enhanced !== trimmed) enhanced.recycle()
+        trimmed.recycle()
 
         ScannedPage(
             id = existingId ?: UUID.randomUUID().toString(),
             rawFile = rawFile,
             quad = quad,
             lastAutoOrFullQuad = lastAutoOrFullQuad ?: quad,
+            userEditedCrop = userEditedCrop,
             aspectPreset = aspectPreset,
             detectedObjectType = detectedObjectType,
             rotationDegrees = rotationDegrees,
             filterParams = filterParams,
             croppedPreviewFile = croppedFile,
             enhancedPreviewFile = enhancedFile,
+            fullEnhancedFile = null,
             widthPx = w,
             heightPx = h
         )
+    }
+
+    /**
+     * Progressive background upgrade: reloads raw still at full resolution (up to 4000px),
+     * refines corners locally if not manually edited, warps up to 3600px, cleans & saves lossless PNG,
+     * and collects dev-only stage images + quality metrics when BuildConfig.DEBUG is enabled.
+     */
+    private fun scheduleFullResUpgrade(pageId: String, forceDebugCapture: Boolean = BuildConfig.DEBUG) {
+        fullResUpgradeJobs.remove(pageId)?.cancel()
+        val job = viewModelScope.launch(Dispatchers.Default) {
+            val currentPage = _state.value.pages.firstOrNull { it.id == pageId } ?: return@launch
+            if (!currentPage.rawFile.exists()) return@launch
+            try {
+                val t0 = SystemClock.elapsedRealtime()
+                val stageTimings = LinkedHashMap<String, Long>()
+                val captureDebug = forceDebugCapture && BuildConfig.DEBUG
+
+                val tDecodeStart = SystemClock.elapsedRealtime()
+                val oriented = perspectiveEngine.loadOrientedBitmap(
+                    file = currentPage.rawFile,
+                    userRotationDegrees = currentPage.rotationDegrees,
+                    maxDimension = 4000
+                )
+                stageTimings["decode_full"] = SystemClock.elapsedRealtime() - tDecodeStart
+                val srcW = oriented.width
+                val srcH = oriented.height
+
+                var refinedOverlay: Bitmap? = null
+                var tightenedOverlay: Bitmap? = null
+                var warpedDebug: Bitmap? = null
+
+                val tRefineStart = SystemClock.elapsedRealtime()
+                val finalQuad = if (!currentPage.userEditedCrop &&
+                    _state.value.smartScanEnabled &&
+                    currentPage.quad != ScanQuad.FULL
+                ) {
+                    val forcedType = currentPage.detectedObjectType.takeIf { it != ScanObjectType.UNKNOWN }
+                    val refinedOnly = edgeDetector.refineCornersOnFullRes(
+                        bitmap = oriented,
+                        initialQuad = currentPage.quad,
+                        forcedType = forcedType,
+                        tightenToPaper = false
+                    ).quad ?: currentPage.quad
+                    val tightened = edgeDetector.tightenQuadInsidePaper(
+                        bitmap = oriented,
+                        quad = refinedOnly,
+                        objectType = forcedType ?: ScanObjectType.DOCUMENT
+                    )
+                    if (captureDebug) {
+                        refinedOverlay = drawDebugQuadOverlay(oriented, refinedOnly, android.graphics.Color.CYAN)
+                        tightenedOverlay = drawDebugQuadOverlay(oriented, tightened, android.graphics.Color.GREEN)
+                    }
+                    tightened
+                } else {
+                    if (captureDebug) {
+                        refinedOverlay = drawDebugQuadOverlay(oriented, currentPage.quad, android.graphics.Color.CYAN)
+                        tightenedOverlay = drawDebugQuadOverlay(oriented, currentPage.quad, android.graphics.Color.GREEN)
+                    }
+                    currentPage.quad
+                }
+                stageTimings["refine_corners"] = SystemClock.elapsedRealtime() - tRefineStart
+
+                val tWarpStart = SystemClock.elapsedRealtime()
+                val applyInset = !currentPage.userEditedCrop && finalQuad != ScanQuad.FULL
+                val warped = perspectiveEngine.warpPerspective(
+                    sourceBitmap = oriented,
+                    quad = finalQuad,
+                    aspectPreset = currentPage.aspectPreset,
+                    maxOutputLongSide = 3600,
+                    applySafeEdgeInset = applyInset
+                )
+                oriented.recycle()
+                if (captureDebug) {
+                    warpedDebug = downscaleForDebug(warped, 720)
+                }
+                stageTimings["warp_bicubic"] = SystemClock.elapsedRealtime() - tWarpStart
+
+                val tGeomStart = SystemClock.elapsedRealtime()
+                val xformed = perspectiveEngine.applyFreeRotationAndFlip(
+                    bitmap = warped,
+                    freeRotateDegrees = currentPage.filterParams.freeRotateDegrees,
+                    flipHorizontal = currentPage.filterParams.flipHorizontal,
+                    flipVertical = currentPage.filterParams.flipVertical
+                )
+                if (xformed !== warped) warped.recycle()
+
+                val afterDewarp = if (currentPage.filterParams.dewarpCurved) {
+                    perspectiveEngine.dewarpCurvedPage(xformed).also {
+                        if (it !== xformed) xformed.recycle()
+                    }
+                } else xformed
+
+                val afterDeskew = if (currentPage.filterParams.deskew) {
+                    perspectiveEngine.deskewSmallAngle(afterDewarp).also {
+                        if (it !== afterDewarp) afterDewarp.recycle()
+                    }
+                } else afterDewarp
+
+                val trimmed = if (!currentPage.userEditedCrop && finalQuad != ScanQuad.FULL) {
+                    DocumentEdgeDetector.trimWarpedPageBorders(afterDeskew).also {
+                        if (it !== afterDeskew) afterDeskew.recycle()
+                    }
+                } else afterDeskew
+                stageTimings["deskew_trim"] = SystemClock.elapsedRealtime() - tGeomStart
+
+                val fullCropFile = File(sessionDir, "crop_full_${UUID.randomUUID().toString().take(8)}.png")
+                FileOutputStream(fullCropFile).use { fos ->
+                    trimmed.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                }
+
+                val tFilterStart = SystemClock.elapsedRealtime()
+                val filterRes = filterEngine.applyFiltersWithDebug(
+                    source = trimmed,
+                    params = currentPage.filterParams,
+                    captureDebugStages = captureDebug
+                )
+                stageTimings["filter_clean"] = SystemClock.elapsedRealtime() - tFilterStart
+
+                val finalFullBmp = filterRes.finalBitmap
+                val fullEnhFile = File(sessionDir, "enh_full_${UUID.randomUUID().toString().take(8)}.png")
+                FileOutputStream(fullEnhFile).use { fos ->
+                    finalFullBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                }
+
+                val debugData = if (captureDebug) {
+                    val metrics = DocumentEdgeDetector.computePageQualityDiagnostics(finalFullBmp)
+                    val residualTilt = perspectiveEngine.estimateResidualTiltDeg(finalFullBmp)
+                    val areaRatio = ((finalQuad.topRight.x - finalQuad.topLeft.x + finalQuad.bottomRight.x - finalQuad.bottomLeft.x) * 0.5f) *
+                        ((finalQuad.bottomLeft.y - finalQuad.topLeft.y + finalQuad.bottomRight.y - finalQuad.topRight.y) * 0.5f)
+                    ScanPipelineDebugData(
+                        sourceWidthPx = srcW,
+                        sourceHeightPx = srcH,
+                        warpedWidthPx = finalFullBmp.width,
+                        warpedHeightPx = finalFullBmp.height,
+                        cropAreaRatio = areaRatio.coerceIn(0f, 1f),
+                        borderDarknessFraction = metrics.borderDarknessFraction,
+                        paperMeanLuma = metrics.paperMeanLuma,
+                        paperNoiseStd = metrics.paperNoiseStd,
+                        textSharpnessLapVar = metrics.textSharpnessLapVar,
+                        residualTiltDeg = residualTilt,
+                        pipelineTimeMs = SystemClock.elapsedRealtime() - t0,
+                        stageTimingsMs = stageTimings,
+                        refinedOverlayBitmap = refinedOverlay,
+                        tightenedOverlayBitmap = tightenedOverlay,
+                        warpedBitmap = warpedDebug,
+                        whiteBalancedBitmap = filterRes.whiteBalancedBitmap?.let { bmp ->
+                            downscaleForDebug(bmp, 720).also { if (!bmp.isRecycled) bmp.recycle() }
+                        },
+                        illuminationCorrectedBitmap = filterRes.illuminationCorrectedBitmap?.let { bmp ->
+                            downscaleForDebug(bmp, 720).also { if (!bmp.isRecycled) bmp.recycle() }
+                        },
+                        finalBitmap = downscaleForDebug(finalFullBmp, 720)
+                    )
+                } else {
+                    filterRes.whiteBalancedBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    filterRes.illuminationCorrectedBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    null
+                }
+
+                val newW = finalFullBmp.width
+                val newH = finalFullBmp.height
+                if (finalFullBmp !== trimmed) finalFullBmp.recycle()
+                trimmed.recycle()
+
+                val latestList = _state.value.pages.toMutableList()
+                val idx = latestList.indexOfFirst { it.id == pageId }
+                if (idx >= 0) {
+                    val latest = latestList[idx]
+                    // Preserve user edits if user changed filters/crop while background job ran
+                    val stillMatches = latest.filterParams == currentPage.filterParams &&
+                        latest.rotationDegrees == currentPage.rotationDegrees &&
+                        latest.aspectPreset == currentPage.aspectPreset
+                    if (stillMatches) {
+                        latest.croppedPreviewFile?.delete()
+                        latest.fullEnhancedFile?.delete()
+                        val updatedPage = latest.copy(
+                            quad = if (latest.userEditedCrop) latest.quad else finalQuad,
+                            lastAutoOrFullQuad = if (latest.userEditedCrop) latest.lastAutoOrFullQuad else finalQuad,
+                            croppedPreviewFile = fullCropFile,
+                            enhancedPreviewFile = fullEnhFile,
+                            fullEnhancedFile = fullEnhFile,
+                            widthPx = newW,
+                            heightPx = newH,
+                            debugData = debugData
+                        )
+                        latestList[idx] = updatedPage
+                        _state.value = _state.value.copy(pages = latestList)
+                        persistSnapshotAsync()
+                        if (_state.value.step == ScannerStep.ENHANCE && _state.value.selectedPageIndex == idx) {
+                            loadEnhancePreviewsForSelectedPage()
+                        }
+                    } else {
+                        fullCropFile.delete()
+                        fullEnhFile.delete()
+                    }
+                } else {
+                    fullCropFile.delete()
+                    fullEnhFile.delete()
+                }
+            } catch (_: CancellationException) {
+                // Cancelled cleanly
+            } catch (_: Exception) {
+                // Keep fast preview intact
+            }
+        }
+        fullResUpgradeJobs[pageId] = job
+    }
+
+    fun rebuildDebugDataForSelectedPage() {
+        if (!BuildConfig.DEBUG) return
+        val page = _state.value.pages.getOrNull(_state.value.selectedPageIndex) ?: return
+        scheduleFullResUpgrade(page.id, forceDebugCapture = true)
+    }
+
+    private fun downscaleForDebug(src: Bitmap, maxSide: Int): Bitmap {
+        val ls = maxOf(src.width, src.height).coerceAtLeast(1)
+        if (ls <= maxSide) return src.copy(Bitmap.Config.ARGB_8888, false)
+        val scale = maxSide.toFloat() / ls
+        return Bitmap.createScaledBitmap(
+            src,
+            (src.width * scale).roundToInt().coerceAtLeast(32),
+            (src.height * scale).roundToInt().coerceAtLeast(32),
+            true
+        )
+    }
+
+    private fun drawDebugQuadOverlay(src: Bitmap, quad: ScanQuad, strokeColor: Int): Bitmap {
+        val bmp = downscaleForDebug(src, 720).copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = strokeColor
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        val path = Path().apply {
+            moveTo(quad.topLeft.x * bmp.width, quad.topLeft.y * bmp.height)
+            lineTo(quad.topRight.x * bmp.width, quad.topRight.y * bmp.height)
+            lineTo(quad.bottomRight.x * bmp.width, quad.bottomRight.y * bmp.height)
+            lineTo(quad.bottomLeft.x * bmp.width, quad.bottomLeft.y * bmp.height)
+            close()
+        }
+        canvas.drawPath(path, paint)
+        return bmp
     }
 
     fun selectPage(index: Int) {
@@ -1308,6 +1577,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     rawFile = page.rawFile,
                     quad = nextQuad,
                     lastAutoOrFullQuad = nextRef,
+                    userEditedCrop = page.userEditedCrop,
                     aspectPreset = page.aspectPreset,
                     detectedObjectType = page.detectedObjectType,
                     rotationDegrees = nextRot,
@@ -1318,6 +1588,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 _state.value = _state.value.copy(isBusy = false, pages = list)
                 persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
+                scheduleFullResUpgrade(updated.id)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isBusy = false)
                 _toast.trySend(ScannerToastEvent(e.message ?: "Rotation failed.", MessageType.ERROR))
@@ -1454,19 +1725,25 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val list = _state.value.pages.toMutableList()
         val src = list.getOrNull(index) ?: return
         val copyCrop = src.croppedPreviewFile?.let { f ->
-            File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.jpg").also { dst ->
+            File(sessionDir, "crop_${UUID.randomUUID().toString().take(8)}.png").also { dst ->
                 runCatching { f.copyTo(dst, overwrite = true) }
             }
         }
         val copyEnh = src.enhancedPreviewFile?.let { f ->
-            File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg").also { dst ->
+            File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.png").also { dst ->
+                runCatching { f.copyTo(dst, overwrite = true) }
+            }
+        }
+        val copyFull = src.fullEnhancedFile?.let { f ->
+            File(sessionDir, "enh_full_${UUID.randomUUID().toString().take(8)}.png").also { dst ->
                 runCatching { f.copyTo(dst, overwrite = true) }
             }
         }
         val dup = src.copy(
             id = UUID.randomUUID().toString(),
             croppedPreviewFile = copyCrop,
-            enhancedPreviewFile = copyEnh
+            enhancedPreviewFile = copyEnh,
+            fullEnhancedFile = copyFull
         )
         list.add(index + 1, dup)
         _state.value = _state.value.copy(pages = list, selectedPageIndex = index + 1)
@@ -1478,8 +1755,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val list = _state.value.pages.toMutableList()
         if (index !in list.indices) return
         val removed = list.removeAt(index)
+        fullResUpgradeJobs.remove(removed.id)?.cancel()
         removed.croppedPreviewFile?.delete()
         removed.enhancedPreviewFile?.delete()
+        removed.fullEnhancedFile?.delete()
         if (list.none { it.rawFile.absolutePath == removed.rawFile.absolutePath }) {
             removed.rawFile.delete()
         }
@@ -1516,6 +1795,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         rawFile = page.rawFile,
                         quad = page.quad,
                         lastAutoOrFullQuad = page.lastAutoOrFullQuad,
+                        userEditedCrop = page.userEditedCrop,
                         aspectPreset = page.aspectPreset,
                         detectedObjectType = page.detectedObjectType,
                         rotationDegrees = page.rotationDegrees,
@@ -1525,8 +1805,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     val list = _state.value.pages.toMutableList()
                     val curIdx = _state.value.selectedPageIndex
                     if (curIdx in list.indices) list[curIdx] = rebuilt
-                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
-                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 2400) }
+                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 2400) }
                     _state.value = _state.value.copy(
                         pages = list,
                         enhanceBeforeBitmap = beforeBmp,
@@ -1534,13 +1814,15 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         isApplyingFilter = false
                     )
                     generateFilterThumbnails(beforeBmp)
+                    scheduleFullResUpgrade(rebuilt.id)
                     return@launch
                 }
 
-                val enhFile = page.enhancedPreviewFile
-                val beforeBmp = perspectiveEngine.loadOrientedBitmap(cropFile, 0, 1080)
+                val enhFile = page.fullEnhancedFile?.takeIf { it.exists() } ?: page.enhancedPreviewFile
+                val displayCap = 2600
+                val beforeBmp = perspectiveEngine.loadOrientedBitmap(cropFile, 0, displayCap)
                 val afterBmp = if (enhFile != null && enhFile.exists()) {
-                    perspectiveEngine.loadOrientedBitmap(enhFile, 0, 1080)
+                    perspectiveEngine.loadOrientedBitmap(enhFile, 0, displayCap)
                 } else {
                     filterEngine.applyFilters(beforeBmp, page.filterParams)
                 }
@@ -1606,6 +1888,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     rawFile = page.rawFile,
                     quad = page.quad,
                     lastAutoOrFullQuad = page.lastAutoOrFullQuad,
+                    userEditedCrop = page.userEditedCrop,
                     aspectPreset = preset,
                     detectedObjectType = page.detectedObjectType,
                     rotationDegrees = page.rotationDegrees,
@@ -1616,6 +1899,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 _state.value = _state.value.copy(pages = list, isApplyingFilter = false)
                 persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
+                scheduleFullResUpgrade(rebuilt.id)
             } catch (_: Exception) {
                 _state.value = _state.value.copy(isApplyingFilter = false)
             }
@@ -1646,6 +1930,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         rawFile = updatedPage.rawFile,
                         quad = updatedPage.quad,
                         lastAutoOrFullQuad = updatedPage.lastAutoOrFullQuad,
+                        userEditedCrop = updatedPage.userEditedCrop,
                         aspectPreset = updatedPage.aspectPreset,
                         detectedObjectType = updatedPage.detectedObjectType,
                         rotationDegrees = updatedPage.rotationDegrees,
@@ -1654,27 +1939,33 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     )
                     updatedPage.croppedPreviewFile?.delete()
                     updatedPage.enhancedPreviewFile?.delete()
+                    updatedPage.fullEnhancedFile?.delete()
                     val latestList = _state.value.pages.toMutableList()
                     if (idx in latestList.indices) latestList[idx] = rebuilt
-                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
-                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 1080) }
+                    val beforeBmp = rebuilt.croppedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 2400) }
+                    val afterBmp = rebuilt.enhancedPreviewFile?.let { perspectiveEngine.loadOrientedBitmap(it, 0, 2400) }
                     _state.value = _state.value.copy(
                         pages = latestList,
                         enhanceBeforeBitmap = beforeBmp,
                         enhanceAfterBitmap = afterBmp,
                         isApplyingFilter = false
                     )
+                    scheduleFullResUpgrade(rebuilt.id)
                 } else {
-                    val base = perspectiveEngine.loadOrientedBitmap(updatedPage.croppedPreviewFile, 0, 1080)
+                    val base = perspectiveEngine.loadOrientedBitmap(updatedPage.croppedPreviewFile, 0, 2400)
                     val filtered = filterEngine.applyFilters(base, newParams)
-                    val outEnh = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.jpg")
+                    val outEnh = File(sessionDir, "enh_${UUID.randomUUID().toString().take(8)}.png")
                     FileOutputStream(outEnh).use { fos ->
-                        filtered.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                        filtered.compress(Bitmap.CompressFormat.PNG, 100, fos)
                     }
                     updatedPage.enhancedPreviewFile?.delete()
+                    updatedPage.fullEnhancedFile?.delete()
                     val latestList = _state.value.pages.toMutableList()
                     if (idx in latestList.indices) {
-                        latestList[idx] = latestList[idx].copy(enhancedPreviewFile = outEnh)
+                        latestList[idx] = latestList[idx].copy(
+                            enhancedPreviewFile = outEnh,
+                            fullEnhancedFile = null
+                        )
                     }
                     _state.value = _state.value.copy(
                         pages = latestList,
@@ -1682,6 +1973,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         enhanceAfterBitmap = filtered,
                         isApplyingFilter = false
                     )
+                    scheduleFullResUpgrade(updatedPage.id)
                 }
                 persistSnapshotAsync()
             } catch (_: CancellationException) {
@@ -1717,6 +2009,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         rawFile = p.rawFile,
                         quad = p.quad,
                         lastAutoOrFullQuad = p.lastAutoOrFullQuad,
+                        userEditedCrop = p.userEditedCrop,
                         aspectPreset = p.aspectPreset,
                         detectedObjectType = p.detectedObjectType,
                         rotationDegrees = p.rotationDegrees,
@@ -1727,6 +2020,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 _state.value = _state.value.copy(isBusy = false, pages = updated)
                 persistSnapshotAsync()
                 loadEnhancePreviewsForSelectedPage()
+                updated.forEach { scheduleFullResUpgrade(it.id) }
             } catch (_: CancellationException) {
                 _state.value = _state.value.copy(isBusy = false)
             } catch (e: Exception) {
@@ -1946,6 +2240,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         filterPreviewJob?.cancel()
         filterThumbsJob?.cancel()
         cropPreviewJob?.cancel()
+        fullResUpgradeJobs.values.forEach { it.cancel() }
+        fullResUpgradeJobs.clear()
         edgeDetector.resetTracking()
         ScannerSessionStorage.clearSessionDir(sessionDir)
         val st = _state.value

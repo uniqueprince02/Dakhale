@@ -166,6 +166,7 @@ fun SettingsScreen(
 
     var showClearRecentsConfirm by remember { mutableStateOf(false) }
     var showResetSettingsConfirm by remember { mutableStateOf(false) }
+    var showGoogleScannerDisclosure by remember { mutableStateOf(false) }
     var showGithubRepoDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var pendingInstallApk by remember { mutableStateOf<File?>(null) }
@@ -580,28 +581,50 @@ fun SettingsScreen(
                         title = "Document Scanner",
                         accent = accent
                     )
+                    Text(
+                        text = "Scanner engine",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Paperly (offline) stays 100% on-device. Google scanner uses Google Play services on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Use Google's scanner when available",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Uses Google Play services on this device. Paperly's own scanner works fully offline.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        androidx.compose.material3.Switch(
-                            checked = settings.scannerUseGoogleScanner,
-                            onCheckedChange = { mainVm.setScannerUseGoogleScanner(it) },
-                            modifier = Modifier.testTag("settings_google_scanner_switch")
+                        GlassChip(
+                            selected = !settings.scannerUseGoogleScanner,
+                            onClick = { mainVm.setScannerUseGoogleScanner(false) },
+                            label = "Paperly (offline)",
+                            isDark = isDark,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_scanner_engine_paperly")
+                        )
+                        GlassChip(
+                            selected = settings.scannerUseGoogleScanner,
+                            onClick = {
+                                if (!settings.scannerUseGoogleScanner) {
+                                    if (!settings.hasSeenGoogleScannerDisclosure) {
+                                        showGoogleScannerDisclosure = true
+                                    } else {
+                                        mainVm.setScannerUseGoogleScanner(true)
+                                    }
+                                }
+                            },
+                            label = "Google scanner",
+                            isDark = isDark,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_scanner_engine_google")
                         )
                     }
                 }
@@ -1234,6 +1257,40 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showResetSettingsConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showGoogleScannerDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showGoogleScannerDisclosure = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Google Document Scanner") },
+            text = {
+                Text(
+                    "Uses Google Play services. Images are processed on your device, but the scanner module may be downloaded by Google Play services the first time."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGoogleScannerDisclosure = false
+                        mainVm.markGoogleScannerDisclosureSeen()
+                        mainVm.setScannerUseGoogleScanner(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    modifier = Modifier.testTag("google_scanner_disclosure_continue")
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showGoogleScannerDisclosure = false },
+                    modifier = Modifier.testTag("google_scanner_disclosure_cancel")
+                ) {
                     Text("Cancel")
                 }
             }

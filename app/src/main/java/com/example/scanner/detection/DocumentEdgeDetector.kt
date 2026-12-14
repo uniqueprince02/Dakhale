@@ -48,6 +48,13 @@ data class FrameQualityMetrics(
     val hasGlare: Boolean
 )
 
+data class PageQualityDiagnostics(
+    val paperMeanLuma: Float,
+    val paperNoiseStd: Float,
+    val textSharpnessLapVar: Float,
+    val borderDarknessFraction: Float
+)
+
 class DocumentEdgeDetector {
 
     private var smoothedQuad: ScanQuad? = null
@@ -119,13 +126,13 @@ class DocumentEdgeDetector {
 
     suspend fun detectFromBitmap(
         bitmap: Bitmap,
-        forcedType: ScanObjectType? = null
+        forcedType: ScanObjectType? = null,
+        targetLongSide: Int = 840
     ): EdgeDetectionResult = withContext(Dispatchers.Default) {
         val longSide = max(bitmap.width, bitmap.height).coerceAtLeast(1)
-        val targetLong = 560
-        val scale = min(1f, targetLong.toFloat() / longSide)
-        val w = (bitmap.width * scale).roundToInt().coerceIn(64, 640)
-        val h = (bitmap.height * scale).roundToInt().coerceIn(64, 640)
+        val scale = min(1f, targetLongSide.coerceIn(480, 1280).toFloat() / longSide)
+        val w = (bitmap.width * scale).roundToInt().coerceIn(64, 1280)
+        val h = (bitmap.height * scale).roundToInt().coerceIn(64, 1280)
 
         val scaled = if (bitmap.width != w || bitmap.height != h) {
             Bitmap.createScaledBitmap(bitmap, w, h, true)
@@ -238,32 +245,437 @@ class DocumentEdgeDetector {
     }
 
     /**
-     * Post-capture corner refinement on a higher-resolution oriented bitmap.
-     * Re-runs detection and only accepts the refined quad if it stays geometrically close
-     * to the live/initial quad while tightening edge alignment.
+     * Post-capture corner refinement directly on the high-resolution oriented bitmap.
+     * Fits 4 local RANSAC edge lines in a +/-3.5% window around the initial sides and intersects them,
+     * rejecting corners that jump >8% from the preview estimate, then tightens edges to clean paper.
      */
     suspend fun refineCornersOnFullRes(
         bitmap: Bitmap,
         initialQuad: ScanQuad?,
-        forcedType: ScanObjectType? = null
+        forcedType: ScanObjectType? = null,
+        tightenToPaper: Boolean = true
     ): EdgeDetectionResult = withContext(Dispatchers.Default) {
-        val det = detectFromBitmap(bitmap, forcedType = forcedType)
-        val found = det.quad ?: return@withContext det.copy(quad = initialQuad)
-        if (initialQuad == null) return@withContext det
+        val baseDet = detectFromBitmap(bitmap, forcedType = forcedType, targetLongSide = 920)
+        val seedQuad = initialQuad ?: baseDet.quad
+            ?: return@withContext baseDet
 
-        val jump = maxOf(
-            dist(initialQuad.topLeft, found.topLeft),
-            dist(initialQuad.topRight, found.topRight),
-            dist(initialQuad.bottomRight, found.bottomRight),
-            dist(initialQuad.bottomLeft, found.bottomLeft)
-        )
-        // If high-res detection completely missed the page vs live quad, keep live quad
-        if (jump > 0.24f && det.areaFraction < 0.14f) {
-            det.copy(quad = initialQuad)
+        // Run local +/-3.5% full-res 4-line RANSAC edge refinement around seedQuad
+        val bw = bitmap.width
+        val bh = bitmap.height
+        val lineRefined = if (bw >= 120 && bh >= 120 && seedQuad != ScanQuad.FULL) {
+            refineQuadLinesAtHighRes(bitmap, seedQuad)
         } else {
-            det.copy(quad = found)
+            null
         }
+
+        val refinedQuad = if (lineRefined != null && isValidConvexQuad(lineRefined)) {
+            val maxShift = maxOf(
+                dist(seedQuad.topLeft, lineRefined.topLeft),
+                dist(seedQuad.topRight, lineRefined.topRight),
+                dist(seedQuad.bottomRight, lineRefined.bottomRight),
+                dist(seedQuad.bottomLeft, lineRefined.bottomLeft)
+            )
+            if (maxShift <= 0.08f) {
+                lineRefined
+            } else {
+                // Blend/reject drifting corners > 8% individually
+                ScanQuad.fromUnordered(
+                    listOf(
+                        if (dist(seedQuad.topLeft, lineRefined.topLeft) <= 0.08f) lineRefined.topLeft else seedQuad.topLeft,
+                        if (dist(seedQuad.topRight, lineRefined.topRight) <= 0.08f) lineRefined.topRight else seedQuad.topRight,
+                        if (dist(seedQuad.bottomRight, lineRefined.bottomRight) <= 0.08f) lineRefined.bottomRight else seedQuad.bottomRight,
+                        if (dist(seedQuad.bottomLeft, lineRefined.bottomLeft) <= 0.08f) lineRefined.bottomLeft else seedQuad.bottomLeft
+                    )
+                ).takeIf { isValidConvexQuad(it) } ?: seedQuad
+            }
+        } else {
+            seedQuad
+        }
+
+        val effectiveType = forcedType ?: baseDet.objectType
+        val tightened = if (tightenToPaper && refinedQuad != ScanQuad.FULL) {
+            tightenQuadInsidePaper(bitmap, refinedQuad, effectiveType)
+        } else {
+            refinedQuad
+        }
+
+        baseDet.copy(
+            quad = tightened,
+            areaFraction = quadAreaNormalized(tightened)
+        )
     }
+
+    /**
+     * Fits 4 straight lines along +/-3.8% perpendicular search corridors on the full-resolution bitmap
+     * using RANSAC inliers on directional luminance step contrast, then intersects adjacent lines.
+     */
+    private fun refineQuadLinesAtHighRes(bitmap: Bitmap, seed: ScanQuad): ScanQuad? {
+        val w = bitmap.width
+        val h = bitmap.height
+        val searchPx = max(6, (min(w, h) * 0.036f).roundToInt()).coerceAtMost(120)
+
+        fun lumaAt(px: Int, py: Int): Int {
+            val c = bitmap.getPixel(px.coerceIn(0, w - 1), py.coerceIn(0, h - 1))
+            return (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
+        }
+
+        // Fit ax + by + c = 0 (with a^2 + b^2 = 1) to edge samples along segment A -> B
+        fun fitEdgeLine(a: ScanCorner, b: ScanCorner): DoubleArray? {
+            val ax = a.x * (w - 1); val ay = a.y * (h - 1)
+            val bx = b.x * (w - 1); val by = b.y * (h - 1)
+            val dx = bx - ax; val dy = by - ay
+            val len = hypot(dx, dy)
+            if (len < 24f) return null
+            val nx = -dy / len
+            val ny = dx / len
+
+            val samples = 44
+            val ptsX = ArrayList<Double>(samples)
+            val ptsY = ArrayList<Double>(samples)
+
+            for (i in 2 until samples - 2) {
+                val t = i.toFloat() / (samples - 1)
+                val cx = ax + dx * t
+                val cy = ay + dy * t
+
+                var bestOff = 0
+                var bestGrad = 0f
+                val step = max(1, searchPx / 36)
+                for (off in -searchPx..searchPx step step) {
+                    val sx = (cx + nx * off).roundToInt()
+                    val sy = (cy + ny * off).roundToInt()
+                    if (sx !in 3 until w - 3 || sy !in 3 until h - 3) continue
+                    val pIn1 = lumaAt((sx + nx * 1.2f).roundToInt(), (sy + ny * 1.2f).roundToInt())
+                    val pOut1 = lumaAt((sx - nx * 1.2f).roundToInt(), (sy - ny * 1.2f).roundToInt())
+                    val pIn2 = lumaAt((sx + nx * 2.6f).roundToInt(), (sy + ny * 2.6f).roundToInt())
+                    val pOut2 = lumaAt((sx - nx * 2.6f).roundToInt(), (sy - ny * 2.6f).roundToInt())
+                    val stepIn = abs(pIn1 - pOut1) * 1.35f + abs(pIn2 - pOut2) * 0.65f
+                    val dirBonus = if (pIn2 > pOut2) 1.06f else 1.0f
+                    val g = stepIn * dirBonus
+                    // Slight inward tie-breaker (>=) avoids picking outer dark plateau edge
+                    if (g > bestGrad + 0.5f || (g >= bestGrad - 0.5f && off > bestOff && abs(g - bestGrad) < 1f)) {
+                        bestGrad = g
+                        bestOff = off
+                    }
+                }
+                if (bestGrad >= 16f) {
+                    ptsX.add((cx + nx * bestOff).toDouble())
+                    ptsY.add((cy + ny * bestOff).toDouble())
+                }
+            }
+            if (ptsX.size < 8) return null
+            return fitRansacLine2D(ptsX, ptsY, inlierThreshPx = max(2.5, min(w, h) * 0.003))
+        }
+
+        val topLine = fitEdgeLine(seed.topLeft, seed.topRight) ?: return null
+        val rightLine = fitEdgeLine(seed.topRight, seed.bottomRight) ?: return null
+        val botLine = fitEdgeLine(seed.bottomRight, seed.bottomLeft) ?: return null
+        val leftLine = fitEdgeLine(seed.bottomLeft, seed.topLeft) ?: return null
+
+        val tl = intersectLines2D(topLine, leftLine, w, h) ?: return null
+        val tr = intersectLines2D(topLine, rightLine, w, h) ?: return null
+        val br = intersectLines2D(botLine, rightLine, w, h) ?: return null
+        val bl = intersectLines2D(botLine, leftLine, w, h) ?: return null
+
+        val candidate = ScanQuad.fromUnordered(listOf(tl, tr, br, bl))
+        return candidate.takeIf { isValidConvexQuad(it) }
+    }
+
+    private fun fitRansacLine2D(xs: List<Double>, ys: List<Double>, inlierThreshPx: Double): DoubleArray? {
+        val n = xs.size
+        if (n < 4) return null
+        var bestInliers = 0
+        var bestA = 0.0
+        var bestB = 0.0
+        var bestC = 0.0
+
+        val step = max(1, n / 14)
+        for (i in 0 until n step step) {
+            for (j in i + 2 until n step step) {
+                val dx = xs[j] - xs[i]
+                val dy = ys[j] - ys[i]
+                val d = hypot(dx, dy)
+                if (d < 6.0) continue
+                val a = -dy / d
+                val b = dx / d
+                val c = -(a * xs[i] + b * ys[i])
+                var inliers = 0
+                for (k in 0 until n) {
+                    if (abs(a * xs[k] + b * ys[k] + c) <= inlierThreshPx) inliers++
+                }
+                if (inliers > bestInliers) {
+                    bestInliers = inliers
+                    bestA = a; bestB = b; bestC = c
+                }
+            }
+        }
+        if (bestInliers < 5) return null
+
+        // Refit using orthogonal PCA on inliers
+        var sx = 0.0; var sy = 0.0; var cnt = 0
+        for (k in 0 until n) {
+            if (abs(bestA * xs[k] + bestB * ys[k] + bestC) <= inlierThreshPx) {
+                sx += xs[k]; sy += ys[k]; cnt++
+            }
+        }
+        if (cnt < 4) return doubleArrayOf(bestA, bestB, bestC)
+        val mx = sx / cnt; val my = sy / cnt
+        var sxx = 0.0; var syy = 0.0; var sxy = 0.0
+        for (k in 0 until n) {
+            if (abs(bestA * xs[k] + bestB * ys[k] + bestC) <= inlierThreshPx) {
+                val ux = xs[k] - mx; val uy = ys[k] - my
+                sxx += ux * ux; syy += uy * uy; sxy += ux * uy
+            }
+        }
+        val theta = 0.5 * kotlin.math.atan2(2.0 * sxy, sxx - syy)
+        val vx = kotlin.math.cos(theta)
+        val vy = kotlin.math.sin(theta)
+        val a = -vy
+        val b = vx
+        val c = -(a * mx + b * my)
+        return doubleArrayOf(a, b, c)
+    }
+
+    private fun intersectLines2D(l1: DoubleArray, l2: DoubleArray, w: Int, h: Int): ScanCorner? {
+        val a1 = l1[0]; val b1 = l1[1]; val c1 = l1[2]
+        val a2 = l2[0]; val b2 = l2[1]; val c2 = l2[2]
+        val det = a1 * b2 - a2 * b1
+        if (abs(det) < 1e-4) return null
+        val x = (b1 * c2 - b2 * c1) / det
+        val y = (c1 * a2 - c2 * a1) / det
+        if (x < -w * 0.06 || x > w * 1.06 || y < -h * 0.06 || y > h * 1.06) return null
+        return ScanCorner(
+            x = (x.toFloat() / (w - 1).coerceAtLeast(1)).coerceIn(0f, 1f),
+            y = (y.toFloat() / (h - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        )
+    }
+
+    /**
+     * Segments paper vs non-paper inside [quad], detects spiral binding / ruled margin strips /
+     * dark outer bands along all 4 sides, shifts sides inward to the first clean paper boundary,
+     * and applies a safe 0.6% inward inset.
+     */
+    fun tightenQuadInsidePaper(
+        bitmap: Bitmap,
+        quad: ScanQuad,
+        objectType: ScanObjectType = ScanObjectType.DOCUMENT
+    ): ScanQuad {
+        if (quad == ScanQuad.FULL || bitmap.width < 64 || bitmap.height < 64) return quad
+        val pw = 240
+        val ph = 320
+        val lumaPatch = IntArray(pw * ph)
+        val chromaPatch = IntArray(pw * ph)
+        val bmpW = (bitmap.width - 1).coerceAtLeast(1)
+        val bmpH = (bitmap.height - 1).coerceAtLeast(1)
+
+        // Sample upright UV grid inside quad
+        for (vIdx in 0 until ph) {
+            val v = vIdx.toFloat() / (ph - 1)
+            val lx = quad.topLeft.x + (quad.bottomLeft.x - quad.topLeft.x) * v
+            val ly = quad.topLeft.y + (quad.bottomLeft.y - quad.topLeft.y) * v
+            val rx = quad.topRight.x + (quad.bottomRight.x - quad.topRight.x) * v
+            val ry = quad.topRight.y + (quad.bottomRight.y - quad.topRight.y) * v
+            val rowOff = vIdx * pw
+            for (uIdx in 0 until pw) {
+                val u = uIdx.toFloat() / (pw - 1)
+                val sx = ((lx + (rx - lx) * u) * bmpW).roundToInt().coerceIn(0, bmpW)
+                val sy = ((ly + (ry - ly) * u) * bmpH).roundToInt().coerceIn(0, bmpH)
+                val c = bitmap.getPixel(sx, sy)
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                lumaPatch[rowOff + uIdx] = (r * 77 + g * 150 + b * 29) shr 8
+                chromaPatch[rowOff + uIdx] = maxOf(r, g, b) - minOf(r, g, b)
+            }
+        }
+
+        // Central paper luminance reference (bright 45% of interior 60%x60%, ignores dark ink)
+        val centerLumas = ArrayList<Int>(4000)
+        val centerChromas = ArrayList<Int>(4000)
+        for (y in (ph * 0.22f).toInt() until (ph * 0.78f).toInt() step 2) {
+            val rowOff = y * pw
+            for (x in (pw * 0.22f).toInt() until (pw * 0.78f).toInt() step 2) {
+                centerLumas.add(lumaPatch[rowOff + x])
+                centerChromas.add(chromaPatch[rowOff + x])
+            }
+        }
+        if (centerLumas.isEmpty()) return quad
+        centerLumas.sort()
+        centerChromas.sort()
+        val paperMedian = centerLumas[(centerLumas.size * 0.72f).toInt().coerceIn(0, centerLumas.lastIndex)]
+            .coerceAtLeast(110)
+        val paperChroma = centerChromas[centerChromas.size / 2]
+
+        // Local-contrast-normalized paper mask threshold
+        val nonPaperCut = (paperMedian * 0.80f).roundToInt().coerceIn(55, 200)
+        val darkHoleCut = (paperMedian * 0.62f).roundToInt().coerceIn(40, 165)
+
+        val colMedian = IntArray(pw)
+        val colDarkFrac = FloatArray(pw)
+        val colChroma = IntArray(pw)
+        val colHighFreq = FloatArray(pw)
+        val colTmp = IntArray(ph)
+        val colChTmp = IntArray(ph)
+
+        for (x in 0 until pw) {
+            var darkHits = 0
+            var hfHits = 0
+            for (y in 0 until ph) {
+                val idx = y * pw + x
+                val lum = lumaPatch[idx]
+                colTmp[y] = lum
+                colChTmp[y] = chromaPatch[idx]
+                if (lum < darkHoleCut) darkHits++
+                if (y >= 2 && abs(lum - lumaPatch[(y - 2) * pw + x]) >= 28) hfHits++
+            }
+            colTmp.sort()
+            colChTmp.sort()
+            colMedian[x] = colTmp[ph / 2]
+            colChroma[x] = colChTmp[ph / 2]
+            colDarkFrac[x] = darkHits.toFloat() / ph
+            colHighFreq[x] = hfHits.toFloat() / (ph - 2)
+        }
+
+        val rowMedian = IntArray(ph)
+        val rowDarkFrac = FloatArray(ph)
+        val rowChroma = IntArray(ph)
+        val rowHighFreq = FloatArray(ph)
+        val rowTmp = IntArray(pw)
+        val rowChTmp = IntArray(pw)
+
+        for (y in 0 until ph) {
+            var darkHits = 0
+            var hfHits = 0
+            val rowOff = y * pw
+            for (x in 0 until pw) {
+                val lum = lumaPatch[rowOff + x]
+                rowTmp[x] = lum
+                rowChTmp[x] = chromaPatch[rowOff + x]
+                if (lum < darkHoleCut) darkHits++
+                if (x >= 2 && abs(lum - lumaPatch[rowOff + x - 2]) >= 28) hfHits++
+            }
+            rowTmp.sort()
+            rowChTmp.sort()
+            rowMedian[y] = rowTmp[pw / 2]
+            rowChroma[y] = rowChTmp[pw / 2]
+            rowDarkFrac[y] = darkHits.toFloat() / pw
+            rowHighFreq[y] = hfHits.toFloat() / (pw - 2)
+        }
+
+        fun isCleanPaperLine(med: Int, darkFrac: Float, ch: Int, hf: Float): Boolean {
+            if (med < nonPaperCut) return false
+            if (darkFrac > 0.16f) return false
+            if (ch > paperChroma + 26 && med < paperMedian * 0.92f) return false
+            if (hf > 0.28f && darkFrac > 0.08f) return false
+            return true
+        }
+
+        val maxSideTrimFrac = if (objectType == ScanObjectType.BOOK) 0.08f else 0.16f
+
+        fun findCleanStart(
+            meds: IntArray,
+            darks: FloatArray,
+            chromas: IntArray,
+            hfs: FloatArray,
+            limitIdx: Int,
+            fromStart: Boolean
+        ): Int {
+            val len = meds.size
+            // 1. Check for spiral binding / ruled margin strip / dark outer band contiguous with the outer edge
+            if (objectType != ScanObjectType.BOOK) {
+                var sawBandActivity = false
+                var bandEnd = -1
+                var earlyCleanRun = 0
+                for (k in 0 until limitIdx) {
+                    val idx = if (fromStart) k else (len - 1 - k)
+                    val cleanNow = isCleanPaperLine(meds[idx], darks[idx], chromas[idx], hfs[idx])
+                    val isBindingRingOrRule = darks[idx] >= 0.10f ||
+                        (hfs[idx] >= 0.14f && !cleanNow) ||
+                        meds[idx] < (paperMedian * 0.85f).roundToInt() ||
+                        (chromas[idx] > paperChroma + 22 && meds[idx] < paperMedian * 0.94f)
+                    if (isBindingRingOrRule) {
+                        if (!sawBandActivity && earlyCleanRun >= 4 && k >= 6) {
+                            // Clean paper margin started right at the edge -> do not crop interior text/headers
+                            break
+                        }
+                        sawBandActivity = true
+                        earlyCleanRun = 0
+                        bandEnd = k
+                    } else if (sawBandActivity && k > bandEnd + 3) {
+                        val aheadClean = (1..3).all { d ->
+                            val nIdx = if (fromStart) k + d else (len - 1 - (k + d))
+                            nIdx in 0 until len && isCleanPaperLine(meds[nIdx], darks[nIdx], chromas[nIdx], hfs[nIdx])
+                        }
+                        if (aheadClean) return k
+                    } else if (cleanNow) {
+                        earlyCleanRun++
+                    }
+                }
+            }
+
+            // 2. General outer border darkening trim until 3 consecutive clean paper lines
+            var cleanRun = 0
+            for (k in 0 until limitIdx) {
+                val idx = if (fromStart) k else (len - 1 - k)
+                if (isCleanPaperLine(meds[idx], darks[idx], chromas[idx], hfs[idx])) {
+                    cleanRun++
+                    if (cleanRun >= 3) {
+                        return (k - 2).coerceAtLeast(0)
+                    }
+                } else {
+                    cleanRun = 0
+                }
+            }
+            return 0
+        }
+
+        val maxXLim = (pw * maxSideTrimFrac).roundToInt().coerceIn(4, pw / 3)
+        val maxYLim = (ph * maxSideTrimFrac).roundToInt().coerceIn(4, ph / 3)
+
+        val cleanLeftIdx = findCleanStart(colMedian, colDarkFrac, colChroma, colHighFreq, maxXLim, fromStart = true)
+        val cleanRightTrim = findCleanStart(colMedian, colDarkFrac, colChroma, colHighFreq, maxXLim, fromStart = false)
+        val cleanTopIdx = findCleanStart(rowMedian, rowDarkFrac, rowChroma, rowHighFreq, maxYLim, fromStart = true)
+        val cleanBotTrim = findCleanStart(rowMedian, rowDarkFrac, rowChroma, rowHighFreq, maxYLim, fromStart = false)
+
+        // Subtle 0.4% safe inward margin (combined with 0.25% warp inset ~= 0.65% total)
+        val baseInset = 0.004f
+        val u0 = (cleanLeftIdx.toFloat() / pw + baseInset).coerceIn(0f, 0.22f)
+        val u1 = (1f - cleanRightTrim.toFloat() / pw - baseInset).coerceIn(u0 + 0.50f, 1f)
+        val v0 = (cleanTopIdx.toFloat() / ph + baseInset).coerceIn(0f, 0.22f)
+        val v1 = (1f - cleanBotTrim.toFloat() / ph - baseInset).coerceIn(v0 + 0.50f, 1f)
+
+        fun evalQuad(u: Float, v: Float): ScanCorner {
+            val topX = quad.topLeft.x + (quad.topRight.x - quad.topLeft.x) * u
+            val topY = quad.topLeft.y + (quad.topRight.y - quad.topLeft.y) * u
+            val botX = quad.bottomLeft.x + (quad.bottomRight.x - quad.bottomLeft.x) * u
+            val botY = quad.bottomLeft.y + (quad.bottomRight.y - quad.bottomLeft.y) * u
+            return ScanCorner(
+                x = (topX + (botX - topX) * v).coerceIn(0f, 1f),
+                y = (topY + (botY - topY) * v).coerceIn(0f, 1f)
+            )
+        }
+
+        val tightened = ScanQuad(
+            topLeft = evalQuad(u0, v0),
+            topRight = evalQuad(u1, v0),
+            bottomRight = evalQuad(u1, v1),
+            bottomLeft = evalQuad(u0, v1)
+        )
+        return if (isValidConvexQuad(tightened)) tightened else quad
+    }
+
+    /**
+     * Post-warp & post-deskew border trim: scans inward along all 4 sides of an upright Bitmap
+     * until rows/columns match central paper median luma within 12% for 4 consecutive lines.
+     */
+    fun trimWarpedPageBorders(bitmap: Bitmap, maxTrimFraction: Float = 0.10f): Bitmap =
+        Companion.trimWarpedPageBorders(bitmap, maxTrimFraction)
+
+    /**
+     * Computes diagnostic metrics for the dev-only Scan Debug UI and golden-image quality gates.
+     */
+    fun computePageQualityDiagnostics(bitmap: Bitmap): PageQualityDiagnostics =
+        Companion.computePageQualityDiagnostics(bitmap)
 
     /**
      * Snap-to-edge magnetic refinement for Crop Review corner dragging.
@@ -382,8 +794,8 @@ class DocumentEdgeDetector {
         val glareFrac = saturatedGlare.toFloat() / sampleTotal.coerceAtLeast(1)
 
         val isLowLight = avgLuma < 52f
-        val isBlurry = variance < 32f && avgLuma >= 32f
-        val hasGlare = glareFrac > 0.14f
+        val isBlurry = variance < 46f && avgLuma >= 32f
+        val hasGlare = glareFrac > 0.045f
 
         return FrameQualityMetrics(
             sharpnessVariance = variance,
@@ -1769,6 +2181,229 @@ class DocumentEdgeDetector {
                 bookHits >= 1 && baseType == ScanObjectType.BOOK -> ScanObjectType.BOOK
                 else -> baseType
             }
+        }
+
+        fun trimWarpedPageBorders(bitmap: Bitmap, maxTrimFraction: Float = 0.10f): Bitmap {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w < 64 || h < 64) return bitmap
+
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            val luma = IntArray(w * h)
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                luma[i] = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+            }
+
+            val centerSample = ArrayList<Int>(4096)
+            val yStep = max(1, h / 80)
+            val xStep = max(1, w / 80)
+            for (y in (h * 0.22f).toInt() until (h * 0.78f).toInt() step yStep) {
+                val row = y * w
+                for (x in (w * 0.22f).toInt() until (w * 0.78f).toInt() step xStep) {
+                    centerSample.add(luma[row + x])
+                }
+            }
+            if (centerSample.isEmpty()) return bitmap
+            centerSample.sort()
+            val paperMedian = centerSample[(centerSample.size * 0.70f).toInt().coerceIn(0, centerSample.lastIndex)]
+                .coerceAtLeast(100)
+            val cleanMinLuma = (paperMedian * 0.88f).roundToInt()
+            val darkPixCut = (paperMedian - 42).coerceAtLeast(35)
+
+            fun isRowClean(y: Int): Boolean {
+                val rowOff = y * w
+                val vals = IntArray(48)
+                var darkCnt = 0
+                for (k in 0 until 48) {
+                    val x = ((w * 0.015f) + (w * 0.97f) * k / 47f).roundToInt().coerceIn(0, w - 1)
+                    val v = luma[rowOff + x]
+                    vals[k] = v
+                    if (v < darkPixCut) darkCnt++
+                }
+                vals.sort()
+                return vals[24] >= cleanMinLuma && vals[5] >= (cleanMinLuma * 0.85f).roundToInt() && darkCnt <= 5
+            }
+
+            fun isColClean(x: Int): Boolean {
+                val vals = IntArray(48)
+                var darkCnt = 0
+                for (k in 0 until 48) {
+                    val y = ((h * 0.015f) + (h * 0.97f) * k / 47f).roundToInt().coerceIn(0, h - 1)
+                    val v = luma[y * w + x]
+                    vals[k] = v
+                    if (v < darkPixCut) darkCnt++
+                }
+                vals.sort()
+                return vals[24] >= cleanMinLuma && vals[5] >= (cleanMinLuma * 0.85f).roundToInt() && darkCnt <= 5
+            }
+
+            val maxRowTrim = (h * maxTrimFraction).roundToInt().coerceIn(2, h / 4)
+            val maxColTrim = (w * maxTrimFraction).roundToInt().coerceIn(2, w / 4)
+
+            var topTrim = 0
+            run {
+                var streak = 0
+                for (y in 0 until maxRowTrim) {
+                    if (isRowClean(y)) {
+                        streak++
+                        if (streak >= 4) {
+                            topTrim = (y - 3).coerceAtLeast(0)
+                            break
+                        }
+                    } else {
+                        streak = 0
+                        topTrim = y + 1
+                    }
+                }
+                if (streak < 4) topTrim = 0
+            }
+
+            var botTrim = 0
+            run {
+                var streak = 0
+                for (k in 0 until maxRowTrim) {
+                    val y = h - 1 - k
+                    if (isRowClean(y)) {
+                        streak++
+                        if (streak >= 4) {
+                            botTrim = (k - 3).coerceAtLeast(0)
+                            break
+                        }
+                    } else {
+                        streak = 0
+                        botTrim = k + 1
+                    }
+                }
+                if (streak < 4) botTrim = 0
+            }
+
+            var leftTrim = 0
+            run {
+                var streak = 0
+                for (x in 0 until maxColTrim) {
+                    if (isColClean(x)) {
+                        streak++
+                        if (streak >= 4) {
+                            leftTrim = (x - 3).coerceAtLeast(0)
+                            break
+                        }
+                    } else {
+                        streak = 0
+                        leftTrim = x + 1
+                    }
+                }
+                if (streak < 4) leftTrim = 0
+            }
+
+            var rightTrim = 0
+            run {
+                var streak = 0
+                for (k in 0 until maxColTrim) {
+                    val x = w - 1 - k
+                    if (isColClean(x)) {
+                        streak++
+                        if (streak >= 4) {
+                            rightTrim = (k - 3).coerceAtLeast(0)
+                            break
+                        }
+                    } else {
+                        streak = 0
+                        rightTrim = k + 1
+                    }
+                }
+                if (streak < 4) rightTrim = 0
+            }
+
+            val newW = w - leftTrim - rightTrim
+            val newH = h - topTrim - botTrim
+            if ((topTrim + botTrim + leftTrim + rightTrim) < 2 || newW < w * 0.72f || newH < h * 0.72f) {
+                return bitmap
+            }
+            return Bitmap.createBitmap(bitmap, leftTrim, topTrim, newW, newH)
+        }
+
+        fun computePageQualityDiagnostics(bitmap: Bitmap): PageQualityDiagnostics {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w < 16 || h < 16) {
+                return PageQualityDiagnostics(0f, 0f, 0f, 0f)
+            }
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            val luma = IntArray(w * h)
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                luma[i] = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+            }
+
+            val samples = ArrayList<Int>(4000)
+            val sx = max(1, w / 64)
+            val sy = max(1, h / 64)
+            for (y in sy until h - sy step sy) {
+                val row = y * w
+                for (x in sx until w - sx step sx) {
+                    samples.add(luma[row + x])
+                }
+            }
+            samples.sort()
+            val p45 = samples[(samples.size * 0.45f).toInt().coerceIn(0, samples.lastIndex)]
+            val bgCut = max(140, (p45 * 0.85f).roundToInt())
+            val bgVals = samples.filter { it >= bgCut }
+            val paperMean = if (bgVals.isNotEmpty()) bgVals.average().toFloat() else samples.average().toFloat()
+            var bgVar = 0.0
+            for (v in bgVals) {
+                val d = v - paperMean
+                bgVar += d * d
+            }
+            val paperNoiseStd = if (bgVals.size > 1) sqrt(bgVar / bgVals.size).toFloat() else 0f
+
+            val rimX = max(2, (w * 0.012f).roundToInt())
+            val rimY = max(2, (h * 0.012f).roundToInt())
+            var rimTotal = 0
+            var rimDark = 0
+            for (y in 0 until h step max(1, h / 120)) {
+                val row = y * w
+                val inY = y < rimY || y >= h - rimY
+                for (x in 0 until w step max(1, w / 120)) {
+                    if (inY || x < rimX || x >= w - rimX) {
+                        rimTotal++
+                        if (luma[row + x] < 165) rimDark++
+                    }
+                }
+            }
+            val borderDarkFrac = rimDark.toFloat() / rimTotal.coerceAtLeast(1)
+
+            // Inline Laplacian sharpness variance over center ROI
+            val x0 = max(2, (w * 0.15f).roundToInt())
+            val x1 = min(w - 3, (w * 0.85f).roundToInt())
+            val y0 = max(2, (h * 0.15f).roundToInt())
+            val y1 = min(h - 3, (h * 0.85f).roundToInt())
+            val step = max(1, max(x1 - x0, y1 - y0) / 80)
+            var lapSum = 0.0
+            var lapSqSum = 0.0
+            var lapCount = 0
+            for (y in y0..y1 step step) {
+                val row = y * w
+                for (x in x0..x1 step step) {
+                    val c = luma[row + x]
+                    val lap = (4 * c - luma[row - w + x] - luma[row + w + x] - luma[row + x - 1] - luma[row + x + 1]).toDouble()
+                    lapSum += lap
+                    lapSqSum += lap * lap
+                    lapCount++
+                }
+            }
+            val countF = lapCount.coerceAtLeast(1).toDouble()
+            val meanLap = lapSum / countF
+            val lapVar = ((lapSqSum / countF) - (meanLap * meanLap)).toFloat().coerceAtLeast(0f)
+
+            return PageQualityDiagnostics(
+                paperMeanLuma = paperMean,
+                paperNoiseStd = paperNoiseStd,
+                textSharpnessLapVar = lapVar,
+                borderDarknessFraction = borderDarkFrac
+            )
         }
     }
 }

@@ -68,7 +68,7 @@ enum class HomeSortField(val label: String) {
 
 @Serializable
 data class AppSettings(
-    val schemaVersion: Int = 6,
+    val schemaVersion: Int = 7,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val matchWallpaperUpdateColors: Boolean = true,
@@ -90,6 +90,7 @@ data class AppSettings(
     val lastSeenChangelogVersionCode: Int = 0,
     val hideProtectedPdfsInRecentsAndScreenshots: Boolean = true,
     val scannerUseGoogleScanner: Boolean = false,
+    val hasSeenGoogleScannerDisclosure: Boolean = false,
     val scannerLastCategoryMode: String = "AUTO",
     val scannerLastFilterType: String = "AUTO_ENHANCE",
     val scannerLastFlashMode: String = "OFF",

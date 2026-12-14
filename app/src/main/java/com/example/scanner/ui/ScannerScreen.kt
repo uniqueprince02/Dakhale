@@ -52,6 +52,8 @@ fun DocumentScannerScreen(
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val pendingImportUris by mainVm.pendingScannerImportUris.collectAsStateWithLifecycle()
     var mlkitAttemptedThisOpen by remember { mutableStateOf(false) }
+    var showGoogleScannerDisclosure by remember { mutableStateOf(false) }
+    var googleScannerFallbackActive by remember { mutableStateOf(false) }
 
     val mlkitLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -64,8 +66,7 @@ fun DocumentScannerScreen(
             } else if (uiState.pages.isEmpty()) {
                 onExitToHome()
             }
-        } else if (uiState.pages.isEmpty()) {
-            // Cancelled cleanly from Google scanner -> fall back or exit if user pressed back
+        } else if (uiState.pages.isEmpty() && settings.scannerUseGoogleScanner) {
             onExitToHome()
         }
     }
@@ -101,8 +102,9 @@ fun DocumentScannerScreen(
     }
 
     // Optional Google ML Kit Document Scanner launch (OFF by default, with automatic offline fallback)
-    LaunchedEffect(settings.scannerUseGoogleScanner, uiState.isDetectorReady) {
+    LaunchedEffect(settings.scannerUseGoogleScanner, uiState.isDetectorReady, mlkitAttemptedThisOpen) {
         if (settings.scannerUseGoogleScanner &&
+            !googleScannerFallbackActive &&
             uiState.isDetectorReady &&
             !mlkitAttemptedThisOpen &&
             uiState.pages.isEmpty() &&
@@ -113,8 +115,12 @@ fun DocumentScannerScreen(
             if (activity != null) {
                 runCatching {
                     val options = GmsDocumentScannerOptions.Builder()
+                        .setPageLimit(20)
                         .setGalleryImportAllowed(true)
-                        .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                        .setResultFormats(
+                            GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                            GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                        )
                         .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                         .build()
                     GmsDocumentScanning.getClient(options)
@@ -122,11 +128,24 @@ fun DocumentScannerScreen(
                         .addOnSuccessListener { intentSender ->
                             runCatching {
                                 mlkitLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                            }.onFailure {
+                                googleScannerFallbackActive = true
+                                AppMessage.show(
+                                    com.example.ui.components.MessageType.INFO,
+                                    "Google scanner unavailable — using Paperly offline scanner"
+                                )
                             }
                         }
                         .addOnFailureListener {
                             // Play Services unavailable or offline -> stay cleanly on Paperly's offline camera
+                            googleScannerFallbackActive = true
+                            AppMessage.show(
+                                com.example.ui.components.MessageType.INFO,
+                                "Google scanner unavailable — using Paperly offline scanner"
+                            )
                         }
+                }.onFailure {
+                    googleScannerFallbackActive = true
                 }
             }
         }
@@ -194,6 +213,18 @@ fun DocumentScannerScreen(
                     scannerVm = scannerVm,
                     watermarkEnabled = settings.watermarkScansAndCollages,
                     onToggleWatermark = toggleWatermark,
+                    useGoogleScanner = settings.scannerUseGoogleScanner,
+                    onSelectScannerEngine = { useGoogle ->
+                        if (!useGoogle) {
+                            mainVm.setScannerUseGoogleScanner(false)
+                        } else if (!settings.hasSeenGoogleScannerDisclosure) {
+                            showGoogleScannerDisclosure = true
+                        } else {
+                            googleScannerFallbackActive = false
+                            mlkitAttemptedThisOpen = false
+                            mainVm.setScannerUseGoogleScanner(true)
+                        }
+                    },
                     onPersistCategoryMode = { mode -> mainVm.setScannerLastCategoryMode(mode.name) },
                     onPersistFlashMode = { flash -> mainVm.setScannerLastFlashMode(flash.name) },
                     onPersistAutoCapture = { auto -> mainVm.setScannerAutoCaptureEnabled(auto) },
@@ -265,6 +296,36 @@ fun DocumentScannerScreen(
                 dismissButton = {
                     TextButton(onClick = { scannerVm.dismissDiscardDialog() }) {
                         Text("Keep Editing")
+                    }
+                }
+            )
+        }
+
+        if (showGoogleScannerDisclosure) {
+            AlertDialog(
+                onDismissRequest = { showGoogleScannerDisclosure = false },
+                title = { Text("Google Document Scanner") },
+                text = {
+                    Text(
+                        "Uses Google Play services. Images are processed on your device, but the scanner module may be downloaded by Google Play services the first time."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showGoogleScannerDisclosure = false
+                            mainVm.markGoogleScannerDisclosureSeen()
+                            googleScannerFallbackActive = false
+                            mlkitAttemptedThisOpen = false
+                            mainVm.setScannerUseGoogleScanner(true)
+                        }
+                    ) {
+                        Text("Continue")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showGoogleScannerDisclosure = false }) {
+                        Text("Cancel")
                     }
                 }
             )
