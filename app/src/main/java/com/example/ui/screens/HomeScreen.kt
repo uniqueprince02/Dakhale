@@ -880,20 +880,34 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onSizeChanged { headerBodyHeightPx = it.height }
-                            .windowInsetsPadding(
-                                topSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                            )
-                            .padding(
-                                top = topGapDp,
-                                start = GlassHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp,
-                                end = GlassHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp,
-                                bottom = GlassHeaderMetrics.HEADER_VERTICAL_PADDING_DP.dp
-                            )
                     ) {
+                        // Absorb all touches in Home top header & status-bar padding so scrolled cards/chips
+                        // underneath remain untouchable while Theme and Settings buttons stay active.
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                                .testTag("home_header_touch_blocker")
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = GlassHeaderMetrics.HEADER_VERTICAL_PADDING_DP.dp),
+                                .windowInsetsPadding(
+                                    topSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                                )
+                                .padding(
+                                    top = topGapDp + GlassHeaderMetrics.HEADER_VERTICAL_PADDING_DP.dp,
+                                    start = GlassHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp,
+                                    end = GlassHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp,
+                                    bottom = GlassHeaderMetrics.HEADER_VERTICAL_PADDING_DP.dp
+                                ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2606,6 +2620,8 @@ internal fun AdaptiveDocumentsHeader(
         } else {
             ResponsiveLayoutRules.homeHeaderMode(maxWidth.value, fontScale)
         }
+        val isCompactSingleRow = headerMode == HomeHeaderLayoutMode.SINGLE_ROW &&
+            (maxWidth < 375.dp || fontScale > 1.05f)
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -2619,18 +2635,26 @@ internal fun AdaptiveDocumentsHeader(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 6.dp),
+                        .padding(end = if (isCompactSingleRow) 2.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactSingleRow) 5.dp else 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Storage,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (isCompactSingleRow) 18.dp else 22.dp)
                     )
                     Text(
                         text = "All Documents",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = if (isCompactSingleRow) {
+                            MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            MaterialTheme.typography.headlineSmall
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -2642,12 +2666,19 @@ internal fun AdaptiveDocumentsHeader(
                         ) {
                             Text(
                                 text = "$documentCount",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = if (isCompactSingleRow) {
+                                    MaterialTheme.typography.labelSmall
+                                } else {
+                                    MaterialTheme.typography.labelMedium
+                                },
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompactSingleRow) 6.dp else 8.dp,
+                                    vertical = if (isCompactSingleRow) 1.dp else 2.dp
+                                )
                             )
                         }
                     }
@@ -2662,7 +2693,8 @@ internal fun AdaptiveDocumentsHeader(
                         onShowSortMenuChange = onShowSortMenuChange,
                         onChangeHomeSort = onChangeHomeSort,
                         onToggleDocViewMode = onToggleDocViewMode,
-                        onRefreshDocuments = onRefreshDocuments
+                        onRefreshDocuments = onRefreshDocuments,
+                        compact = isCompactSingleRow
                     )
                 }
             }
@@ -2787,11 +2819,13 @@ private fun DocumentsHeaderActionRow(
     onShowSortMenuChange: (Boolean) -> Unit,
     onChangeHomeSort: (HomeSortField, Boolean) -> Unit,
     onToggleDocViewMode: () -> Unit,
-    onRefreshDocuments: () -> Unit
+    onRefreshDocuments: () -> Unit,
+    compact: Boolean = false
 ) {
+    val iconSize = if (compact) 20.dp else 24.dp
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp)
     ) {
         Box {
             IconButton(
@@ -2804,7 +2838,8 @@ private fun DocumentsHeaderActionRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Sort,
                     contentDescription = "Sort documents",
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(iconSize)
                 )
             }
             DropdownMenu(
@@ -2868,7 +2903,8 @@ private fun DocumentsHeaderActionRow(
                 } else {
                     "Switch to grid view"
                 },
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(iconSize)
             )
         }
 
@@ -2882,7 +2918,8 @@ private fun DocumentsHeaderActionRow(
             Icon(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = "Refresh documents",
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(iconSize)
             )
         }
     }

@@ -35,8 +35,9 @@ object ResponsiveLayoutRules {
 
     fun homeHeaderMode(availableWidthDp: Float, fontScale: Float): HomeHeaderLayoutMode {
         val safeScale = fontScale.coerceIn(0.85f, 2.5f)
-        // Single row requires room for Storage icon (24dp) + "All Documents (190)" (~175dp * scale) + 3 x 48dp icon buttons (~150dp)
-        val requiredSingleRowDp = 175f * safeScale + 178f
+        // Compact single row uses scaled-down title/icons to fit Storage icon + "All Documents" + count + 3 x 48dp buttons (144dp)
+        // cleanly down to 320dp phones (288dp inner width) at normal font scales, splitting onto two rows only at large zooms.
+        val requiredSingleRowDp = 152f * safeScale + 136f
         if (availableWidthDp >= requiredSingleRowDp) {
             return HomeHeaderLayoutMode.SINGLE_ROW
         }

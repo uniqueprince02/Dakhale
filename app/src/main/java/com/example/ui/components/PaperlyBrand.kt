@@ -14,8 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -170,6 +174,177 @@ fun PaperlyWordmark(
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,
             color = MaterialTheme.colorScheme.onBackground
+        )
+    }
+}
+
+@Composable
+fun SnapwispAppIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = "Snapwisp app icon" }
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = w * 0.24f
+
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF0EA5E9), Color(0xFF4F46E5)),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(r, r)
+        )
+
+        // Inner viewfinder frame
+        val frameStroke = Stroke(width = w * 0.068f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.92f),
+            topLeft = Offset(w * 0.21f, h * 0.24f),
+            size = Size(w * 0.58f, h * 0.52f),
+            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+            style = frameStroke
+        )
+
+        // Glowing wisp spark in center
+        val cx = w * 0.50f
+        val cy = h * 0.50f
+        val sr = w * 0.155f
+        val inner = sr * 0.30f
+        val wisp = Path().apply {
+            moveTo(cx, cy - sr)
+            lineTo(cx + inner, cy - inner)
+            lineTo(cx + sr, cy)
+            lineTo(cx + inner, cy + inner)
+            lineTo(cx, cy + sr)
+            lineTo(cx - inner, cy + inner)
+            lineTo(cx - sr, cy)
+            lineTo(cx - inner, cy - inner)
+            close()
+        }
+        drawPath(wisp, color = Color(0xFFE0F2FE))
+        drawCircle(
+            color = Color.White,
+            radius = w * 0.045f,
+            center = Offset(w * 0.78f, h * 0.22f)
+        )
+    }
+}
+
+@Composable
+fun DhaariAppIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = "Dhaari app icon" }
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = w * 0.24f
+
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF10B981), Color(0xFF047857)),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(r, r)
+        )
+
+        // Winding pathway ("Dhaari") curve
+        val pathCurve = Path().apply {
+            moveTo(w * 0.24f, h * 0.76f)
+            cubicTo(
+                w * 0.24f, h * 0.48f,
+                w * 0.72f, h * 0.58f,
+                w * 0.68f, h * 0.28f
+            )
+        }
+        drawPath(
+            path = pathCurve,
+            color = Color.White,
+            style = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Destination beacon at top-right & start node at bottom-left
+        drawCircle(
+            color = Color(0xFFFDE68A),
+            radius = w * 0.095f,
+            center = Offset(w * 0.68f, h * 0.25f)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.85f),
+            radius = w * 0.06f,
+            center = Offset(w * 0.24f, h * 0.76f)
+        )
+    }
+}
+
+@Composable
+fun AdminPortfolioAppIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = "uniqueprince02 apps icon" }
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = w * 0.24f
+
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF334155), Color(0xFF1E293B)),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(r, r)
+        )
+
+        val tile = w * 0.22f
+        val gap = w * 0.08f
+        val start = w * 0.24f
+        val tileCorner = CornerRadius(w * 0.07f, w * 0.07f)
+
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(start, start),
+            size = Size(tile, tile),
+            cornerRadius = tileCorner
+        )
+        drawRoundRect(
+            color = Color(0xFF38BDF8),
+            topLeft = Offset(start + tile + gap, start),
+            size = Size(tile, tile),
+            cornerRadius = tileCorner
+        )
+        drawRoundRect(
+            color = Color(0xFF34D399),
+            topLeft = Offset(start, start + tile + gap),
+            size = Size(tile, tile),
+            cornerRadius = tileCorner
+        )
+        drawRoundRect(
+            color = BurntOrange,
+            topLeft = Offset(start + tile + gap, start + tile + gap),
+            size = Size(tile, tile),
+            cornerRadius = tileCorner
         )
     }
 }

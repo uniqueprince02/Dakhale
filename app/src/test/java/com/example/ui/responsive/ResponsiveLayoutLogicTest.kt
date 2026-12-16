@@ -14,6 +14,14 @@ class ResponsiveLayoutLogicTest {
             ResponsiveLayoutRules.homeHeaderMode(availableWidthDp = 412f, fontScale = 1.0f)
         )
         assertEquals(
+            HomeHeaderLayoutMode.SINGLE_ROW,
+            ResponsiveLayoutRules.homeHeaderMode(availableWidthDp = 328f, fontScale = 1.15f)
+        )
+        assertEquals(
+            HomeHeaderLayoutMode.SINGLE_ROW,
+            ResponsiveLayoutRules.homeHeaderMode(availableWidthDp = 288f, fontScale = 1.0f)
+        )
+        assertEquals(
             HomeHeaderLayoutMode.TWO_ROW_ALL_ICONS,
             ResponsiveLayoutRules.homeHeaderMode(availableWidthDp = 360f, fontScale = 1.5f)
         )
