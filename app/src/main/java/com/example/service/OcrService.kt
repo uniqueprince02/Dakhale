@@ -2,6 +2,7 @@ package com.example.service
 
 import android.graphics.Bitmap
 import com.example.model.OcrLanguage
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -36,7 +37,21 @@ class OcrService {
                     if (cont.isActive) cont.resume(visionText)
                 }
                 .addOnFailureListener { exc ->
-                    if (cont.isActive) cont.resumeWithException(exc)
+                    if (!cont.isActive) return@addOnFailureListener
+                    val msg = exc.message.orEmpty()
+                    if (exc is MlKitException && (exc.errorCode == MlKitException.UNAVAILABLE ||
+                            msg.contains("module", ignoreCase = true) ||
+                            msg.contains("Waiting", ignoreCase = true))
+                    ) {
+                        cont.resumeWithException(
+                            IllegalStateException(
+                                "On-device text recognition model is preparing via Google Play Services. Connect briefly and try again.",
+                                exc
+                            )
+                        )
+                    } else {
+                        cont.resumeWithException(exc)
+                    }
                 }
         }
         val boxes = mutableListOf<OcrWordBox>()

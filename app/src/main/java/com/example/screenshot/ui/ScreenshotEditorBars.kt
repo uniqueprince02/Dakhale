@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -170,13 +171,11 @@ fun ScreenshotEditorTopBar(
             IconButton(onClick = onRedo, enabled = state.canRedo, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
             }
-            IconButton(onClick = onOpenLayers, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.Default.Layers, contentDescription = "Layers")
-            }
             Button(
                 onClick = onOpenExport,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier
-                    .padding(end = 6.dp)
+                    .padding(start = 2.dp, end = 6.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("screenshot_save_export_top_button")
             ) {
@@ -184,14 +183,9 @@ fun ScreenshotEditorTopBar(
                 Spacer(Modifier.width(4.dp))
                 Text("Save", maxLines = 1)
             }
-            if (onOpenHome != null) {
-                IconButton(onClick = onOpenHome, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Default.Home, contentDescription = "Paperly Home")
-                }
-            }
         }
 
-        // Secondary OCR & Privacy action pills
+        // Secondary OCR, Layers & Privacy action pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -259,6 +253,22 @@ fun ScreenshotEditorTopBar(
                 label = { Text("Hide sensitive", maxLines = 1) },
                 modifier = Modifier.testTag("screenshot_hide_sensitive_chip")
             )
+            val layerCount = state.activePage?.layers?.size ?: 0
+            FilterChip(
+                selected = false,
+                onClick = onOpenLayers,
+                leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text(if (layerCount > 0) "Layers ($layerCount)" else "Layers", maxLines = 1) },
+                modifier = Modifier.testTag("screenshot_layers_chip")
+            )
+            if (onOpenHome != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onOpenHome,
+                    leadingIcon = { Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Home", maxLines = 1) }
+                )
+            }
         }
         HorizontalDivider(color = glassBarHairlineColor(isDark))
     }

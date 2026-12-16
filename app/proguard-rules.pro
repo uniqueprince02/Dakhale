@@ -12,10 +12,51 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve stacktrace line info
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Kotlin & kotlinx.serialization (Navigation Compose @Serializable routes + drafts)
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.**$$serializer { *; }
+-keepclassmembers class com.example.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers @kotlinx.serialization.Serializable class * {
+    *;
+}
+
+# OpenCV JNI bridge
+-keep class org.opencv.** { *; }
+-dontwarn org.opencv.**
+
+# PDFBox-Android (fonts, CMap, BouncyCastle reflection)
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn com.tom_roush.pdfbox.**
+
+# Google Play Services & ML Kit OCR / Document Scanner
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+# AndroidX ExifInterface & AppWidgets
+-keep class androidx.exifinterface.** { *; }
+-keep public class * extends android.appwidget.AppWidgetProvider { *; }
+-keep public class * extends android.app.Activity { *; }
+-keep public class * extends android.app.Application { *; }
+-keep public class * extends android.content.BroadcastReceiver { *; }
+
