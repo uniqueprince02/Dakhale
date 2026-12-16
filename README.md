@@ -1,36 +1,103 @@
-# Paperly
+<p align="center">
+  <img src="docs/images/paperly-logo.png" width="112" alt="Paperly App Icon" />
+</p>
 
-**Every document, made simple.**
+<h1 align="center">Paperly</h1>
 
-Paperly is a 100% on-device Android document viewer, editor, compressor, converter, and OCR studio built with Kotlin, Jetpack Compose, and Material Design 3. Every file operation runs locally on your phone or tablet—no cloud uploads, no server storage, and no accounts required.
+<p align="center">
+  <strong>Every document, made simple.</strong>
+</p>
 
-## Setup
+<p align="center">
+  100% On-Device Android Document Viewer, Scanner, PDF/DOCX Editor, Converter &amp; OCR Studio<br/>
+  Built with Kotlin, Jetpack Compose &amp; Material Design 3
+</p>
 
-1. Open the project in Android Studio or build from the command line using Gradle (`gradle :app:assembleDebug`).
-2. Requires Android SDK 36 (`minSdk 24`, `targetSdk 36`) and JDK 17+.
-3. No API keys or external backend configuration are needed.
+<p align="center">
+  <a href="https://github.com/uniqueprince02/Paperly/releases/latest"><img src="https://img.shields.io/github/v/release/uniqueprince02/Paperly?color=C4501B&label=Latest%20Release&style=flat-square" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9336)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 24-36" />
+  <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-C4501B?style=flat-square" alt="100% On-Device" />
+  <a href="https://github.com/uniqueprince02"><img src="https://img.shields.io/badge/Developer-%40uniqueprince02-1F1A17?style=flat-square&logo=github" alt="Developer @uniqueprince02" /></a>
+</p>
+
+---
+
+Paperly is a 100% on-device Android document workspace built with Kotlin, Jetpack Compose, and Material Design 3. Every file operation runs locally on your phone or tablet—no cloud uploads, no server storage, no ads, and no accounts required.
+
+---
+
+## UI Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/images/ui-home-tools.jpg" width="240" alt="Paperly Home and Tools" /><br/>
+      <strong>Home &amp; Tools Workspace</strong><br/>
+      <sub>Liquid Glass theme, filter chips, Search &amp; Quick Scan</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/ui-scanner-studio.jpg" width="240" alt="Paperly Document Scanner" /><br/>
+      <strong>Document Scanner Studio</strong><br/>
+      <sub>Live edge detection, auto-capture, Book &amp; ID modes</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/ui-docx-converter.jpg" width="240" alt="Paperly DOCX and PDF Editor" /><br/>
+      <strong>PDF to DOCX &amp; Text Boxes</strong><br/>
+      <sub>Layout-faithful conversion &amp; draggable, rotatable boxes</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## What's New
+
+<p align="center">
+  <a href="CHANGELOG.md">
+    <img src="docs/images/updates/whats-new-latest.jpg" width="760" alt="What's New in Paperly" />
+  </a>
+</p>
+
+### Latest Highlights
+- **Post-Permission Scanner Engine Chooser:** New users pick between **Paperly (offline)** and **Google scanner** right after granting camera permission.
+- **High-Fidelity PDF to Word (`.docx`):** Preserves source document colors, font weights, centered headers, split flush-right columns/dates, section rules, lists, and compact single-page layout.
+- **Editable Floating Text Boxes in DOCX:** Add, drag, resize, rotate (`-180°` to `180°`), style with presets, switch fonts/alignment, pick corner shapes, and customize colors inside Word documents.
+- **More Apps by `@uniqueprince02` in Settings:** Quick links to **Snapwisp**, **Dhaari**, and `@uniqueprince02` projects on GitHub.
+
+> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version history and visual update cards.
+> Every GitHub Release automatically attaches the What's New changelog notes and preview image from `docs/images/updates/`.
+
+---
 
 ## Feature Checklist
 
 - **Branding & UI**: Custom burnt-orange (`#C4501B`) folded-corner page & sparkle adaptive icon, Fraunces serif display typography + Plus Jakarta Sans body + JetBrains Mono code font, Light/Dark/System theme toggle, edge-to-edge safe areas, adaptive tablet layouts.
 - **Home & Tools**: Open single or multiple files via Storage Access Framework, New Document (DOCX), New Text File (MD), Images to PDF via Android Photo Picker, Recent Files metadata list (names & sizes only, zero file content storage), Tool shortcuts grid.
+- **Document Scanner**: On-device perspective detection, auto-capture ring, Sauvola B&W & illumination enhancement, Document/Book/ID Card/Receipt modes, Page Composer, plus optional Google scanner chooser.
 - **PDF Studio**:
   - View: Lazy page rendering (`PdfRenderer`), continuous scroll or single-page mode, pinch-to-zoom, fit width/page, dark reading mode, page jump, thumbnail strip, text search with match counts.
   - Pages: Reorder, rotate, delete, duplicate, insert blank page, extract selected pages, split by range or every N pages into `.zip`, merge multiple PDFs.
   - Edit: Text boxes, highlight/underline/strikethrough, freehand ink, shapes (rect, ellipse, arrow, line), image stamps, drawn/typed/uploaded signatures, whiteout, watermark, header/footer/page numbers, crop margins, undo/redo.
-  - Forms: Detect AcroForm fields, fill text/checkboxes, flatten option.
-  - Text & On-Device OCR: Per-page extraction, copy, export `.txt`/`.md`, ML Kit OCR with language selection and Searchable PDF creation.
-  - Compress: Light, Balanced, Strong modes, DPI & quality sliders, target-size auto-tuner, before/after % saved, non-selectable text warning.
-  - Protect: Password unlock/encrypt, edit or strip metadata.
-  - Convert: PDF pages to PNG/JPG ZIP, Images to PDF (A4/Letter/Fit Image, margins, orientation).
-- **DOCX / Rich Text**: Parse & write `.docx`, headings, bold/italic/underline/strike, alignment, lists, blockquotes, horizontal rules, tables (add/remove rows & cols), links, find/replace, word/char/reading-time counter, outline navigation, page-style preview, export `.docx`/`.pdf`/`.html`/`.md`/`.txt`.
+  - Forms & OCR: AcroForm field filling/flattening, on-device ML Kit OCR with language selection and Searchable PDF creation.
+  - Compress, Protect & Convert: Light/Balanced/Strong compression, password unlock/encrypt, PDF to Word (`.docx`) preserving styles & layout, PDF pages to PNG/JPG ZIP, Images to PDF.
+- **DOCX / Rich Text**: Parse & write `.docx`, headings, bold/italic/underline/strike, alignment, flush-right tabs, lists, blockquotes, horizontal rules, tables, links, draggable/resizable/rotatable styled floating text boxes, find/replace, word/char/reading-time counter, page-style preview, export `.docx`/`.pdf`/`.html`/`.md`/`.txt`.
 - **Spreadsheets (XLSX / CSV)**: Multi-sheet tabs, scrollable grid, cell editing, add/delete rows & cols, sort, filter, freeze header row, formulas (`SUM`, `AVERAGE`, `COUNT`, `MIN`, `MAX`), CSV delimiter option, export `.xlsx`/`.csv`/`.json`/`.pdf`.
-- **Presentations (PPTX)**: Read-only slide viewer with thumbnail strip, slide previews, speaker notes, export text (`.txt`/`.md`) and slide PNGs (`.zip`).
+- **Presentations (PPTX)**: Slide viewer with thumbnail strip, WMF/EMF clipart & shadow rendering, speaker notes, export text (`.txt`/`.md`) and slide PNGs (`.zip`).
 - **Text & Code (TXT / MD / JSON / HTML)**: Line numbers, syntax highlighting, word wrap toggle, JSON prettify/minify/validation, Markdown & HTML live preview, find & replace, PDF/DOCX conversion, two-file line-by-line Diff comparison.
-- **Images**: Interactive before/after comparison slider, JPG/WebP/PNG compression, quality slider, max width, target KB auto-tuner, strip EXIF, rotate, flip, grayscale, aspect-ratio crop, OCR text extraction, Image-to-PDF, batch ZIP compression.
-- **Universal**: Batch processing queue with progress & cancel, Save As (SAF) & Share Sheet (`FileProvider`), Settings page with privacy notice, and in-app GitHub Releases updater with SHA-256 verification.
+- **Images & Screenshot Editor**: Before/after comparison slider, JPG/WebP/PNG compression, strip EXIF, rotate, flip, grayscale, aspect-ratio crop, OCR text extraction, Image-to-PDF, batch ZIP compression.
+- **Universal**: Batch processing queue with progress & cancel, Save As (SAF) & Share Sheet (`FileProvider`), Settings page with `@uniqueprince02` apps & privacy notice, and in-app GitHub Releases updater with SHA-256 verification.
 
-## Releasing from a phone
+---
+
+## Setup
+
+1. Open the project in Android Studio or build from the command line using Gradle (`./gradlew :app:assembleDebug`).
+2. Requires Android SDK 36 (`minSdk 24`, `targetSdk 36`) and JDK 17+.
+3. No API keys or external backend configuration are needed.
+
+---
+
+## Releasing from a phone (with What's New & Images)
 
 No computer is needed to create the signing key or publish signed updates:
 
@@ -43,18 +110,21 @@ No computer is needed to create the signing key or publish signed updates:
    - Open the **Actions** tab → **Create signing key** → **Run workflow**.
    - Wait for it to finish, open the workflow run, scroll to **Artifacts**, download **`paperly-release-keystore-backup`** (expires in 1 day), and save it in two safe places.
    - Note: Never run this again or overwrite `KEYSTORE_BASE64`; if the key is lost, users must uninstall Paperly once to install a build with a new key.
-3. **Run "Release" for any new version:**
-   - Open **Actions → Release → Run workflow**, enter a version number such as `1.18.1`, and tap **Run workflow**.
-   - GitHub automatically creates and pushes tag `v1.18.1`, builds and signs the release APK, verifies its certificate and `PACKAGE_NAME`, publishes **Paperly v1.18.1** with `paperly-1.18.1-<versionCode>.apk`, `.sha256`, and `update.json`, and makes it available inside Paperly's **Settings → App Updates**.
+3. **Update `CHANGELOG.md` + release image before tagging:**
+   - Add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` and save an image at `docs/images/updates/vX.Y.Z.png` (or `.jpg`, otherwise `docs/images/updates/whats-new-latest.jpg` is embedded automatically).
+4. **Run "Release" for any new version:**
+   - Open **Actions → Release → Run workflow**, enter a version number such as `1.18.3`, and tap **Run workflow**.
+   - GitHub automatically creates and pushes tag `v1.18.3`, builds and signs the release APK, verifies its certificate and `PACKAGE_NAME`, publishes **Paperly v1.18.3** with the What's New notes + visual banner image, `paperly-1.18.3-<versionCode>.apk`, `.sha256`, and `update.json`, and makes it available inside Paperly's **Settings → App Updates**.
+
+---
 
 ## Local Build & Signing Rules
 
 - Debug build: `./gradlew :app:assembleDebug`
-- Pure-JVM unit tests: `./gradlew :app:testDebugUnitTest --tests "com.example.UpdateCheckerServiceTest" --tests "com.example.data.SettingsMigrationEngineTest"`
+- Full unit test suite: `./gradlew :app:testDebugUnitTest`
 - Signed release build (using your downloaded release keystore):
   ```bash
   KEYSTORE_PATH=/path/to/paperly-release.jks STORE_PASSWORD=... KEY_PASSWORD=... \
-    ./gradlew :app:assembleRelease -PPAPERLY_VERSION_NAME=1.18.1 -PPAPERLY_VERSION_CODE=1050
+    ./gradlew :app:assembleRelease -PPAPERLY_VERSION_NAME=1.18.3 -PPAPERLY_VERSION_CODE=1050
   ```
 - **Never** change `applicationId` (`com.aistudio.paperly.k7m2xq` in `PACKAGE_NAME`) or replace the release signing keystore, and always increase `versionCode` in every release so existing users update in-place without losing data.
-

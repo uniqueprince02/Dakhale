@@ -8,4 +8,34 @@ object SupportConstants {
     // Default "owner/repo" for GitHub Releases update checks
     const val GITHUB_REPO = "uniqueprince02/Paperly"
     const val GITHUB_REPO_URL = "https://github.com/uniqueprince02/Paperly"
+
+    // Admin developer profile & companion apps catalog
+    const val ADMIN_GITHUB_USERNAME = "uniqueprince02"
+    const val ADMIN_GITHUB_PROFILE_URL = "https://github.com/uniqueprince02"
+    const val ADMIN_GITHUB_REPOS_URL = "https://github.com/uniqueprince02?tab=repositories"
+
+    data class AdminOtherAppInfo(
+        val id: String,
+        val name: String,
+        val subtitle: String,
+        val badge: String,
+        val githubUrl: String
+    )
+
+    val ADMIN_OTHER_APPS: List<AdminOtherAppInfo> = listOf(
+        AdminOtherAppInfo(
+            id = "snapwisp",
+            name = "Snapwisp",
+            subtitle = "By @$ADMIN_GITHUB_USERNAME \u2022 View app info & releases on GitHub",
+            badge = "App",
+            githubUrl = "https://github.com/$ADMIN_GITHUB_USERNAME/Snapwisp"
+        ),
+        AdminOtherAppInfo(
+            id = "dhaari",
+            name = "Dhaari",
+            subtitle = "By @$ADMIN_GITHUB_USERNAME \u2022 View app info & releases on GitHub",
+            badge = "App",
+            githubUrl = "https://github.com/$ADMIN_GITHUB_USERNAME/Dhaari"
+        )
+    )
 }

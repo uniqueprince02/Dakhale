@@ -1451,6 +1451,13 @@ object ReleaseChangelogCatalog {
             var line = rawLine.trim()
             if (line.isBlank()) return@forEach
             if (line.startsWith("---")) return@forEach
+            if (line.startsWith("![") ||
+                line.startsWith("<img", ignoreCase = true) ||
+                line.startsWith("<p", ignoreCase = true) ||
+                line.startsWith("</p>", ignoreCase = true) ||
+                line.startsWith("<div", ignoreCase = true) ||
+                line.startsWith("</div>", ignoreCase = true)
+            ) return@forEach
             // Skip SHA/APK checksum noise lines unless informative
             if (line.startsWith("sha256:", ignoreCase = true)) return@forEach
             // Strip markdown heading prefixes and bullet markers

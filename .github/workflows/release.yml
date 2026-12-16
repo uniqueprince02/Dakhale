@@ -324,13 +324,59 @@ jobs:
 
           PREV_TAG="$(git describe --tags --abbrev=0 "${TAG_NAME}^" 2>/dev/null || true)"
           if [ -n "$PREV_TAG" ]; then
-            NOTES="$(git log -n 30 --pretty=format:'- %s' "${PREV_TAG}..${TAG_NAME}" || true)"
+            GIT_NOTES="$(git log -n 30 --pretty=format:'- %s' "${PREV_TAG}..${TAG_NAME}" || true)"
           else
-            NOTES="$(git log -n 15 --pretty=format:'- %s' || true)"
+            GIT_NOTES="$(git log -n 15 --pretty=format:'- %s' || true)"
           fi
+
+          CHANGELOG_NOTES=""
+          if [ -f "CHANGELOG.md" ]; then
+            CHANGELOG_NOTES="$(python3 - "$VERSION_NAME" <<'PY'
+          import re, sys
+          ver = sys.argv[1].strip()
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              text = f.read()
+
+          # Match ## [X.Y.Z], ## vX.Y.Z, or fallback to ## [Latest]
+          patterns = [
+              rf"(?ms)^##\s+\[?v?{re.escape(ver)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+              r"(?ms)^##\s+\[?Latest\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+          ]
+          section = ""
+          for pat in patterns:
+              m = re.search(pat, text)
+              if m:
+                  section = m.group(1)
+                  break
+
+          bullets = []
+          for raw in section.splitlines():
+              line = raw.strip()
+              if line.startswith("- ") or line.startswith("* "):
+                  bullets.append(line)
+          print("\n".join(bullets))
+          PY
+            )"
+          fi
+
+          NOTES="${CHANGELOG_NOTES:-$GIT_NOTES}"
           if [ -z "$NOTES" ]; then
             NOTES="- Signed release v${VERSION_NAME} (versionCode ${VERSION_CODE})"
           fi
+
+          UPDATE_IMAGE_REL=""
+          for CANDIDATE in \
+            "docs/images/updates/v${VERSION_NAME}.png" \
+            "docs/images/updates/v${VERSION_NAME}.jpg" \
+            "docs/images/updates/v${VERSION_NAME}.webp" \
+            "docs/images/updates/whats-new-latest.jpg" \
+            "docs/images/updates/whats-new-latest.png"
+          do
+            if [ -f "$CANDIDATE" ]; then
+              UPDATE_IMAGE_REL="$CANDIDATE"
+              break
+            fi
+          done
 
           UPDATE_JSON_PATH="${OUT_DIR}/update.json"
           python3 - "$UPDATE_JSON_PATH" "$VERSION_NAME" "$VERSION_CODE" "$APK_URL" "$SHA_VALUE" "$SIZE_BYTES" "$MIN_ANDROID" "$NOTES" <<'PY'
@@ -357,6 +403,8 @@ jobs:
             echo "sha_path=${SHA_FILE}"
             echo "update_json_path=${UPDATE_JSON_PATH}"
             echo "cert_sha256=${CERT_SHA256}"
+            echo "update_image_rel=${UPDATE_IMAGE_REL}"
+            echo "repo_slug=${REPO_SLUG}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish stable GitHub Release & job summary
@@ -373,6 +421,8 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           CERT_SHA256: ${{ steps.assets.outputs.cert_sha256 }}
+          UPDATE_IMAGE_REL: ${{ steps.assets.outputs.update_image_rel }}
+          REPO_SLUG: ${{ steps.assets.outputs.repo_slug }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -380,9 +430,9 @@ jobs:
           fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
-          python3 - "$UPDATE_JSON_PATH" "$NOTES_FILE" "$VERSION_NAME" "$VERSION_CODE" "$CERT_SHA256" "$PREV_CODE" <<'PY'
-          import json, sys
-          update_json_path, notes_path, ver_name, ver_code, cert_sha, prev_code = sys.argv[1:]
+          python3 - "$UPDATE_JSON_PATH" "$NOTES_FILE" "$VERSION_NAME" "$VERSION_CODE" "$CERT_SHA256" "$PREV_CODE" "$REPO_SLUG" "$TAG_NAME" "$UPDATE_IMAGE_REL" <<'PY'
+          import json, os, sys
+          update_json_path, notes_path, ver_name, ver_code, cert_sha, prev_code, repo_slug, tag_name, update_img_rel = sys.argv[1:]
           with open(update_json_path, "r", encoding="utf-8") as f:
               data = json.load(f)
           first_signed_banner = ""
@@ -392,10 +442,21 @@ jobs:
                   "Uninstall the old debug-signed version once, then install this one. "
                   "All later updates install over it and keep your data.\n\n"
               )
+          logo_header = ""
+          if os.path.isfile("docs/images/paperly-logo.png"):
+              logo_url = f"https://raw.githubusercontent.com/{repo_slug}/{tag_name}/docs/images/paperly-logo.png"
+              logo_header = f'<img src="{logo_url}" width="72" align="right" alt="Paperly Logo" />\n\n'
+          image_block = ""
+          if update_img_rel:
+              img_url = f"https://raw.githubusercontent.com/{repo_slug}/{tag_name}/{update_img_rel}"
+              image_block = f'\n![What\'s New in Paperly v{ver_name}]({img_url})\n\n'
           body = (
-              f"## Paperly v{ver_name}\n\n"
+              f"{logo_header}"
+              f"## What's New in Paperly v{ver_name}\n\n"
               f"{first_signed_banner}"
+              f"{image_block}"
               f"{data['notes']}\n\n"
+              f"---\n\n"
               f"- **Version Code:** `{ver_code}`\n"
               f"- **APK SHA-256:** `{data['sha256']}`\n"
               f"- **Signing Cert SHA-256:** `{cert_sha}`\n"
@@ -406,6 +467,7 @@ jobs:
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" --clobber
+            gh release edit "$TAG_NAME" --title "Paperly v${VERSION_NAME}" --notes-file "$NOTES_FILE"
           else
             gh release create "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" \
               --title "Paperly v${VERSION_NAME}" \

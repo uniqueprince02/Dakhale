@@ -299,4 +299,39 @@ class UpdateCheckerServiceTest {
             entries[0].highlights
         )
     }
+
+    @Test
+    fun parseReleaseNotesToBullets_stripsGithubOnlyImagesAndAdminCatalogUsesUniqueprince02() {
+        val rawBody = """
+            <img src="https://raw.githubusercontent.com/uniqueprince02/Paperly/v1.19.0/docs/images/paperly-logo.png" width="72" />
+            ## What's New in Paperly v1.19.0
+            ![What's New in Paperly v1.19.0](https://raw.githubusercontent.com/uniqueprince02/Paperly/v1.19.0/docs/images/updates/whats-new-latest.jpg)
+            - High-fidelity PDF to DOCX conversion
+            - Draggable and rotatable DOCX text boxes
+            ---
+        """.trimIndent()
+        val bullets = com.example.service.ReleaseChangelogCatalog.parseReleaseNotesToBullets(rawBody)
+        assertEquals(
+            listOf(
+                "What's New in Paperly v1.19.0",
+                "High-fidelity PDF to DOCX conversion",
+                "Draggable and rotatable DOCX text boxes"
+            ),
+            bullets
+        )
+
+        assertEquals("uniqueprince02", com.example.util.SupportConstants.ADMIN_GITHUB_USERNAME)
+        assertEquals(
+            listOf("Snapwisp", "Dhaari"),
+            com.example.util.SupportConstants.ADMIN_OTHER_APPS.map { it.name }
+        )
+        assertEquals(
+            "https://github.com/uniqueprince02/Snapwisp",
+            com.example.util.SupportConstants.ADMIN_OTHER_APPS[0].githubUrl
+        )
+        assertEquals(
+            "https://github.com/uniqueprince02/Dhaari",
+            com.example.util.SupportConstants.ADMIN_OTHER_APPS[1].githubUrl
+        )
+    }
 }

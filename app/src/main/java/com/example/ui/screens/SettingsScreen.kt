@@ -49,17 +49,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -863,6 +866,141 @@ fun SettingsScreen(
                     )
                 }
 
+                // 6b. Admin's Other Apps (@uniqueprince02: Snapwisp, Dhaari, etc.)
+                GlassCard(
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency,
+                    modifier = Modifier.testTag("settings_admin_apps_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassSectionHeader(
+                            icon = Icons.Outlined.Apps,
+                            title = "More Apps by @${SupportConstants.ADMIN_GITHUB_USERNAME}",
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                            shape = RoundedCornerShape(99.dp),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
+                        ) {
+                            Text(
+                                text = "Admin",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Explore other apps created by @${SupportConstants.ADMIN_GITHUB_USERNAME} — including Snapwisp, Dhaari, and upcoming releases.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    SupportConstants.ADMIN_OTHER_APPS.forEachIndexed { idx, appInfo ->
+                        val badgeColor = when (idx % 2) {
+                            0 -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                            else -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        }
+                        val rowIcon = if (idx == 0) Icons.Outlined.AutoAwesome else Icons.Outlined.Explore
+                        GlassRow(
+                            title = appInfo.name,
+                            subtitle = appInfo.subtitle,
+                            accessibilityLabel = "${appInfo.name} by @${SupportConstants.ADMIN_GITHUB_USERNAME}, opens GitHub in browser",
+                            isDark = isDark,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            onClick = {
+                                openExternalUrl(context, appInfo.githubUrl) {
+                                    mainVm.showToast(
+                                        "Unable to open ${appInfo.name} link.",
+                                        com.example.ui.components.MessageType.ERROR
+                                    )
+                                }
+                            },
+                            leadingContent = {
+                                GlassIconBadge(isDark = isDark, tint = badgeColor) {
+                                    Icon(
+                                        imageVector = rowIcon,
+                                        contentDescription = null,
+                                        tint = badgeColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            },
+                            trailingAction = {
+                                Surface(
+                                    color = badgeColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                    shape = RoundedCornerShape(99.dp),
+                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f))
+                                ) {
+                                    Text(
+                                        text = appInfo.badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = badgeColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            },
+                            trailingChevron = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = badgeColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("settings_admin_app_${appInfo.id}")
+                        )
+                    }
+
+                    GlassRow(
+                        title = "All @${SupportConstants.ADMIN_GITHUB_USERNAME} Apps & Projects",
+                        subtitle = "Browse Snapwisp, Dhaari & more on GitHub",
+                        accessibilityLabel = "Explore all apps by @${SupportConstants.ADMIN_GITHUB_USERNAME} on GitHub",
+                        isDark = isDark,
+                        reduceMotion = a11y.reduceMotion,
+                        reduceTransparency = a11y.reduceTransparency,
+                        highlightTint = accent.copy(alpha = if (isDark) 0.12f else 0.08f),
+                        highlightBorder = accent.copy(alpha = 0.30f),
+                        onClick = {
+                            openExternalUrl(context, SupportConstants.ADMIN_GITHUB_REPOS_URL) {
+                                mainVm.showToast(
+                                    "Unable to open GitHub profile.",
+                                    com.example.ui.components.MessageType.ERROR
+                                )
+                            }
+                        },
+                        leadingContent = {
+                            GlassIconBadge(isDark = isDark, tint = accent) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Widgets,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        },
+                        trailingChevron = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_admin_apps_more")
+                    )
+                }
+
                 // 7. Privacy Card (tinted glass card with shield icon)
                 GlassCard(
                     isDark = isDark,
@@ -1496,9 +1634,11 @@ fun SettingsScreen(
 private fun GlassSectionHeader(
     icon: ImageVector,
     title: String,
-    accent: Color
+    accent: Color,
+    modifier: Modifier = Modifier
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
