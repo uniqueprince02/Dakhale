@@ -616,6 +616,9 @@ internal object DocxPageLayoutEngine {
             if (editable) {
                 append("[data-p-id]{cursor:text;min-height:1.2em;outline:none;transition:background-color 120ms ease;}")
                 append("[data-p-id]:focus{box-shadow:inset 2.5px 0 0 #C4501B;background-color:rgba(196,80,27,0.03);border-radius:2px;}")
+                append("[data-floating-box-id]{outline:1px dashed rgba(196,80,27,0.42);outline-offset:1pt;}")
+                append("[data-floating-box-selected=\"1\"]{outline:1.8pt solid #C4501B !important;box-shadow:0 4px 14px rgba(196,80,27,0.24);z-index:20 !important;}")
+                append("[data-floating-box-selected=\"1\"] [data-box-resize-handle=\"1\"]{display:block !important;}")
             }
             append("</style></head><body><div class=\"page-wrap\">")
 
@@ -629,7 +632,7 @@ internal object DocxPageLayoutEngine {
                 } else {
                     "width:${pwPx}px;min-height:${phPx}px;padding:${g.marginTopPt}pt ${g.marginRightPt}pt ${g.marginBottomPt}pt ${(g.marginLeftPt + g.gutterPt)}pt;"
                 }
-                append("<div class=\"docx-page\" data-page-index=\"$idx\" style=\"$sizeCss\">")
+                append("<div class=\"docx-page\" data-page-index=\"$idx\" data-page-width-pt=\"${g.pageWidthPt}\" style=\"$sizeCss\">")
 
                 val showCrop = !fitLandscape &&
                     g.marginTopPt >= 14f && g.marginRightPt >= 14f && g.marginBottomPt >= 14f && g.marginLeftPt >= 14f

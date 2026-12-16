@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.example.model.AcroFormFieldItem
+import com.example.model.BlockAlignment
 import com.example.model.CompressionMode
 import com.example.model.CropConfig
 import com.example.model.HeaderFooterConfig
@@ -21,10 +22,14 @@ import com.example.model.PdfPageSize
 import com.example.model.PdfSearchMatch
 import com.example.model.RichBlock
 import com.example.model.RichBlockType
+import com.example.model.RichRun
 import com.example.model.ShapeKind
 import com.example.model.SpreadsheetSheet
 import com.example.model.SpreadsheetWorkbook
 import com.example.model.WatermarkConfig
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.multipdf.Splitter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -53,9 +58,12 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.IdentityHashMap
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -1080,10 +1088,37 @@ class PdfService(private val ocrService: OcrService) {
         }
     }
 
+    data class PdfHorizontalRuleHint(
+        val yPos: Float,
+        val minX: Float = 0f,
+        val maxX: Float = 595f,
+        val colorHex: String = "#334155"
+    )
+
+    data class PdfExtractedSpan(
+        val text: String,
+        val isBold: Boolean = false,
+        val isItalic: Boolean = false,
+        val textColorHex: String = "#1F1A17",
+        val fontSizePt: Float = 11f,
+        val fontFamilyName: String = "Sans"
+    )
+
     data class PdfExtractedLine(
         val text: String,
         val fontSizePt: Float,
-        val yPos: Float = 0f
+        val yPos: Float = 0f,
+        val minX: Float = 0f,
+        val maxX: Float = 0f,
+        val isBold: Boolean = false,
+        val isItalic: Boolean = false,
+        val textColorHex: String = "#1F1A17",
+        val fontFamilyName: String = "Sans",
+        val rightAlignedText: String? = null,
+        val rightAlignedBold: Boolean? = null,
+        val rightAlignedColorHex: String? = null,
+        val rightAlignedFontSizePt: Float? = null,
+        val spans: List<PdfExtractedSpan> = emptyList()
     )
 
     suspend fun extractPdfToRichBlocks(
@@ -1098,21 +1133,101 @@ class PdfService(private val ocrService: OcrService) {
                 coroutineContext.ensureActive()
                 onProgress(pageNum, total)
 
-                val glyphLines = mutableListOf<MutableList<TextPosition>>()
+                val page = doc.getPage(pageNum - 1)
+                val pageBox = page.cropBox ?: page.mediaBox ?: PDRectangle.A4
+                val pageWidthPt = pageBox.width.coerceAtLeast(200f)
+                val pageHeightPt = pageBox.height.coerceAtLeast(200f)
+
+                val allGlyphs = mutableListOf<TextPosition>()
+                val glyphColors = IdentityHashMap<TextPosition, Int>()
+                val horizontalRules = mutableListOf<PdfHorizontalRuleHint>()
+
                 val stripper = object : PDFTextStripper() {
-                    override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
-                        if (textPositions.isNullOrEmpty()) return
-                        for (tp in textPositions) {
-                            val existingLine = glyphLines.lastOrNull()
-                            val lastTp = existingLine?.lastOrNull()
-                            if (existingLine != null && lastTp != null &&
-                                kotlin.math.abs(lastTp.yDirAdj - tp.yDirAdj) <= 4.5f
-                            ) {
-                                existingLine.add(tp)
-                            } else {
-                                glyphLines.add(mutableListOf(tp))
+                    private var moveX = 0f
+                    private var moveY = 0f
+                    private var lineEndX = 0f
+                    private var lineEndY = 0f
+                    private var hasLineSeg = false
+
+                    override fun processTextPosition(text: TextPosition) {
+                        runCatching {
+                            val rgb = graphicsState.nonStrokingColor.toRGB()
+                            glyphColors[text] = rgb
+                        }
+                        allGlyphs.add(text)
+                        super.processTextPosition(text)
+                    }
+
+                    override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
+                        super.processOperator(operator, operands)
+                        runCatching {
+                            val opName = operator.name
+                            val ctm = graphicsState.currentTransformationMatrix
+                            when (opName) {
+                                "re" -> if (operands.size >= 4) {
+                                    val x = (operands[0] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val y = (operands[1] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val w = (operands[2] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val h = (operands[3] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val p0 = ctm.transformPoint(x, y)
+                                    val p1 = ctm.transformPoint(x + w, y + h)
+                                    val boxW = abs(p1.x - p0.x)
+                                    val boxH = abs(p1.y - p0.y)
+                                    if (boxW >= 72f && boxH in 0.2f..3.6f) {
+                                        val midPdfY = (p0.y + p1.y) / 2f
+                                        val topDownY = pageBox.upperRightY - midPdfY
+                                        val rgb = graphicsState.nonStrokingColor.toRGB()
+                                        val hex = rgbIntToHex(rgb, ignoreWhite = true)
+                                        if (hex != null) {
+                                            horizontalRules.add(
+                                                PdfHorizontalRuleHint(
+                                                    yPos = topDownY,
+                                                    minX = minOf(p0.x, p1.x) - pageBox.lowerLeftX,
+                                                    maxX = maxOf(p0.x, p1.x) - pageBox.lowerLeftX,
+                                                    colorHex = hex
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                "m" -> if (operands.size >= 2) {
+                                    val x = (operands[0] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val y = (operands[1] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val pt = ctm.transformPoint(x, y)
+                                    moveX = pt.x
+                                    moveY = pt.y
+                                    hasLineSeg = false
+                                }
+                                "l" -> if (operands.size >= 2) {
+                                    val x = (operands[0] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val y = (operands[1] as? COSNumber)?.floatValue() ?: return@runCatching
+                                    val pt = ctm.transformPoint(x, y)
+                                    lineEndX = pt.x
+                                    lineEndY = pt.y
+                                    hasLineSeg = true
+                                }
+                                "S", "s" -> if (hasLineSeg) {
+                                    hasLineSeg = false
+                                    if (abs(lineEndY - moveY) <= 1.8f && abs(lineEndX - moveX) >= 72f) {
+                                        val topDownY = pageBox.upperRightY - ((moveY + lineEndY) / 2f)
+                                        val rgb = graphicsState.strokingColor.toRGB()
+                                        val hex = rgbIntToHex(rgb, ignoreWhite = true) ?: "#334155"
+                                        horizontalRules.add(
+                                            PdfHorizontalRuleHint(
+                                                yPos = topDownY,
+                                                minX = minOf(moveX, lineEndX) - pageBox.lowerLeftX,
+                                                maxX = maxOf(moveX, lineEndX) - pageBox.lowerLeftX,
+                                                colorHex = hex
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
+                        // Captured directly via processTextPosition + allGlyphs
                     }
                 }.apply {
                     sortByPosition = true
@@ -1121,29 +1236,23 @@ class PdfService(private val ocrService: OcrService) {
                 }
                 val plainFallback = stripper.getText(doc)
 
-                val extractedLines = if (glyphLines.isNotEmpty()) {
-                    glyphLines.mapNotNull { tps ->
-                        val sorted = tps.sortedBy { it.xDirAdj }
-                        val sb = StringBuilder()
-                        var prevEnd = sorted.first().xDirAdj
-                        var maxFont = 0f
-                        for (tp in sorted) {
-                            val gap = tp.xDirAdj - prevEnd
-                            if (sb.isNotEmpty() && gap > maxOf(tp.widthOfSpace * 0.45f, 2.5f) && !sb.endsWith(' ')) {
-                                sb.append(' ')
-                            }
-                            sb.append(tp.unicode.orEmpty())
-                            prevEnd = tp.xDirAdj + tp.widthDirAdj
-                            val fSize = tp.fontSizeInPt.takeIf { it > 0f } ?: tp.heightDir
-                            if (fSize > maxFont) maxFont = fSize
-                        }
-                        val lineText = sb.toString().trim()
-                        if (lineText.isEmpty()) null
-                        else PdfExtractedLine(
-                            text = lineText,
-                            fontSizePt = maxFont.takeIf { it > 0f } ?: 11f,
-                            yPos = sorted.first().yDirAdj
-                        )
+                // Group glyphs onto visual baseline rows sorted top-to-bottom
+                val rowBuckets = mutableListOf<MutableList<TextPosition>>()
+                val sortedByY = allGlyphs
+                    .filter { !it.unicode.isNullOrEmpty() }
+                    .sortedWith(compareBy<TextPosition> { it.yDirAdj }.thenBy { it.xDirAdj })
+                for (tp in sortedByY) {
+                    val lastRow = rowBuckets.lastOrNull()
+                    if (lastRow != null && abs(lastRow.first().yDirAdj - tp.yDirAdj) <= 3.2f) {
+                        lastRow.add(tp)
+                    } else {
+                        rowBuckets.add(mutableListOf(tp))
+                    }
+                }
+
+                val extractedLines = if (rowBuckets.isNotEmpty()) {
+                    rowBuckets.mapNotNull { rawTps ->
+                        buildExtractedLineFromGlyphs(rawTps, glyphColors, pageWidthPt)
                     }
                 } else {
                     plainFallback.lines()
@@ -1157,7 +1266,6 @@ class PdfService(private val ocrService: OcrService) {
                 if (imageOutputDir != null) {
                     runCatching {
                         imageOutputDir.mkdirs()
-                        val page = doc.getPage(pageNum - 1)
                         val resources = page.resources
                         var imgCounter = 0
                         resources?.xObjectNames?.forEach { name ->
@@ -1189,7 +1297,11 @@ class PdfService(private val ocrService: OcrService) {
                         lines = extractedLines,
                         pageIndex = pageNum - 1,
                         totalPages = total,
-                        imagePaths = extractedImagePaths
+                        imagePaths = extractedImagePaths,
+                        pageWidthPt = pageWidthPt,
+                        pageHeightPt = pageHeightPt,
+                        horizontalRules = horizontalRules,
+                        includePageMarkerHeaders = false
                     )
                 )
             }
@@ -1275,30 +1387,237 @@ class PdfService(private val ocrService: OcrService) {
     companion object {
         private val NUMBERED_ITEM_REGEX = Regex("^(\\d+[.)]|[a-zA-Z][)])\\s+(.+)$")
 
+        private fun rgbIntToHex(rgb: Int, ignoreWhite: Boolean = false): String? {
+            val r = (rgb shr 16) and 0xFF
+            val g = (rgb shr 8) and 0xFF
+            val b = rgb and 0xFF
+            if (ignoreWhite && r > 246 && g > 246 && b > 246) return null
+            return String.format(Locale.US, "#%02X%02X%02X", r, g, b)
+        }
+
+        private fun classifyPdfGlyphStyle(
+            tp: TextPosition,
+            glyphColors: IdentityHashMap<TextPosition, Int>
+        ): Triple<Boolean, Boolean, String> {
+            val fontName = tp.font?.name.orEmpty().lowercase(Locale.US)
+            val fd = runCatching { tp.font?.fontDescriptor }.getOrNull()
+            val isBold = "bold" in fontName || "black" in fontName || "heavy" in fontName ||
+                "semibold" in fontName || "demi" in fontName || "medi" in fontName ||
+                (fd?.fontWeight ?: 0f) >= 600f
+            val isItalic = "italic" in fontName || "oblique" in fontName ||
+                (fd?.italicAngle ?: 0f) < -3f
+            val family = when {
+                "mono" in fontName || "courier" in fontName || "consolas" in fontName || "fira" in fontName -> "Mono"
+                "times" in fontName -> "Classic"
+                "georgia" in fontName || "cambria" in fontName || "garamond" in fontName || "palatino" in fontName ||
+                    ("serif" in fontName && "sans" !in fontName) -> "Serif"
+                "arial" in fontName || "helvetica" in fontName || "arimo" in fontName -> "Clean"
+                else -> "Sans"
+            }
+            val rgb = glyphColors[tp]
+            val hex = if (rgb != null) rgbIntToHex(rgb, ignoreWhite = true) ?: "#1F1A17" else "#1F1A17"
+            return Triple(isBold, isItalic, "$hex|$family")
+        }
+
+        private fun buildExtractedLineFromGlyphs(
+            rawTps: List<TextPosition>,
+            glyphColors: IdentityHashMap<TextPosition, Int>,
+            pageWidthPt: Float
+        ): PdfExtractedLine? {
+            val sorted = rawTps.sortedBy { it.xDirAdj }
+            if (sorted.isEmpty()) return null
+
+            // Split into horizontal segments whenever a large column/tab gap exists
+            val segments = mutableListOf<MutableList<TextPosition>>()
+            var currentSeg = mutableListOf<TextPosition>()
+            var prevEnd = sorted.first().xDirAdj
+
+            for (tp in sorted) {
+                val gap = tp.xDirAdj - prevEnd
+                val colGapThreshold = maxOf(28f, (tp.widthOfSpace.takeIf { it > 0f } ?: 4f) * 6.5f)
+                if (currentSeg.isNotEmpty() && gap >= colGapThreshold) {
+                    segments.add(currentSeg)
+                    currentSeg = mutableListOf()
+                }
+                currentSeg.add(tp)
+                prevEnd = tp.xDirAdj + tp.widthDirAdj
+            }
+            if (currentSeg.isNotEmpty()) segments.add(currentSeg)
+
+            fun assembleSegment(tps: List<TextPosition>): Pair<String, List<PdfExtractedSpan>> {
+                val segSorted = tps.sortedBy { it.xDirAdj }
+                val sb = StringBuilder()
+                val spans = mutableListOf<PdfExtractedSpan>()
+                val spanBuf = StringBuilder()
+                var curBold = false
+                var curItalic = false
+                var curColor = "#1F1A17"
+                var curFamily = "Sans"
+                var curSize = 11f
+                var hasSpanStyle = false
+                var pEnd = segSorted.first().xDirAdj
+
+                fun flushSpan() {
+                    if (spanBuf.isNotEmpty()) {
+                        spans.add(
+                            PdfExtractedSpan(
+                                text = spanBuf.toString(),
+                                isBold = curBold,
+                                isItalic = curItalic,
+                                textColorHex = curColor,
+                                fontSizePt = curSize,
+                                fontFamilyName = curFamily
+                            )
+                        )
+                        spanBuf.clear()
+                    }
+                }
+
+                for (tp in segSorted) {
+                    val gap = tp.xDirAdj - pEnd
+                    val ch = tp.unicode.orEmpty()
+                    val spaceWidth = tp.widthOfSpace.takeIf { it > 0f } ?: 4f
+                    val needsSpace = sb.isNotEmpty() && gap > maxOf(spaceWidth * 0.42f, 2.2f) && !sb.endsWith(' ')
+                    val (b, itl, colorAndFam) = classifyPdfGlyphStyle(tp, glyphColors)
+                    val parts = colorAndFam.split('|')
+                    val col = parts[0]
+                    val fam = parts.getOrElse(1) { "Sans" }
+                    val fSz = (tp.fontSizeInPt.takeIf { it > 0f } ?: tp.heightDir.takeIf { it > 0f } ?: 11f)
+                        .let { (it * 2f).roundToInt() / 2f }
+
+                    if (!hasSpanStyle) {
+                        curBold = b; curItalic = itl; curColor = col; curFamily = fam; curSize = fSz
+                        hasSpanStyle = true
+                    } else if (ch.isNotBlank() && (b != curBold || itl != curItalic || col != curColor || abs(fSz - curSize) >= 0.8f)) {
+                        flushSpan()
+                        curBold = b; curItalic = itl; curColor = col; curFamily = fam; curSize = fSz
+                    }
+
+                    if (needsSpace) {
+                        sb.append(' ')
+                        spanBuf.append(' ')
+                    }
+                    sb.append(ch)
+                    spanBuf.append(ch)
+                    pEnd = tp.xDirAdj + tp.widthDirAdj
+                }
+                flushSpan()
+                val trimmed = sb.toString().trim()
+                val trimmedSpans = if (spans.size <= 1) {
+                    if (trimmed.isEmpty()) emptyList() else listOf(spans.first().copy(text = trimmed))
+                } else {
+                    spans.toMutableList().also { list ->
+                        if (list.isNotEmpty()) list[0] = list[0].copy(text = list[0].text.trimStart())
+                        if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(text = list.last().text.trimEnd())
+                    }.filter { it.text.isNotEmpty() }
+                }
+                return trimmed to trimmedSpans
+            }
+
+            // Detect clean left + flush-right split (e.g., Institution/Role on left, Date Range on right)
+            val nonEmptySegs = segments.mapNotNull { seg ->
+                val (txt, sp) = assembleSegment(seg)
+                if (txt.isBlank()) null else Triple(txt, sp, seg)
+            }
+            if (nonEmptySegs.isEmpty()) return null
+
+            val isSplitRightRow = nonEmptySegs.size == 2 &&
+                nonEmptySegs[1].third.first().xDirAdj >= pageWidthPt * 0.48f &&
+                nonEmptySegs[1].first.length <= 42
+
+            val leftSpans: List<PdfExtractedSpan>
+            val leftText: String
+            val rightText: String?
+            val rightBold: Boolean?
+            val rightColor: String?
+            val rightSize: Float?
+
+            if (isSplitRightRow) {
+                leftText = nonEmptySegs[0].first
+                leftSpans = nonEmptySegs[0].second
+                rightText = nonEmptySegs[1].first
+                val rDom = nonEmptySegs[1].second.maxByOrNull { it.text.trim().length }
+                rightBold = rDom?.isBold
+                rightColor = rDom?.textColorHex
+                rightSize = rDom?.fontSizePt
+            } else if (nonEmptySegs.size >= 2) {
+                leftText = nonEmptySegs.joinToString("   ") { it.first }
+                leftSpans = nonEmptySegs.flatMapIndexed { idx, s ->
+                    if (idx == 0) s.second else listOf(PdfExtractedSpan("   ")) + s.second
+                }
+                rightText = null; rightBold = null; rightColor = null; rightSize = null
+            } else {
+                leftText = nonEmptySegs[0].first
+                leftSpans = nonEmptySegs[0].second
+                rightText = null; rightBold = null; rightColor = null; rightSize = null
+            }
+
+            val dominantSpan = leftSpans.maxByOrNull { it.text.trim().length }
+            val maxFont = leftSpans.maxOfOrNull { it.fontSizePt }
+                ?: sorted.maxOfOrNull { it.fontSizeInPt.takeIf { s -> s > 0f } ?: it.heightDir } ?: 11f
+            val minX = sorted.first().xDirAdj
+            val maxX = sorted.last().xDirAdj + sorted.last().widthDirAdj
+
+            return PdfExtractedLine(
+                text = leftText,
+                fontSizePt = maxFont.takeIf { it > 0f } ?: 11f,
+                yPos = sorted.first().yDirAdj,
+                minX = minX,
+                maxX = maxX,
+                isBold = dominantSpan?.isBold ?: false,
+                isItalic = dominantSpan?.isItalic ?: false,
+                textColorHex = dominantSpan?.textColorHex ?: "#1F1A17",
+                fontFamilyName = dominantSpan?.fontFamilyName ?: "Sans",
+                rightAlignedText = rightText,
+                rightAlignedBold = rightBold,
+                rightAlignedColorHex = rightColor,
+                rightAlignedFontSizePt = rightSize,
+                spans = leftSpans
+            )
+        }
+
         /**
-         * Pure-Kotlin mapper converting extracted PDF lines + font sizes + images into RichBlocks
-         * (H1/H2 headings, bullet/numbered lists, wrapped paragraphs, and images).
+         * Pure-Kotlin mapper converting extracted PDF lines + layout + colors + rules + images
+         * into faithful RichBlocks preserving document theme colors, headings, rules,
+         * centered headers, flush-right columns/dates, lists, and compact page pacing.
          */
         fun mapExtractedLinesToRichBlocks(
             lines: List<PdfExtractedLine>,
             pageIndex: Int,
             totalPages: Int,
-            imagePaths: List<String> = emptyList()
+            imagePaths: List<String> = emptyList(),
+            pageWidthPt: Float = 595f,
+            pageHeightPt: Float = 842f,
+            horizontalRules: List<PdfHorizontalRuleHint> = emptyList(),
+            includePageMarkerHeaders: Boolean = true
         ): List<RichBlock> {
             val blocks = mutableListOf<RichBlock>()
-            if (pageIndex > 0) {
-                blocks.add(RichBlock(type = RichBlockType.HORIZONTAL_RULE))
-            }
-            if (totalPages > 1) {
-                blocks.add(
-                    RichBlock(
-                        type = RichBlockType.HEADING_2,
-                        text = "Page ${pageIndex + 1}",
-                        isBold = true,
-                        fontSizeSp = 18
+            if (includePageMarkerHeaders) {
+                if (pageIndex > 0) {
+                    blocks.add(RichBlock(type = RichBlockType.HORIZONTAL_RULE))
+                }
+                if (totalPages > 1) {
+                    blocks.add(
+                        RichBlock(
+                            type = RichBlockType.HEADING_2,
+                            text = "Page ${pageIndex + 1}",
+                            isBold = true,
+                            fontSizeSp = 18
+                        )
                     )
-                )
+                }
             }
+
+            val hasHorizontalCoords = lines.any { it.maxX > 0f }
+            val leftMargin = if (hasHorizontalCoords) {
+                lines.filter { it.maxX > 0f }.minOfOrNull { it.minX }?.coerceIn(18f, 96f) ?: 42f
+            } else 42f
+            val rightEdge = if (hasHorizontalCoords) {
+                lines.filter { it.maxX > 0f }.maxOfOrNull { it.maxX }?.coerceIn(leftMargin + 200f, pageWidthPt - 12f)
+                    ?: (pageWidthPt - leftMargin)
+            } else (pageWidthPt - 42f)
+            val printableWidth = (rightEdge - leftMargin).coerceAtLeast(240f)
+            val pageMarginPt = leftMargin.coerceIn(24f, 54f)
 
             val bodyFontPt = lines
                 .map { it.fontSizePt }
@@ -1306,82 +1625,267 @@ class PdfService(private val ocrService: OcrService) {
                 .sorted()
                 .let { sorted -> if (sorted.isEmpty()) 11f else sorted[sorted.size / 2] }
 
-            val paraBuf = StringBuilder()
-            fun flushPara() {
-                val text = paraBuf.toString().trim()
-                if (text.isNotEmpty()) {
-                    blocks.add(RichBlock(type = RichBlockType.PARAGRAPH, text = text))
+            val consumedRuleIndices = mutableSetOf<Int>()
+            fun findAndConsumeRuleBelow(lineY: Float, fontSizePt: Float): String? {
+                val idx = horizontalRules.indexOfFirst { r ->
+                    r.yPos >= lineY - 2f && r.yPos <= lineY + maxOf(fontSizePt * 1.15f, 12f)
                 }
-                paraBuf.clear()
+                if (idx >= 0 && consumedRuleIndices.add(idx)) {
+                    return horizontalRules[idx].colorHex
+                }
+                return null
             }
 
-            var prevY: Float? = null
-            for (line in lines) {
+            // Estimate vertical density so compact 1-page PDFs stay compact in DOCX
+            val verticalSpan = if (lines.size >= 2) (lines.last().yPos - lines.first().yPos).coerceAtLeast(0f) else 0f
+            val isCompactDensity = hasHorizontalCoords && bodyFontPt <= 11.5f &&
+                (verticalSpan > pageHeightPt * 0.65f || lines.size >= 20)
+
+            var needsPageBreakOnNextBlock = !includePageMarkerHeaders && pageIndex > 0
+
+            val paraLines = mutableListOf<PdfExtractedLine>()
+            fun flushPara() {
+                if (paraLines.isEmpty()) return
+                val first = paraLines.first()
+                val joinedText = paraLines.joinToString(" ") { it.text.trim() }.trim()
+                val mergedRuns = mutableListOf<RichRun>()
+                paraLines.forEachIndexed { i, ln ->
+                    if (i > 0) mergedRuns.add(RichRun(text = " "))
+                    if (ln.spans.isNotEmpty()) {
+                        ln.spans.forEach { sp ->
+                            mergedRuns.add(
+                                RichRun(
+                                    text = sp.text,
+                                    isBold = sp.isBold,
+                                    isItalic = sp.isItalic,
+                                    textColorHex = sp.textColorHex,
+                                    fontSizeSp = sp.fontSizePt.roundToInt().coerceIn(8, 34),
+                                    fontFamilyName = sp.fontFamilyName
+                                )
+                            )
+                        }
+                    } else {
+                        mergedRuns.add(
+                            RichRun(
+                                text = ln.text.trim(),
+                                isBold = ln.isBold,
+                                isItalic = ln.isItalic,
+                                textColorHex = ln.textColorHex,
+                                fontSizeSp = ln.fontSizePt.roundToInt().coerceIn(8, 34),
+                                fontFamilyName = ln.fontFamilyName
+                            )
+                        )
+                    }
+                }
+                if (joinedText.isNotEmpty()) {
+                    val dominantFontSp = first.fontSizePt.roundToInt().coerceIn(8, 34)
+                    blocks.add(
+                        RichBlock(
+                            type = RichBlockType.PARAGRAPH,
+                            text = joinedText,
+                            isBold = first.isBold && paraLines.all { it.isBold },
+                            isItalic = first.isItalic && paraLines.all { it.isItalic },
+                            fontSizeSp = dominantFontSp,
+                            fontFamilyName = first.fontFamilyName,
+                            textColorHex = first.textColorHex,
+                            alignment = detectAlignment(first, leftMargin, rightEdge, pageWidthPt, hasHorizontalCoords),
+                            spaceBeforePt = 0f,
+                            spaceAfterPt = if (isCompactDensity) 2.5f else 5f,
+                            lineSpacingMult = if (isCompactDensity) 1.08f else 1.18f,
+                            pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                            hasPageBreakBefore = needsPageBreakOnNextBlock,
+                            runs = if (hasHorizontalCoords && mergedRuns.isNotEmpty()) mergedRuns else emptyList()
+                        )
+                    )
+                    needsPageBreakOnNextBlock = false
+                }
+                paraLines.clear()
+            }
+
+            for (lineIdx in lines.indices) {
+                val line = lines[lineIdx]
                 val trimmed = line.text.trim()
                 if (trimmed.isEmpty()) {
                     flushPara()
-                    prevY = null
                     continue
                 }
 
-                val largeYGap = prevY != null && kotlin.math.abs(line.yPos - prevY) > (bodyFontPt * 1.9f)
-                prevY = line.yPos
-
-                val isBullet = trimmed.startsWith("•") || trimmed.startsWith("- ") ||
-                    trimmed.startsWith("* ") || trimmed.startsWith("▪ ") || trimmed.startsWith("◦ ")
+                val align = detectAlignment(line, leftMargin, rightEdge, pageWidthPt, hasHorizontalCoords)
+                val isBullet = trimmed.startsWith("•") || trimmed.startsWith("●") ||
+                    trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
+                    trimmed.startsWith("▪ ") || trimmed.startsWith("◦ ") || trimmed.startsWith("‣ ")
                 val numberedMatch = NUMBERED_ITEM_REGEX.matchEntire(trimmed)
+
+                val isAllCapsSectionTitle = hasHorizontalCoords &&
+                    line.rightAlignedText == null &&
+                    align == BlockAlignment.START &&
+                    trimmed.length in 3..48 &&
+                    trimmed.any { it.isLetter() } &&
+                    trimmed.none { it.isLowerCase() } &&
+                    !trimmed.endsWith(".")
+
+                val ruleBelowHex = if (hasHorizontalCoords) findAndConsumeRuleBelow(line.yPos, line.fontSizePt) else null
+
                 val isHeading1 = !isBullet && numberedMatch == null && trimmed.length <= 100 &&
                     (line.fontSizePt >= bodyFontPt * 1.45f || line.fontSizePt >= 19f)
                 val isHeading2 = !isHeading1 && !isBullet && numberedMatch == null && trimmed.length <= 110 &&
-                    (line.fontSizePt >= bodyFontPt * 1.2f || line.fontSizePt >= 14.5f)
+                    (line.fontSizePt >= bodyFontPt * 1.2f || line.fontSizePt >= 14.5f ||
+                        isAllCapsSectionTitle || ruleBelowHex != null)
+
+                val lineFontSp = line.fontSizePt.roundToInt().coerceIn(8, 34)
+                val lineRuns = line.spans.map { sp ->
+                    RichRun(
+                        text = sp.text,
+                        isBold = sp.isBold,
+                        isItalic = sp.isItalic,
+                        textColorHex = sp.textColorHex,
+                        fontSizeSp = sp.fontSizePt.roundToInt().coerceIn(8, 34),
+                        fontFamilyName = sp.fontFamilyName
+                    )
+                }
 
                 when {
+                    line.rightAlignedText != null -> {
+                        flushPara()
+                        blocks.add(
+                            RichBlock(
+                                type = RichBlockType.PARAGRAPH,
+                                text = trimmed,
+                                isBold = line.isBold,
+                                isItalic = line.isItalic,
+                                fontSizeSp = lineFontSp,
+                                fontFamilyName = line.fontFamilyName,
+                                textColorHex = line.textColorHex,
+                                alignment = BlockAlignment.START,
+                                rightAlignedText = line.rightAlignedText,
+                                tabStopRightPt = printableWidth,
+                                bottomBorderHex = ruleBelowHex,
+                                spaceBeforePt = if (isCompactDensity) 2.5f else 4f,
+                                spaceAfterPt = if (isCompactDensity) 1.5f else 3f,
+                                lineSpacingMult = 1.1f,
+                                pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                                hasPageBreakBefore = needsPageBreakOnNextBlock,
+                                runs = if (hasHorizontalCoords && lineRuns.isNotEmpty()) lineRuns else emptyList()
+                            )
+                        )
+                        needsPageBreakOnNextBlock = false
+                    }
                     isHeading1 -> {
                         flushPara()
+                        val preservedSizeSp = if (hasHorizontalCoords) lineFontSp else 22
                         blocks.add(
                             RichBlock(
                                 type = RichBlockType.HEADING_1,
                                 text = trimmed,
                                 isBold = true,
-                                fontSizeSp = 22
+                                isItalic = line.isItalic,
+                                fontSizeSp = preservedSizeSp,
+                                fontFamilyName = line.fontFamilyName,
+                                textColorHex = line.textColorHex,
+                                alignment = align,
+                                bottomBorderHex = ruleBelowHex,
+                                spaceBeforePt = if (blocks.isEmpty()) 0f else if (isCompactDensity) 4f else 6f,
+                                spaceAfterPt = if (isCompactDensity) 1.5f else 3f,
+                                pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                                hasPageBreakBefore = needsPageBreakOnNextBlock
                             )
                         )
+                        needsPageBreakOnNextBlock = false
                     }
                     isHeading2 -> {
                         flushPara()
+                        val preservedSizeSp = if (hasHorizontalCoords) lineFontSp else 18
                         blocks.add(
                             RichBlock(
                                 type = RichBlockType.HEADING_2,
                                 text = trimmed,
-                                isBold = true,
-                                fontSizeSp = 18
+                                isBold = line.isBold || isAllCapsSectionTitle || !hasHorizontalCoords,
+                                isItalic = line.isItalic,
+                                fontSizeSp = preservedSizeSp,
+                                fontFamilyName = line.fontFamilyName,
+                                textColorHex = line.textColorHex,
+                                alignment = align,
+                                bottomBorderHex = ruleBelowHex ?: if (isAllCapsSectionTitle && !line.textColorHex.equals("#1F1A17", true)) line.textColorHex else null,
+                                spaceBeforePt = if (isCompactDensity) 5f else 8f,
+                                spaceAfterPt = if (isCompactDensity) 2f else 3.5f,
+                                pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                                hasPageBreakBefore = needsPageBreakOnNextBlock
                             )
                         )
+                        needsPageBreakOnNextBlock = false
                     }
                     isBullet -> {
                         flushPara()
                         val itemText = trimmed
                             .removePrefix("•")
+                            .removePrefix("●")
                             .removePrefix("- ")
                             .removePrefix("* ")
                             .removePrefix("▪ ")
                             .removePrefix("◦ ")
+                            .removePrefix("‣ ")
                             .trim()
-                        blocks.add(RichBlock(type = RichBlockType.BULLET_ITEM, text = itemText))
+                        blocks.add(
+                            RichBlock(
+                                type = RichBlockType.BULLET_ITEM,
+                                text = itemText,
+                                isBold = line.isBold,
+                                isItalic = line.isItalic,
+                                fontSizeSp = if (hasHorizontalCoords) lineFontSp else 16,
+                                fontFamilyName = line.fontFamilyName,
+                                textColorHex = line.textColorHex,
+                                spaceBeforePt = 0f,
+                                spaceAfterPt = if (isCompactDensity) 1.5f else 3f,
+                                lineSpacingMult = if (isCompactDensity) 1.08f else 1.15f,
+                                pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                                hasPageBreakBefore = needsPageBreakOnNextBlock
+                            )
+                        )
+                        needsPageBreakOnNextBlock = false
                     }
                     numberedMatch != null -> {
                         flushPara()
                         blocks.add(
                             RichBlock(
                                 type = RichBlockType.NUMBERED_ITEM,
-                                text = numberedMatch.groupValues[2].trim()
+                                text = numberedMatch.groupValues[2].trim(),
+                                isBold = line.isBold,
+                                isItalic = line.isItalic,
+                                fontSizeSp = if (hasHorizontalCoords) lineFontSp else 16,
+                                fontFamilyName = line.fontFamilyName,
+                                textColorHex = line.textColorHex,
+                                spaceBeforePt = 0f,
+                                spaceAfterPt = if (isCompactDensity) 1.5f else 3f,
+                                lineSpacingMult = if (isCompactDensity) 1.08f else 1.15f,
+                                pageMarginPt = if (hasHorizontalCoords) pageMarginPt else null,
+                                hasPageBreakBefore = needsPageBreakOnNextBlock
                             )
                         )
+                        needsPageBreakOnNextBlock = false
                     }
                     else -> {
-                        if (largeYGap) flushPara()
-                        if (paraBuf.isNotEmpty()) paraBuf.append(' ')
-                        paraBuf.append(trimmed)
+                        val prev = paraLines.lastOrNull()
+                        val shouldMergeWithPrev = if (prev == null) {
+                            false
+                        } else if (!hasHorizontalCoords) {
+                            abs(line.yPos - prev.yPos) <= (bodyFontPt * 1.9f)
+                        } else {
+                            val prevAlign = detectAlignment(prev, leftMargin, rightEdge, pageWidthPt, true)
+                            val yGap = abs(line.yPos - prev.yPos)
+                            val maxLineStep = maxOf(line.fontSizePt, prev.fontSizePt) * 1.55f
+                            val prevWrappedAtMargin = prev.maxX >= (rightEdge - 72f)
+                            prevAlign == BlockAlignment.START &&
+                                align == BlockAlignment.START &&
+                                prev.rightAlignedText == null &&
+                                yGap <= maxLineStep &&
+                                prevWrappedAtMargin &&
+                                abs(line.fontSizePt - prev.fontSizePt) <= 1.2f &&
+                                (line.isBold == prev.isBold)
+                        }
+                        if (!shouldMergeWithPrev) {
+                            flushPara()
+                        }
+                        paraLines.add(line)
                     }
                 }
             }
@@ -1397,6 +1901,33 @@ class PdfService(private val ocrService: OcrService) {
                 )
             }
             return blocks
+        }
+
+        private fun detectAlignment(
+            line: PdfExtractedLine,
+            leftMargin: Float,
+            rightEdge: Float,
+            pageWidthPt: Float,
+            hasHorizontalCoords: Boolean
+        ): BlockAlignment {
+            if (!hasHorizontalCoords || line.maxX <= 0f || line.rightAlignedText != null) {
+                return BlockAlignment.START
+            }
+            val printableWidth = (rightEdge - leftMargin).coerceAtLeast(200f)
+            val lineWidth = (line.maxX - line.minX).coerceAtLeast(1f)
+            val lineCenter = (line.minX + line.maxX) / 2f
+            val pageCenter = pageWidthPt / 2f
+            val contentCenter = (leftMargin + rightEdge) / 2f
+            if (lineWidth < printableWidth * 0.86f &&
+                line.minX > leftMargin + 20f &&
+                (abs(lineCenter - pageCenter) <= 22f || abs(lineCenter - contentCenter) <= 18f)
+            ) {
+                return BlockAlignment.CENTER
+            }
+            if (line.minX > contentCenter + 20f && line.maxX >= rightEdge - 18f) {
+                return BlockAlignment.END
+            }
+            return BlockAlignment.START
         }
     }
 }

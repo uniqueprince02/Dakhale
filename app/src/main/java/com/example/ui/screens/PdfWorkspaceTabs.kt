@@ -1450,8 +1450,12 @@ fun PdfConvertTab(
                     OutlinedButton(
                         onClick = {
                             val src = state.currentFile ?: return@OutlinedButton
-                            mainVm.runTask("PDF to Word", "Extracting paragraphs...") { update ->
-                                val blocks = mainVm.pdfService.extractPdfToRichBlocks(src) { page, total ->
+                            mainVm.runTask("PDF to Word", "Extracting structured layout...") { update ->
+                                val mediaDir = File(mainVm.fileHelper.workspaceDir(), "pdf_word_media_${System.currentTimeMillis()}").apply { mkdirs() }
+                                val blocks = mainVm.pdfService.extractPdfToRichBlocks(
+                                    pdfFile = src,
+                                    imageOutputDir = mediaDir
+                                ) { page, total ->
                                     update("Extracting page $page/$total...", (page.toFloat() / total.coerceAtLeast(1)) * 0.85f)
                                 }
                                 update("Writing DOCX document...", 0.92f)

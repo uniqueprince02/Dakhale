@@ -84,7 +84,8 @@ internal data class DocxRenderContext(
         marginLeftPt = marginLeftPt,
         marginRightPt = marginRightPt,
         marginTopPt = marginTopPt,
-        inHeaderOrFooter = inHeaderOrFooter
+        inHeaderOrFooter = inHeaderOrFooter,
+        editable = editable
     )
 
     fun resolveStyle(styleId: String?): DocxStyleDef {
@@ -264,6 +265,8 @@ internal object DocxFieldAndTextRenderer {
 
         val tabStops = parseTabStops(pPr?.let { findFirstChild(it, "w:tabs") })
         val runsHtml = renderParagraphContentWithFields(p, baseStyle, ctx, childStartInclusive, childEndExclusive, tabStops)
+        val hasRightFlexTab = tabStops.any { it.valType.equals("right", ignoreCase = true) } &&
+            runsHtml.contains("data-tab-right=\"1\"")
 
         val textIndentPt = when {
             hangingInd != null && hangingInd > 0f && (numId.isNullOrBlank() || numId == "0") -> -hangingInd
@@ -280,6 +283,9 @@ internal object DocxFieldAndTextRenderer {
         val pStyleCss = buildString {
             append("position:relative;")
             append("text-align:$align;")
+            if (hasRightFlexTab) {
+                append("display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:8pt;")
+            }
             append("margin:${"%.2f".format(Locale.US, spaceBefore)}pt ${"%.2f".format(Locale.US, rightInd)}pt ${"%.2f".format(Locale.US, spaceAfter)}pt ${"%.2f".format(Locale.US, effectiveLeftInd)}pt;")
             append("line-height:$lineSpacingCss;")
             if (textIndentPt != null) append("text-indent:${"%.2f".format(Locale.US, textIndentPt)}pt;")
@@ -316,6 +322,12 @@ internal object DocxFieldAndTextRenderer {
                 "<div class=\"li-body\"$idAttr$editAttr data-align=\"$align\" data-list-kind=\"$listKind\" data-indent-pt=\"$leftInd\">$listContent</div></div>"
         }
 
+        val isPureFloatingAnchorPara = collectParagraphText(p).isBlank() &&
+            hasOnlyFloatingAnchorDrawing(p)
+        if (isPureFloatingAnchorPara && runsHtml.isNotBlank()) {
+            return "<p data-floating-anchor-p=\"1\" style=\"position:relative;margin:0;padding:0;height:0;min-height:0;line-height:0;overflow:visible;\">$runsHtml</p>"
+        }
+
         val bodyContent = if (runsHtml.isEmpty()) {
             when {
                 ctx.editable && pId != null -> "<br/>"
@@ -326,6 +338,20 @@ internal object DocxFieldAndTextRenderer {
             runsHtml
         }
         return "<p$idAttr$editAttr data-align=\"$align\" data-list-kind=\"none\" data-indent-pt=\"$leftInd\" style=\"$pStyleCss\">$bodyContent</p>"
+    }
+
+    private fun hasOnlyFloatingAnchorDrawing(p: Element): Boolean {
+        val drawings = p.getElementsByTagName("w:drawing")
+        if (drawings.length == 0) return false
+        for (i in 0 until drawings.length) {
+            val d = drawings.item(i) as? Element ?: continue
+            if (findFirstChild(d, "wp:inline") != null) return false
+            if (findFirstChild(d, "wp:anchor") == null) return false
+        }
+        if (p.getElementsByTagName("w:pict").length > 0 || p.getElementsByTagName("w:object").length > 0) {
+            return false
+        }
+        return true
     }
 
     private fun advanceAndFormatListMarker(
@@ -676,11 +702,16 @@ internal object DocxFieldAndTextRenderer {
                 "w:tab" -> {
                     val top = fieldStack.lastOrNull()
                     if (top == null || (top.inResultPhase && !top.suppressCachedResult)) {
+                        val hasRightTab = tabStops.any { it.valType.equals("right", true) }
                         val hasDotLeader = tabStops.any { it.leader.equals("dot", true) }
-                        if (hasDotLeader) {
-                            normalInner.append("<span style=\"display:inline-block;min-width:24pt;border-bottom:1pt dotted #666;margin:0 4pt;\">&nbsp;</span>")
+                        if (hasRightTab) {
+                            flushNormalInner()
+                            val dotCss = if (hasDotLeader) "border-bottom:1pt dotted #666;margin:0 4pt;" else ""
+                            out.append("<span data-w-tab=\"1\" data-tab-right=\"1\" contenteditable=\"false\" style=\"flex:1 0 18pt;min-width:18pt;$dotCss\"></span>")
+                        } else if (hasDotLeader) {
+                            normalInner.append("<span data-w-tab=\"1\" style=\"display:inline-block;min-width:24pt;border-bottom:1pt dotted #666;margin:0 4pt;\">&nbsp;</span>")
                         } else {
-                            normalInner.append("<span style=\"display:inline-block;min-width:18pt;\">&emsp;</span>")
+                            normalInner.append("<span data-w-tab=\"1\" style=\"display:inline-block;min-width:18pt;\">&emsp;</span>")
                         }
                     }
                 }
@@ -715,8 +746,9 @@ internal object DocxFieldAndTextRenderer {
                 }
                 "w:drawing" -> {
                     flushNormalInner()
+                    val bId = if (ctx.suppressEditIds) null else ctx.nodeIndex?.drawingIds?.get(child)
                     out.append(
-                        DocxDrawingAndAnchorRenderer.renderDrawing(child, ctx.toAnchorContext()) { txbx ->
+                        DocxDrawingAndAnchorRenderer.renderDrawing(child, ctx.toAnchorContext(), bId) { txbx ->
                             ctx.txbxRenderer?.invoke(txbx, ctx.copy(suppressEditIds = true, editable = false)) ?: ""
                         }
                     )
@@ -745,7 +777,8 @@ internal object DocxFieldAndTextRenderer {
                     fun renderAcBranch(branch: Element): String {
                         val d = findFirstDescendant(branch, "w:drawing")
                         if (d != null) {
-                            val rendered = DocxDrawingAndAnchorRenderer.renderDrawing(d, ctx.toAnchorContext()) { txbx ->
+                            val bId = if (ctx.suppressEditIds) null else ctx.nodeIndex?.drawingIds?.get(d)
+                            val rendered = DocxDrawingAndAnchorRenderer.renderDrawing(d, ctx.toAnchorContext(), bId) { txbx ->
                                 ctx.txbxRenderer?.invoke(txbx, ctx.copy(suppressEditIds = true, editable = false)) ?: ""
                             }
                             if (rendered.isNotBlank()) return rendered
@@ -1009,6 +1042,7 @@ internal object DocxFieldAndTextRenderer {
     }
 
     fun estimateParagraphHeightPt(p: Element, availWidthPt: Float, ctx: DocxRenderContext): Float {
+        if (collectParagraphText(p).isBlank() && hasOnlyFloatingAnchorDrawing(p)) return 0f
         val pPr = findFirstChild(p, "w:pPr")
         val pStyleId = pPr?.let { findFirstChild(it, "w:pStyle") }?.getAttribute("w:val")
         val baseStyle = ctx.resolveStyle(pStyleId)

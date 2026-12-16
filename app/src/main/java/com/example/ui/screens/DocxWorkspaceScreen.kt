@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
 import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
@@ -126,10 +127,12 @@ import com.example.service.DocxOoxmlEditor
 import com.example.service.DocxRenderedHtml
 import com.example.service.EditableBatchPatch
 import com.example.service.FileHelperService
+import com.example.service.FloatingTextBoxSpec
 import com.example.service.MetafileRenderer
 import com.example.service.SelectionStyleState
 import com.example.service.TvCastManager
 import com.example.ui.components.DocumentPageIndicator
+import com.example.ui.components.DocxFloatingTextBoxSheet
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.ExportBottomSheet
 import com.example.ui.components.GlassFloatingPill
@@ -272,6 +275,9 @@ fun DocxWorkspaceScreen(
     var showUnsavedDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showCastSheet by remember { mutableStateOf(false) }
+    var activeFloatingBoxSpec by remember { mutableStateOf<FloatingTextBoxSpec?>(null) }
+    var selectedBoxIdForHighlight by remember { mutableStateOf<String?>(null) }
+    var showFloatingBoxSheet by remember { mutableStateOf(false) }
     val tvCastStatus by TvCastManager.status.collectAsStateWithLifecycle()
 
     var pendingFlushSignal by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
@@ -475,6 +481,130 @@ fun DocxWorkspaceScreen(
         }
     }
 
+    fun selectFloatingBoxById(boxId: String, openSheet: Boolean) {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                fileMutex.withLock {
+                    if (draftFile.exists()) DocxOoxmlEditor.readFloatingTextBox(draftFile, boxId) else null
+                }
+            }
+            if (loaded != null) {
+                selectedBoxIdForHighlight = boxId
+                activeFloatingBoxSpec = loaded
+                if (openSheet) showFloatingBoxSheet = true
+            }
+        }
+    }
+
+    fun insertNewFloatingTextBox(baseSpec: FloatingTextBoxSpec = FloatingTextBoxSpec()) {
+        scope.launch {
+            flushEditorToDiskAndAwait()
+            val afterId = selectionStyle.activePId.ifBlank { null }
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    fileMutex.withLock {
+                        val prevBytes = draftFile.readBytes()
+                        val newBoxId = DocxOoxmlEditor.insertFloatingTextBox(
+                            sourceFile = draftFile,
+                            outputFile = draftFile,
+                            afterPId = afterId,
+                            spec = baseSpec
+                        )
+                        prevBytes to newBoxId
+                    }
+                }
+            }
+            result.onSuccess { (prevBytes, newBoxId) ->
+                pushUndoSnapshot(prevBytes)
+                isDirty = true
+                syncSessionFromDraft(markDirtyFlag = true)
+                selectedBoxIdForHighlight = newBoxId
+                activeFloatingBoxSpec = baseSpec.copy(boxId = newBoxId)
+                reloadRenderedPage(keepScroll = true)
+                showFloatingBoxSheet = true
+            }.onFailure { err ->
+                mainVm.showToast(err.message ?: "Could not add floating text box", MessageType.ERROR)
+            }
+        }
+    }
+
+    fun commitFloatingBoxSpec(updatedSpec: FloatingTextBoxSpec) {
+        scope.launch {
+            flushEditorToDiskAndAwait()
+            val ok = withContext(Dispatchers.IO) {
+                fileMutex.withLock {
+                    if (!draftFile.exists()) return@withLock false
+                    val prevBytes = draftFile.readBytes()
+                    val updated = DocxOoxmlEditor.updateFloatingTextBox(draftFile, draftFile, updatedSpec)
+                    if (updated) {
+                        withContext(Dispatchers.Main) { pushUndoSnapshot(prevBytes) }
+                    }
+                    updated
+                }
+            }
+            if (ok) {
+                isDirty = true
+                selectedBoxIdForHighlight = updatedSpec.boxId
+                activeFloatingBoxSpec = updatedSpec
+                syncSessionFromDraft(markDirtyFlag = true)
+                reloadRenderedPage(keepScroll = true)
+            }
+        }
+    }
+
+    fun commitFloatingBoxMoveOrResize(boxId: String, xPt: Float?, yPt: Float?, wPt: Float?, hPt: Float?) {
+        scope.launch {
+            val updatedSpec = withContext(Dispatchers.IO) {
+                fileMutex.withLock {
+                    if (!draftFile.exists()) return@withLock null
+                    val current = DocxOoxmlEditor.readFloatingTextBox(draftFile, boxId) ?: return@withLock null
+                    val next = current.copy(
+                        xPt = xPt ?: current.xPt,
+                        yPt = yPt ?: current.yPt,
+                        widthPt = wPt ?: current.widthPt,
+                        heightPt = hPt ?: current.heightPt
+                    )
+                    val prevBytes = draftFile.readBytes()
+                    if (DocxOoxmlEditor.updateFloatingTextBox(draftFile, draftFile, next)) {
+                        withContext(Dispatchers.Main) { pushUndoSnapshot(prevBytes) }
+                        next
+                    } else null
+                }
+            }
+            if (updatedSpec != null) {
+                isDirty = true
+                selectedBoxIdForHighlight = boxId
+                activeFloatingBoxSpec = updatedSpec
+                syncSessionFromDraft(markDirtyFlag = true)
+            }
+        }
+    }
+
+    fun deleteSelectedFloatingBox(boxId: String) {
+        scope.launch {
+            flushEditorToDiskAndAwait()
+            val deleted = withContext(Dispatchers.IO) {
+                fileMutex.withLock {
+                    if (!draftFile.exists()) return@withLock false
+                    val prevBytes = draftFile.readBytes()
+                    val ok = DocxOoxmlEditor.deleteFloatingTextBox(draftFile, draftFile, boxId)
+                    if (ok) {
+                        withContext(Dispatchers.Main) { pushUndoSnapshot(prevBytes) }
+                    }
+                    ok
+                }
+            }
+            if (deleted) {
+                showFloatingBoxSheet = false
+                activeFloatingBoxSpec = null
+                selectedBoxIdForHighlight = null
+                isDirty = true
+                syncSessionFromDraft(markDirtyFlag = true)
+                reloadRenderedPage(keepScroll = true)
+            }
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -628,6 +758,30 @@ fun DocxWorkspaceScreen(
                     mainVm.showToast("Could not save signature", MessageType.ERROR)
                 }
             }
+        )
+    }
+
+    if (showFloatingBoxSheet && activeFloatingBoxSpec != null) {
+        DocxFloatingTextBoxSheet(
+            spec = activeFloatingBoxSpec!!,
+            onPreviewSpec = { preview ->
+                activeFloatingBoxSpec = preview
+                val jsonArg = DocxOoxmlEditor.json.encodeToString(FloatingTextBoxSpec.serializer(), preview)
+                webViewRef?.evaluateJavascript("window.paperlyPreviewFloatingBox && window.paperlyPreviewFloatingBox($jsonArg);", null)
+            },
+            onCommitSpec = ::commitFloatingBoxSpec,
+            onDuplicate = { cur ->
+                showFloatingBoxSheet = false
+                insertNewFloatingTextBox(
+                    cur.copy(
+                        boxId = "",
+                        xPt = (cur.xPt + 18f).coerceAtMost(420f),
+                        yPt = (cur.yPt + 24f).coerceAtMost(720f)
+                    )
+                )
+            },
+            onDelete = ::deleteSelectedFloatingBox,
+            onDismiss = { showFloatingBoxSheet = false }
         )
     }
 
@@ -983,6 +1137,7 @@ fun DocxWorkspaceScreen(
                             isDark = isDark,
                             reduceTransparency = a11y.reduceTransparency,
                             selectionStyle = selectionStyle,
+                            hasSelectedFloatingBox = selectedBoxIdForHighlight != null && activeFloatingBoxSpec != null,
                             showFindReplace = showFindReplace,
                             onDone = ::finishEditingToViewPage,
                             onFormatCommand = { cmd, value ->
@@ -990,6 +1145,8 @@ fun DocxWorkspaceScreen(
                                 webViewRef?.evaluateJavascript("window.paperlyFormat('$cmd', $arg);", null)
                             },
                             onOpenTypographySheet = { showStyleSheet = true },
+                            onInsertFloatingTextBox = { insertNewFloatingTextBox() },
+                            onEditSelectedFloatingBox = { showFloatingBoxSheet = true },
                             onInsertImage = {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -1273,6 +1430,17 @@ fun DocxWorkspaceScreen(
                                         },
                                         onSelectionStateJson = ::updateSelectionFromBridge,
                                         onBatchPatchJson = ::applyBatchFromBridge,
+                                        selectedFloatingBoxId = selectedBoxIdForHighlight,
+                                        onFloatingBoxSelected = { boxId -> selectFloatingBoxById(boxId, openSheet = true) },
+                                        onFloatingBoxMoved = { boxId, xPt, yPt ->
+                                            commitFloatingBoxMoveOrResize(boxId, xPt, yPt, null, null)
+                                        },
+                                        onFloatingBoxResized = { boxId, wPt, hPt ->
+                                            commitFloatingBoxMoveOrResize(boxId, null, null, wPt, hPt)
+                                        },
+                                        onFloatingBoxCleared = {
+                                            selectedBoxIdForHighlight = null
+                                        },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -1324,10 +1492,13 @@ private fun DocxEditFloatingToolbar(
     isDark: Boolean,
     reduceTransparency: Boolean,
     selectionStyle: SelectionStyleState,
+    hasSelectedFloatingBox: Boolean,
     showFindReplace: Boolean,
     onDone: () -> Unit,
     onFormatCommand: (cmd: String, value: String?) -> Unit,
     onOpenTypographySheet: () -> Unit,
+    onInsertFloatingTextBox: () -> Unit,
+    onEditSelectedFloatingBox: () -> Unit,
     onInsertImage: () -> Unit,
     onInsertSignature: () -> Unit,
     onInsertTable: () -> Unit,
@@ -1506,6 +1677,24 @@ private fun DocxEditFloatingToolbar(
                     Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, contentDescription = "Indent")
                 }
 
+                if (hasSelectedFloatingBox) {
+                    FilterChip(
+                        selected = true,
+                        onClick = onEditSelectedFloatingBox,
+                        leadingIcon = {
+                            Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Style Box") },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("docx_edit_textbox_chip")
+                    )
+                }
+
+                IconButton(
+                    onClick = onInsertFloatingTextBox,
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("docx_insert_textbox_button")
+                ) {
+                    Icon(Icons.Default.AddBox, contentDescription = "Insert Floating Text Box")
+                }
                 IconButton(
                     onClick = onInsertImage,
                     modifier = Modifier.minimumInteractiveComponentSize().testTag("docx_insert_image_button")
@@ -1737,7 +1926,11 @@ private fun DocxBottomActionItem(
 private class DocxJsBridge(
     private val isEditableProvider: () -> Boolean,
     private val onSelectionState: (String) -> Unit,
-    private val onBatchPatch: (String, Boolean) -> Unit
+    private val onBatchPatch: (String, Boolean) -> Unit,
+    private val onFloatingBoxSelected: (String) -> Unit,
+    private val onFloatingBoxMoved: (String, Float, Float) -> Unit,
+    private val onFloatingBoxResized: (String, Float, Float) -> Unit,
+    private val onFloatingBoxCleared: () -> Unit
 ) {
     @JavascriptInterface
     fun onSelectionState(json: String) {
@@ -1747,6 +1940,26 @@ private class DocxJsBridge(
     @JavascriptInterface
     fun onBatchPatch(json: String, pushUndo: Boolean) {
         if (isEditableProvider()) onBatchPatch.invoke(json, pushUndo)
+    }
+
+    @JavascriptInterface
+    fun onFloatingBoxSelected(boxId: String) {
+        if (isEditableProvider()) onFloatingBoxSelected.invoke(boxId)
+    }
+
+    @JavascriptInterface
+    fun onFloatingBoxMoved(boxId: String, xPt: Double, yPt: Double) {
+        if (isEditableProvider()) onFloatingBoxMoved.invoke(boxId, xPt.toFloat(), yPt.toFloat())
+    }
+
+    @JavascriptInterface
+    fun onFloatingBoxResized(boxId: String, wPt: Double, hPt: Double) {
+        if (isEditableProvider()) onFloatingBoxResized.invoke(boxId, wPt.toFloat(), hPt.toFloat())
+    }
+
+    @JavascriptInterface
+    fun onFloatingBoxCleared() {
+        if (isEditableProvider()) onFloatingBoxCleared.invoke()
     }
 }
 
@@ -1766,6 +1979,11 @@ private fun DocxWebPageViewer(
     onScrollMetricsChanged: (scrollY: Int, contentHeightPx: Int, viewWidthPx: Int, viewHeightPx: Int) -> Unit,
     onSelectionStateJson: (String) -> Unit,
     onBatchPatchJson: (String, Boolean) -> Unit,
+    selectedFloatingBoxId: String? = null,
+    onFloatingBoxSelected: (String) -> Unit = {},
+    onFloatingBoxMoved: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onFloatingBoxResized: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onFloatingBoxCleared: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var baseScale by remember { mutableFloatStateOf(0f) }
@@ -1778,6 +1996,11 @@ private fun DocxWebPageViewer(
     val latestOnScrollRestored by rememberUpdatedState(onScrollRestored)
     val latestOnSelection by rememberUpdatedState(onSelectionStateJson)
     val latestOnBatch by rememberUpdatedState(onBatchPatchJson)
+    val latestSelectedBoxId by rememberUpdatedState(selectedFloatingBoxId)
+    val latestOnBoxSelected by rememberUpdatedState(onFloatingBoxSelected)
+    val latestOnBoxMoved by rememberUpdatedState(onFloatingBoxMoved)
+    val latestOnBoxResized by rememberUpdatedState(onFloatingBoxResized)
+    val latestOnBoxCleared by rememberUpdatedState(onFloatingBoxCleared)
 
     fun reportScrollMetrics(view: WebView) {
         @Suppress("DEPRECATION")
@@ -1813,7 +2036,11 @@ private fun DocxWebPageViewer(
                     DocxJsBridge(
                         isEditableProvider = { latestEditable },
                         onSelectionState = { latestOnSelection(it) },
-                        onBatchPatch = { json, undoFlag -> latestOnBatch(json, undoFlag) }
+                        onBatchPatch = { json, undoFlag -> latestOnBatch(json, undoFlag) },
+                        onFloatingBoxSelected = { id -> post { latestOnBoxSelected(id) } },
+                        onFloatingBoxMoved = { id, x, y -> post { latestOnBoxMoved(id, x, y) } },
+                        onFloatingBoxResized = { id, w, h -> post { latestOnBoxResized(id, w, h) } },
+                        onFloatingBoxCleared = { post { latestOnBoxCleared() } }
                     ),
                     "PaperlyBridge"
                 )
@@ -1907,6 +2134,10 @@ private fun DocxWebPageViewer(
                             latestRestoreScrollY?.let { sy ->
                                 v.scrollTo(0, sy.coerceAtLeast(0))
                                 latestOnScrollRestored()
+                            }
+                            if (latestEditable && !latestSelectedBoxId.isNullOrBlank()) {
+                                val quoted = JSONObject.quote(latestSelectedBoxId)
+                                v.evaluateJavascript("window.paperlySelectFloatingBox && window.paperlySelectFloatingBox($quoted);", null)
                             }
                             reportScrollMetrics(v)
                         }

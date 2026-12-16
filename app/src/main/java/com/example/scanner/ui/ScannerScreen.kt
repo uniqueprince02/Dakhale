@@ -7,26 +7,51 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.OperationProgress
 import com.example.scanner.camera.ScannerCameraStepScreen
+import com.example.scanner.model.CameraAccessState
 import com.example.scanner.model.ScannerStep
 import com.example.scanner.viewmodel.ScannerViewModel
 import com.example.ui.components.AppMessage
@@ -54,6 +79,12 @@ fun DocumentScannerScreen(
     var mlkitAttemptedThisOpen by remember { mutableStateOf(false) }
     var showGoogleScannerDisclosure by remember { mutableStateOf(false) }
     var googleScannerFallbackActive by remember { mutableStateOf(false) }
+
+    val needsEngineChoice = (uiState.step == ScannerStep.PRE_PERMISSION || uiState.step == ScannerStep.CAMERA) &&
+        uiState.cameraAccessState == CameraAccessState.READY &&
+        !settings.hasChosenScannerEngine &&
+        uiState.pages.isEmpty() &&
+        pendingImportUris.isEmpty()
 
     val mlkitLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -101,9 +132,17 @@ fun DocumentScannerScreen(
         }
     }
 
-    // Optional Google ML Kit Document Scanner launch (OFF by default, with automatic offline fallback)
-    LaunchedEffect(settings.scannerUseGoogleScanner, uiState.isDetectorReady, mlkitAttemptedThisOpen) {
-        if (settings.scannerUseGoogleScanner &&
+    // Optional Google ML Kit Document Scanner launch (only after engine is chosen & camera permission granted)
+    LaunchedEffect(
+        settings.hasChosenScannerEngine,
+        settings.scannerUseGoogleScanner,
+        uiState.cameraAccessState,
+        uiState.isDetectorReady,
+        mlkitAttemptedThisOpen
+    ) {
+        if (settings.hasChosenScannerEngine &&
+            settings.scannerUseGoogleScanner &&
+            uiState.cameraAccessState == CameraAccessState.READY &&
             !googleScannerFallbackActive &&
             uiState.isDetectorReady &&
             !mlkitAttemptedThisOpen &&
@@ -214,6 +253,7 @@ fun DocumentScannerScreen(
                     watermarkEnabled = settings.watermarkScansAndCollages,
                     onToggleWatermark = toggleWatermark,
                     useGoogleScanner = settings.scannerUseGoogleScanner,
+                    pauseLiveCamera = needsEngineChoice,
                     onSelectScannerEngine = { useGoogle ->
                         if (!useGoogle) {
                             mainVm.setScannerUseGoogleScanner(false)
@@ -331,6 +371,18 @@ fun DocumentScannerScreen(
             )
         }
 
+        if (needsEngineChoice) {
+            ScannerEngineChooserDialog(
+                initialUseGoogle = settings.scannerUseGoogleScanner,
+                onConfirm = { useGoogle ->
+                    googleScannerFallbackActive = false
+                    mlkitAttemptedThisOpen = false
+                    mainVm.chooseScannerEngine(useGoogle)
+                },
+                onDismiss = handleExitRequest
+            )
+        }
+
         if (uiState.isBusy) {
             ProgressOverlayDialog(
                 progress = OperationProgress(
@@ -341,6 +393,148 @@ fun DocumentScannerScreen(
                 ),
                 onCancel = { scannerVm.cancelActiveTask() }
             )
+        }
+    }
+}
+
+@Composable
+private fun ScannerEngineChooserDialog(
+    initialUseGoogle: Boolean,
+    onConfirm: (useGoogle: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedGoogle by remember { mutableStateOf(initialUseGoogle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.DocumentScanner,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Choose Scanner Engine",
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pick how you want to scan documents. You can change this anytime in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                ScannerEngineOptionCard(
+                    title = "Paperly (offline)",
+                    description = "Stays 100% on-device. Edge detection, filters, and offline capture.",
+                    icon = Icons.Outlined.Lock,
+                    selected = !selectedGoogle,
+                    onClick = { selectedGoogle = false },
+                    modifier = Modifier.testTag("scanner_engine_choice_paperly")
+                )
+
+                ScannerEngineOptionCard(
+                    title = "Google scanner",
+                    description = "Uses Google Play services on this device (may download module first time).",
+                    icon = Icons.Outlined.CloudDownload,
+                    selected = selectedGoogle,
+                    onClick = { selectedGoogle = true },
+                    modifier = Modifier.testTag("scanner_engine_choice_google")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedGoogle) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("scanner_engine_choice_continue")
+            ) {
+                Text("Continue")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ScannerEngineOptionCard(
+    title: String,
+    description: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

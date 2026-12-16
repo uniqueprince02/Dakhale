@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 7
+    const val CURRENT_SCHEMA_VERSION = 8
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -121,6 +121,16 @@ object SettingsMigrationEngine {
             mutable.putIfAbsent("hasSeenGoogleScannerDisclosure", JsonPrimitive(false))
             mutable["schemaVersion"] = JsonPrimitive(7)
             currentVersion = 7
+            didChange = true
+        }
+
+        // v7 -> v8: Track whether user has explicitly chosen scanner engine after camera permission
+        if (currentVersion < 8) {
+            val alreadyPickedGoogle = (mutable["scannerUseGoogleScanner"]?.jsonPrimitive?.content == "true") ||
+                (mutable["hasSeenGoogleScannerDisclosure"]?.jsonPrimitive?.content == "true")
+            mutable.putIfAbsent("hasChosenScannerEngine", JsonPrimitive(alreadyPickedGoogle))
+            mutable["schemaVersion"] = JsonPrimitive(8)
+            currentVersion = 8
             didChange = true
         }
 

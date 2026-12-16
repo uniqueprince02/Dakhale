@@ -2705,7 +2705,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw IllegalArgumentException("Please select a valid PDF file.")
             }
             val src = fileHelper.copyUriToTempFile(uri, info.name)
-            val blocks = pdfService.extractPdfToRichBlocks(src) { page, total ->
+            val mediaDir = File(fileHelper.workspaceDir(), "pdf_word_media_${System.currentTimeMillis()}").apply { mkdirs() }
+            val blocks = pdfService.extractPdfToRichBlocks(
+                pdfFile = src,
+                imageOutputDir = mediaDir
+            ) { page, total ->
                 update("Extracting page $page/$total...", (page.toFloat() / total.coerceAtLeast(1)) * 0.85f)
             }
             update("Generating Word (.docx)...", 0.92f)
@@ -2876,7 +2880,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setScannerUseGoogleScanner(enabled: Boolean) = viewModelScope.launch {
-        prefsRepo.updateSettings { it.copy(scannerUseGoogleScanner = enabled) }
+        prefsRepo.updateSettings {
+            it.copy(
+                scannerUseGoogleScanner = enabled,
+                hasChosenScannerEngine = true
+            )
+        }
+    }
+
+    fun chooseScannerEngine(useGoogle: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings {
+            it.copy(
+                scannerUseGoogleScanner = useGoogle,
+                hasChosenScannerEngine = true,
+                hasSeenGoogleScannerDisclosure = it.hasSeenGoogleScannerDisclosure || useGoogle
+            )
+        }
     }
 
     fun markGoogleScannerDisclosureSeen() = viewModelScope.launch {

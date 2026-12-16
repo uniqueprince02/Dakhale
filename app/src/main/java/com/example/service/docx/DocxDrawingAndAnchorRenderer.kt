@@ -19,7 +19,8 @@ internal data class DocxAnchorContext(
     val marginLeftPt: Float,
     val marginRightPt: Float,
     val marginTopPt: Float,
-    val inHeaderOrFooter: Boolean = false
+    val inHeaderOrFooter: Boolean = false,
+    val editable: Boolean = false
 )
 
 internal data class DocxRelInfo(
@@ -32,6 +33,7 @@ internal object DocxDrawingAndAnchorRenderer {
     fun renderDrawing(
         drawing: Element,
         ctx: DocxAnchorContext,
+        boxId: String? = null,
         txbxRenderer: (Element) -> String
     ): String {
         val anchor = findFirstChild(drawing, "wp:anchor")
@@ -48,7 +50,7 @@ internal object DocxDrawingAndAnchorRenderer {
             return renderGroupedDrawing(container, anchor, wgp, ctx, txbxRenderer)
         }
         if (blip == null && (txbx != null || wsp != null)) {
-            return renderDrawingShapeOrTextBox(container, anchor, wsp, txbx, ctx, txbxRenderer)
+            return renderDrawingShapeOrTextBox(container, anchor, wsp, txbx, ctx, boxId, txbxRenderer)
         }
 
         val rId = blip?.getAttribute("r:embed")?.ifBlank { blip.getAttribute("r:link") }
@@ -113,7 +115,7 @@ internal object DocxDrawingAndAnchorRenderer {
         for (i in 0 until wgp.childNodes.length) {
             val child = wgp.childNodes.item(i) as? Element ?: continue
             if (child.tagName == "wps:wsp") {
-                sb.append(renderDrawingShapeOrTextBox(child, null, child, findFirstDescendant(child, "w:txbxContent"), ctx, txbxRenderer))
+                sb.append(renderDrawingShapeOrTextBox(child, null, child, findFirstDescendant(child, "w:txbxContent"), ctx, null, txbxRenderer))
             }
         }
         sb.append("</div>")
@@ -126,13 +128,16 @@ internal object DocxDrawingAndAnchorRenderer {
         wsp: Element?,
         txbx: Element?,
         ctx: DocxAnchorContext,
+        boxId: String?,
         txbxRenderer: (Element) -> String
     ): String {
         val extent = findFirstChild(container, "wp:extent")
         val spPr = wsp?.let { findFirstChild(it, "wps:spPr") }
-        val spExt = spPr?.let { findFirstChild(it, "a:xfrm") }?.let { findFirstChild(it, "a:ext") }
+        val spXfrm = spPr?.let { findFirstChild(it, "a:xfrm") }
+        val spExt = spXfrm?.let { findFirstChild(it, "a:ext") }
         val widthPt = (extent?.getAttribute("cx") ?: spExt?.getAttribute("cx"))?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 140f
         val heightPt = (extent?.getAttribute("cy") ?: spExt?.getAttribute("cy"))?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 36f
+        val rotDeg = spXfrm?.getAttribute("rot")?.toDoubleOrNull()?.div(60000.0)?.toFloat() ?: 0f
         val prst = spPr?.let { findFirstChild(it, "a:prstGeom") }?.getAttribute("prst").orEmpty()
 
         val fillHex = spPr?.let { findFirstChild(it, "a:solidFill") }?.let { resolveDrawingColor(it, ctx.theme) }
@@ -143,22 +148,46 @@ internal object DocxDrawingAndAnchorRenderer {
             findFirstChild(lnEl, "a:solidFill")?.let { resolveDrawingColor(it, ctx.theme) } ?: "#222222"
         } else null
 
+        val offsetHPt = anchor?.let { findFirstChild(it, "wp:positionH") }?.let { findFirstChild(it, "wp:posOffset") }
+            ?.textContent?.trim()?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 0f
+        val offsetVPt = anchor?.let { findFirstChild(it, "wp:positionV") }?.let { findFirstChild(it, "wp:posOffset") }
+            ?.textContent?.trim()?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 0f
+
         val placement = if (anchor != null) computeAnchorPlacementCss(anchor, widthPt, heightPt, ctx) else "display:inline-block;vertical-align:middle;"
         val radius = when {
-            prst.equals("ellipse", true) -> "border-radius:50%;"
-            prst.equals("roundRect", true) -> "border-radius:6pt;"
+            prst.equals("ellipse", true) -> "border-radius:999pt;"
+            prst.equals("roundRect", true) -> "border-radius:8pt;"
             else -> ""
         }
+        val isInteractiveBox = ctx.editable && boxId != null && !ctx.inHeaderOrFooter
         val boxCss = buildString {
             append(placement)
             append("width:${"%.1f".format(Locale.US, widthPt)}pt;min-height:${"%.1f".format(Locale.US, heightPt)}pt;")
             if (fillHex != null) append("background-color:$fillHex;")
             if (lnHex != null) append("border:${"%.1f".format(Locale.US, lnWidthPt)}pt solid $lnHex;")
             append(radius)
-            append("padding:2pt 4pt;box-sizing:border-box;")
+            if (rotDeg != 0f) append("transform:rotate(${"%.1f".format(Locale.US, rotDeg)}deg);transform-origin:center center;")
+            append("padding:4pt 6pt;box-sizing:border-box;")
+            if (isInteractiveBox) {
+                append("touch-action:none;user-select:none;-webkit-user-select:none;cursor:move;")
+            }
         }
         val inner = if (txbx != null) txbxRenderer(txbx) else ""
-        return "<div style=\"$boxCss\">$inner</div>"
+        val editAttrs = if (isInteractiveBox) {
+            " data-floating-box-id=\"$boxId\" contenteditable=\"false\" " +
+                "data-box-x=\"${"%.1f".format(Locale.US, offsetHPt)}\" " +
+                "data-box-y=\"${"%.1f".format(Locale.US, offsetVPt)}\" " +
+                "data-box-w=\"${"%.1f".format(Locale.US, widthPt)}\" " +
+                "data-box-h=\"${"%.1f".format(Locale.US, heightPt)}\" " +
+                "data-box-rot=\"${"%.1f".format(Locale.US, rotDeg)}\""
+        } else ""
+        val resizeGrip = if (isInteractiveBox) {
+            "<span data-box-resize-handle=\"1\" contenteditable=\"false\" " +
+                "style=\"display:none;position:absolute;right:-6pt;bottom:-6pt;width:14pt;height:14pt;" +
+                "border-radius:7pt;background:#C4501B;border:1.5pt solid #FFFFFF;" +
+                "box-shadow:0 1px 4px rgba(0,0,0,0.35);cursor:nwse-resize;touch-action:none;\"></span>"
+        } else ""
+        return "<div$editAttrs style=\"$boxCss\">$inner$resizeGrip</div>"
     }
 
     private fun computeAnchorPlacementCss(
@@ -214,8 +243,8 @@ internal object DocxDrawingAndAnchorRenderer {
                     alignV == "bottom" && heightPt != null -> append("bottom:0pt;")
                     offsetVPt != null -> {
                         val topVal = when (relFromV) {
-                            "page" -> (offsetVPt - (if (ctx.inHeaderOrFooter) ctx.marginTopPt * 0.25f else ctx.marginTopPt)).coerceAtLeast(-20f)
-                            else -> offsetVPt.coerceIn(-36f, 260f)
+                            "page" -> (offsetVPt - (if (ctx.inHeaderOrFooter) ctx.marginTopPt * 0.25f else ctx.marginTopPt)).coerceIn(-24f, ctx.pageHeightPt)
+                            else -> offsetVPt.coerceIn(-400f, ctx.pageHeightPt)
                         }
                         append("top:${"%.1f".format(Locale.US, topVal)}pt;")
                     }

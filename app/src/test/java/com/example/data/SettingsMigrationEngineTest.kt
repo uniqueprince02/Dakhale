@@ -44,5 +44,41 @@ class SettingsMigrationEngineTest {
         )
         assertTrue(reEncoded.contains("\"customFuturePluginFlag\":\"keep_me_safe\""))
         assertTrue(reEncoded.contains("\"autoCheckUpdatesOnLaunch\":true"))
+        assertFalse(result.settings.hasChosenScannerEngine)
+    }
+
+    @Test
+    fun migrateRawSettings_v7ToV8SetsHasChosenScannerEngineBasedOnPriorGoogleUsage() {
+        val freshV7Json = """
+            {
+              "schemaVersion": 7,
+              "scannerUseGoogleScanner": false,
+              "hasSeenGoogleScannerDisclosure": false
+            }
+        """.trimIndent()
+        val freshResult = SettingsMigrationEngine.migrateRawSettings(freshV7Json)
+        assertTrue(freshResult.didMigrate)
+        assertEquals(8, freshResult.settings.schemaVersion)
+        assertFalse(freshResult.settings.hasChosenScannerEngine)
+
+        val googleV7Json = """
+            {
+              "schemaVersion": 7,
+              "scannerUseGoogleScanner": true,
+              "hasSeenGoogleScannerDisclosure": true
+            }
+        """.trimIndent()
+        val googleResult = SettingsMigrationEngine.migrateRawSettings(googleV7Json)
+        assertTrue(googleResult.didMigrate)
+        assertEquals(8, googleResult.settings.schemaVersion)
+        assertTrue(googleResult.settings.hasChosenScannerEngine)
+    }
+
+    @Test
+    fun appSettings_newUserDefaultsRequirePostPermissionScannerEngineChoice() {
+        val defaults = com.example.model.AppSettings()
+        assertFalse(defaults.hasChosenScannerEngine)
+        assertFalse(defaults.scannerUseGoogleScanner)
+        assertFalse(defaults.hasSeenGoogleScannerDisclosure)
     }
 }

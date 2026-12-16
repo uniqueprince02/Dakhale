@@ -187,6 +187,7 @@ fun ScannerCameraStepScreen(
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
     useGoogleScanner: Boolean = false,
+    pauseLiveCamera: Boolean = false,
     onSelectScannerEngine: (Boolean) -> Unit = {},
     onPersistCategoryMode: (ScanCategoryMode) -> Unit = {},
     onPersistFlashMode: (ScanFlashMode) -> Unit = {},
@@ -284,26 +285,33 @@ fun ScannerCameraStepScreen(
         }
 
         CameraAccessState.READY -> {
-            LiveCameraCaptureView(
-                uiState = uiState,
-                scannerVm = scannerVm,
-                watermarkEnabled = watermarkEnabled,
-                onToggleWatermark = onToggleWatermark,
-                useGoogleScanner = useGoogleScanner,
-                onSelectScannerEngine = onSelectScannerEngine,
-                onPersistCategoryMode = onPersistCategoryMode,
-                onPersistFlashMode = onPersistFlashMode,
-                onPersistAutoCapture = onPersistAutoCapture,
-                onPickFromGallery = {
-                    galleryLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                onShutterHaptic = {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                },
-                onClose = onClose
-            )
+            if (pauseLiveCamera) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF12100F)
+                ) {}
+            } else {
+                LiveCameraCaptureView(
+                    uiState = uiState,
+                    scannerVm = scannerVm,
+                    watermarkEnabled = watermarkEnabled,
+                    onToggleWatermark = onToggleWatermark,
+                    useGoogleScanner = useGoogleScanner,
+                    onSelectScannerEngine = onSelectScannerEngine,
+                    onPersistCategoryMode = onPersistCategoryMode,
+                    onPersistFlashMode = onPersistFlashMode,
+                    onPersistAutoCapture = onPersistAutoCapture,
+                    onPickFromGallery = {
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onShutterHaptic = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    },
+                    onClose = onClose
+                )
+            }
         }
     }
 }

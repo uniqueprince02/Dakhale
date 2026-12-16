@@ -68,7 +68,7 @@ enum class HomeSortField(val label: String) {
 
 @Serializable
 data class AppSettings(
-    val schemaVersion: Int = 7,
+    val schemaVersion: Int = 8,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val matchWallpaperUpdateColors: Boolean = true,
@@ -91,6 +91,7 @@ data class AppSettings(
     val hideProtectedPdfsInRecentsAndScreenshots: Boolean = true,
     val scannerUseGoogleScanner: Boolean = false,
     val hasSeenGoogleScannerDisclosure: Boolean = false,
+    val hasChosenScannerEngine: Boolean = false,
     val scannerLastCategoryMode: String = "AUTO",
     val scannerLastFilterType: String = "AUTO_ENHANCE",
     val scannerLastFlashMode: String = "OFF",
@@ -290,6 +291,17 @@ data class PdfMetadataInfo(
 enum class BlockAlignment { START, CENTER, END }
 enum class RichBlockType { PARAGRAPH, HEADING_1, HEADING_2, HEADING_3, BULLET_ITEM, NUMBERED_ITEM, BLOCKQUOTE, HORIZONTAL_RULE, TABLE, IMAGE }
 
+data class RichRun(
+    val text: String,
+    val isBold: Boolean = false,
+    val isItalic: Boolean = false,
+    val isUnderline: Boolean = false,
+    val isStrikethrough: Boolean = false,
+    val textColorHex: String? = null,
+    val fontSizeSp: Int? = null,
+    val fontFamilyName: String? = null
+)
+
 data class RichBlock(
     val id: String = UUID.randomUUID().toString(),
     val type: RichBlockType = RichBlockType.PARAGRAPH,
@@ -308,7 +320,17 @@ data class RichBlock(
     val imagePath: String? = null,
     val imageWidthPercent: Int = 85,
     val imageRotationDeg: Int = 0,
-    val isSignature: Boolean = false
+    val isSignature: Boolean = false,
+    val rightAlignedText: String? = null,
+    val bottomBorderHex: String? = null,
+    val spaceBeforePt: Float? = null,
+    val spaceAfterPt: Float? = null,
+    val lineSpacingMult: Float? = null,
+    val indentLeftPt: Float? = null,
+    val tabStopRightPt: Float? = null,
+    val pageMarginPt: Float? = null,
+    val hasPageBreakBefore: Boolean = false,
+    val runs: List<RichRun> = emptyList()
 )
 
 // --- Spreadsheet Models ---

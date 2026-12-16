@@ -217,6 +217,7 @@ class DocxService {
                         var pColorHex = baseStyle.colorHex ?: "#1F1A17"
                         var pFontFamily = mapCssFontToFamilyName(baseStyle.rawFontName ?: baseStyle.fontFamilyCss)
                         var pFontSizeSp = baseStyle.fontSizePt?.roundToInt() ?: 16
+                        var hasExplicitFontSize = baseStyle.fontSizePt != null
                         var pHighlightHex: String? = null
                         var pLinkUrl: String? = null
                         val extractedImages = mutableListOf<RichBlock>()
@@ -244,7 +245,8 @@ class DocxService {
                                     pColorHex = it
                                 }
                                 findFirstChild(rp, "w:sz")?.getAttribute("w:val")?.toFloatOrNull()?.div(2f)?.roundToInt()?.let {
-                                    pFontSizeSp = it.coerceIn(10, 36)
+                                    pFontSizeSp = it.coerceIn(8, 36)
+                                    hasExplicitFontSize = true
                                 }
                                 findFirstChild(rp, "w:rFonts")?.let { rf ->
                                     val fontName = DocxThemeAndStyleResolver.resolveFontName(rf, theme)
@@ -416,11 +418,15 @@ class DocxService {
                             hasNumPr && !isBulletList -> RichBlockType.NUMBERED_ITEM
                             else -> RichBlockType.PARAGRAPH
                         }
-                        val defaultFontSp = when (type) {
-                            RichBlockType.HEADING_1 -> 24
-                            RichBlockType.HEADING_2 -> 20
-                            RichBlockType.HEADING_3 -> 18
-                            else -> pFontSizeSp
+                        val defaultFontSp = if (hasExplicitFontSize) {
+                            pFontSizeSp
+                        } else {
+                            when (type) {
+                                RichBlockType.HEADING_1 -> 24
+                                RichBlockType.HEADING_2 -> 20
+                                RichBlockType.HEADING_3 -> 18
+                                else -> pFontSizeSp
+                            }
                         }
                         blocks.add(
                             RichBlock(
@@ -503,6 +509,11 @@ class DocxService {
 
             fun putXml(path: String, content: String) = putEntry(path, content.toByteArray(Charsets.UTF_8))
 
+            val resolvedMarginPt = blocks.firstNotNullOfOrNull { it.pageMarginPt }
+                ?: if (blocks.any { it.spaceAfterPt != null || it.bottomBorderHex != null || it.rightAlignedText != null }) 42f else 54f
+            val marginTwips = (resolvedMarginPt * 20f).roundToInt().coerceIn(480, 1440)
+            val printableWidthTwips = (11906 - marginTwips * 2).coerceAtLeast(6000)
+
             putXml(
                 "[Content_Types].xml",
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -514,6 +525,7 @@ class DocxService {
   <Default Extension="jpeg" ContentType="image/jpeg"/>
   <Default Extension="webp" ContentType="image/webp"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>"""
             )
 
@@ -525,18 +537,55 @@ class DocxService {
 </Relationships>"""
             )
 
-            if (mediaItems.isNotEmpty()) {
-                val relsXml = buildString {
-                    append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-                    append("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
-                    for (m in mediaItems) {
-                        append("""<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${m.targetRel}"/>""")
-                    }
-                    append("</Relationships>")
-                }
-                putXml("word/_rels/document.xml.rels", relsXml)
+            putXml(
+                "word/styles.xml",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="80" w:after="40"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="80" w:after="30"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="60" w:after="20"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>
+</w:styles>"""
+            )
+
+            val relsXml = buildString {
+                append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+                append("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+                append("""<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""")
                 for (m in mediaItems) {
-                    putEntry(m.entryName, m.bytes)
+                    append("""<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${m.targetRel}"/>""")
+                }
+                append("</Relationships>")
+            }
+            putXml("word/_rels/document.xml.rels", relsXml)
+            for (m in mediaItems) {
+                putEntry(m.entryName, m.bytes)
+            }
+
+            fun buildRunPropertiesXml(
+                fontFamily: String,
+                bold: Boolean,
+                italic: Boolean,
+                underline: Boolean,
+                strike: Boolean,
+                colorHex: String,
+                fontSizeSp: Int,
+                highlightHex: String?
+            ): String = buildString {
+                val cleanColor = colorHex.removePrefix("#").takeIf { it.length == 6 } ?: "1F1A17"
+                val cleanHighlight = highlightHex?.removePrefix("#")?.takeIf { it.length == 6 }
+                val wordFont = familyNameToWordFont(fontFamily)
+                val szHalfPt = (fontSizeSp * 2).coerceIn(16, 96)
+                append("<w:rFonts w:ascii=\"$wordFont\" w:hAnsi=\"$wordFont\" w:cs=\"$wordFont\"/>")
+                if (bold) append("<w:b/>")
+                if (italic) append("<w:i/>")
+                if (underline) append("<w:u w:val=\"single\"/>")
+                if (strike) append("<w:strike/>")
+                append("<w:color w:val=\"$cleanColor\"/>")
+                append("<w:sz w:val=\"$szHalfPt\"/><w:szCs w:val=\"$szHalfPt\"/>")
+                if (cleanHighlight != null) {
+                    append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"$cleanHighlight\"/>")
                 }
             }
 
@@ -580,38 +629,76 @@ class DocxService {
                         }
                         append("</w:tbl>")
                     } else if (block.type == RichBlockType.HORIZONTAL_RULE) {
-                        append("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"C4501B\"/></w:pBdr></w:pPr></w:p>")
+                        val ruleColor = block.bottomBorderHex?.removePrefix("#")?.takeIf { it.length == 6 } ?: "C4501B"
+                        append("<w:p><w:pPr><w:spacing w:before=\"40\" w:after=\"60\"/><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"$ruleColor\"/></w:pBdr></w:pPr></w:p>")
                     } else {
                         val styleXml = when (block.type) {
                             RichBlockType.HEADING_1 -> "<w:pStyle w:val=\"Heading1\"/>"
                             RichBlockType.HEADING_2 -> "<w:pStyle w:val=\"Heading2\"/>"
                             RichBlockType.HEADING_3 -> "<w:pStyle w:val=\"Heading3\"/>"
                             RichBlockType.BLOCKQUOTE -> "<w:ind w:left=\"720\"/>"
-                            else -> ""
+                            else -> if (block.indentLeftPt != null && block.indentLeftPt > 0f) {
+                                "<w:ind w:left=\"${(block.indentLeftPt * 20f).roundToInt()}\"/>"
+                            } else ""
                         }
+                        val bdrXml = block.bottomBorderHex?.removePrefix("#")?.takeIf { it.length == 6 }?.let { hex ->
+                            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"2\" w:color=\"$hex\"/></w:pBdr>"
+                        }.orEmpty()
+                        val tabsXml = if (!block.rightAlignedText.isNullOrBlank()) {
+                            val rightPos = block.tabStopRightPt?.let { (it * 20f).roundToInt().coerceIn(2400, printableWidthTwips) }
+                                ?: printableWidthTwips
+                            "<w:tabs><w:tab w:val=\"right\" w:pos=\"$rightPos\"/></w:tabs>"
+                        } else ""
+                        val spacingXml = if (block.spaceBeforePt != null || block.spaceAfterPt != null || block.lineSpacingMult != null) {
+                            val beforeTwips = ((block.spaceBeforePt ?: 0f) * 20f).roundToInt().coerceIn(0, 600)
+                            val afterTwips = ((block.spaceAfterPt ?: 3f) * 20f).roundToInt().coerceIn(0, 600)
+                            val lineVal = ((block.lineSpacingMult ?: 1.15f) * 240f).roundToInt().coerceIn(220, 480)
+                            "<w:spacing w:before=\"$beforeTwips\" w:after=\"$afterTwips\" w:line=\"$lineVal\" w:lineRule=\"auto\"/>"
+                        } else ""
+                        val pageBreakXml = if (block.hasPageBreakBefore) "<w:pageBreakBefore/>" else ""
+
                         val prefix = when (block.type) {
                             RichBlockType.BULLET_ITEM -> "• "
                             RichBlockType.NUMBERED_ITEM -> "${idx + 1}. "
                             else -> ""
                         }
-                        val cleanColor = block.textColorHex.removePrefix("#").takeIf { it.length == 6 } ?: "1F1A17"
-                        val cleanHighlight = block.highlightColorHex?.removePrefix("#")?.takeIf { it.length == 6 }
-                        val wordFont = familyNameToWordFont(block.fontFamilyName)
-                        val szHalfPt = (block.fontSizeSp * 2).coerceIn(16, 96)
-                        val rPr = buildString {
-                            append("<w:rFonts w:ascii=\"$wordFont\" w:hAnsi=\"$wordFont\" w:cs=\"$wordFont\"/>")
-                            if (block.isBold || block.type == RichBlockType.HEADING_1 || block.type == RichBlockType.HEADING_2) append("<w:b/>")
-                            if (block.isItalic || block.type == RichBlockType.BLOCKQUOTE) append("<w:i/>")
-                            if (block.isUnderline) append("<w:u w:val=\"single\"/>")
-                            if (block.isStrikethrough) append("<w:strike/>")
-                            append("<w:color w:val=\"$cleanColor\"/>")
-                            append("<w:sz w:val=\"$szHalfPt\"/>")
-                            if (cleanHighlight != null) {
-                                append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"$cleanHighlight\"/>")
+                        val baseBold = block.isBold || block.type == RichBlockType.HEADING_1 || block.type == RichBlockType.HEADING_2
+                        val baseItalic = block.isItalic || block.type == RichBlockType.BLOCKQUOTE
+                        val rPr = buildRunPropertiesXml(
+                            fontFamily = block.fontFamilyName,
+                            bold = baseBold,
+                            italic = baseItalic,
+                            underline = block.isUnderline,
+                            strike = block.isStrikethrough,
+                            colorHex = block.textColorHex,
+                            fontSizeSp = block.fontSizeSp,
+                            highlightHex = block.highlightColorHex
+                        )
+                        append("<w:p><w:pPr>$styleXml$pageBreakXml$bdrXml$tabsXml$spacingXml$alignXml</w:pPr>")
+                        if (block.runs.isNotEmpty() && block.type == RichBlockType.PARAGRAPH) {
+                            if (prefix.isNotEmpty()) {
+                                append("<w:r><w:rPr>$rPr</w:rPr><w:t xml:space=\"preserve\">${escapeXml(prefix)}</w:t></w:r>")
                             }
+                            for (run in block.runs) {
+                                val runRPr = buildRunPropertiesXml(
+                                    fontFamily = run.fontFamilyName ?: block.fontFamilyName,
+                                    bold = run.isBold,
+                                    italic = run.isItalic,
+                                    underline = run.isUnderline || block.isUnderline,
+                                    strike = run.isStrikethrough || block.isStrikethrough,
+                                    colorHex = run.textColorHex ?: block.textColorHex,
+                                    fontSizeSp = run.fontSizeSp ?: block.fontSizeSp,
+                                    highlightHex = block.highlightColorHex
+                                )
+                                append("<w:r><w:rPr>$runRPr</w:rPr><w:t xml:space=\"preserve\">${escapeXml(run.text)}</w:t></w:r>")
+                            }
+                        } else {
+                            append("<w:r><w:rPr>$rPr</w:rPr><w:t xml:space=\"preserve\">${escapeXml(prefix + block.text)}</w:t></w:r>")
                         }
-                        append("<w:p><w:pPr>$styleXml$alignXml</w:pPr>")
-                        append("<w:r><w:rPr>$rPr</w:rPr><w:t xml:space=\"preserve\">${escapeXml(prefix + block.text)}</w:t></w:r>")
+                        if (!block.rightAlignedText.isNullOrBlank()) {
+                            append("<w:r><w:rPr>$rPr</w:rPr><w:tab/></w:r>")
+                            append("<w:r><w:rPr>$rPr</w:rPr><w:t xml:space=\"preserve\">${escapeXml(block.rightAlignedText)}</w:t></w:r>")
+                        }
                         if (!block.linkUrl.isNullOrBlank()) {
                             append("<w:r><w:rPr><w:color w:val=\"C4501B\"/><w:u w:val=\"single\"/></w:rPr><w:t xml:space=\"preserve\"> (${escapeXml(block.linkUrl)})</w:t></w:r>")
                         }
@@ -626,7 +713,7 @@ class DocxService {
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
     $bodyXml
-    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="$marginTwips" w:right="$marginTwips" w:bottom="$marginTwips" w:left="$marginTwips"/></w:sectPr>
   </w:body>
 </w:document>"""
             )
@@ -738,15 +825,22 @@ class DocxService {
                         BlockAlignment.START -> Layout.Alignment.ALIGN_NORMAL
                     }
                     val indent = if (block.type == RichBlockType.BLOCKQUOTE) 20 else 0
+                    val rightTxt = block.rightAlignedText?.takeIf { it.isNotBlank() }
+                    val rightW = if (rightTxt != null) tp.measureText(rightTxt) else 0f
+                    val availW = if (rightTxt != null) {
+                        (contentWidth - indent - rightW - 14f).toInt().coerceAtLeast(80)
+                    } else {
+                        (contentWidth - indent).coerceAtLeast(50)
+                    }
                     val staticLayout = StaticLayout.Builder.obtain(
                         textToDraw.ifEmpty { " " },
                         0,
                         textToDraw.ifEmpty { " " }.length,
                         tp,
-                        (contentWidth - indent).coerceAtLeast(50)
-                    ).setAlignment(layoutAlign).setLineSpacing(4f, 1.15f).build()
+                        availW
+                    ).setAlignment(layoutAlign).setLineSpacing(2f, 1.12f).build()
 
-                    ensureSpace(staticLayout.height.toFloat() + 8f)
+                    ensureSpace(staticLayout.height.toFloat() + 10f)
                     page.canvas.save()
                     page.canvas.translate((margin + indent).toFloat(), y)
                     block.highlightColorHex?.let { hlHex ->
@@ -760,8 +854,20 @@ class DocxService {
                         page.canvas.drawLine(-12f, 2f, -12f, staticLayout.height.toFloat(), bar)
                     }
                     staticLayout.draw(page.canvas)
+                    if (rightTxt != null) {
+                        val baselineY = staticLayout.getLineBaseline(0).toFloat()
+                        val rightX = (contentWidth - indent - rightW).coerceAtLeast(availW + 8f)
+                        page.canvas.drawText(rightTxt, rightX, baselineY, tp)
+                    }
+                    val bdrHex = block.bottomBorderHex
+                    if (!bdrHex.isNullOrBlank()) {
+                        val bdrColor = runCatching { Color.parseColor(bdrHex) }.getOrDefault(Color.parseColor("#333333"))
+                        val bdrPaint = Paint().apply { color = bdrColor; strokeWidth = 1f }
+                        val bdrY = staticLayout.height.toFloat() + 2f
+                        page.canvas.drawLine(0f, bdrY, (contentWidth - indent).toFloat(), bdrY, bdrPaint)
+                    }
                     page.canvas.restore()
-                    y += staticLayout.height + 10f
+                    y += staticLayout.height + if (!bdrHex.isNullOrBlank()) 9f else 6f
                 }
             }
         }
@@ -1004,11 +1110,17 @@ class DocxService {
                             append("</div>")
                         }
                     }
-                    RichBlockType.HEADING_1 -> append("<h1 style=\"margin:8pt 0 6pt 0;font-family:$fontCss;font-size:22pt;color:$color;border-bottom:1.2px solid #222;padding-bottom:3pt;text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h1>")
-                    RichBlockType.HEADING_2 -> append("<h2 style=\"margin:7pt 0 5pt 0;font-family:$fontCss;font-size:17pt;color:$color;border-bottom:1px solid #444;padding-bottom:2pt;text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h2>")
-                    RichBlockType.HEADING_3 -> append("<h3 style=\"margin:6pt 0 4pt 0;font-family:$fontCss;font-size:14pt;color:$color;text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h3>")
+                    RichBlockType.HEADING_1 -> {
+                        val bdr = b.bottomBorderHex?.let { "border-bottom:1.2px solid $it;padding-bottom:3pt;" } ?: "border-bottom:1.2px solid #222;padding-bottom:3pt;"
+                        append("<h1 style=\"margin:6pt 0 4pt 0;font-family:$fontCss;font-size:${b.fontSizeSp}pt;color:$color;$bdr text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h1>")
+                    }
+                    RichBlockType.HEADING_2 -> {
+                        val bdr = b.bottomBorderHex?.let { "border-bottom:1px solid $it;padding-bottom:2pt;" } ?: "border-bottom:1px solid #444;padding-bottom:2pt;"
+                        append("<h2 style=\"margin:5pt 0 3pt 0;font-family:$fontCss;font-size:${b.fontSizeSp}pt;color:$color;$bdr text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h2>")
+                    }
+                    RichBlockType.HEADING_3 -> append("<h3 style=\"margin:4pt 0 3pt 0;font-family:$fontCss;font-size:${b.fontSizeSp}pt;color:$color;text-align:$align;$hlStyle\">${escapeHtml(b.text)}</h3>")
                     RichBlockType.BLOCKQUOTE -> append("<blockquote style=\"margin:6pt 0;padding-left:10pt;border-left:3px solid #C4501B;font-family:$fontCss;color:$color;$hlStyle\">${escapeHtml(b.text)}</blockquote>")
-                    RichBlockType.HORIZONTAL_RULE -> append("<hr style=\"border:none;border-top:1.5px solid #C4501B;margin:8pt 0;\"/>")
+                    RichBlockType.HORIZONTAL_RULE -> append("<hr style=\"border:none;border-top:1.5px solid ${b.bottomBorderHex ?: "#C4501B"};margin:6pt 0;\"/>")
                     RichBlockType.BULLET_ITEM -> append("<div class=\"li-row\"><span class=\"li-marker\" style=\"color:$color;\">•</span><div class=\"li-body\" style=\"$style\">${escapeHtml(b.text)}</div></div>")
                     RichBlockType.NUMBERED_ITEM -> append("<div class=\"li-row\"><span class=\"li-marker\" style=\"color:$color;\">${idx + 1}.</span><div class=\"li-body\" style=\"$style\">${escapeHtml(b.text)}</div></div>")
                     RichBlockType.TABLE -> {
@@ -1027,7 +1139,11 @@ class DocxService {
                         val linkSuffix = if (!b.linkUrl.isNullOrBlank()) {
                             " <a href=\"${escapeHtml(b.linkUrl)}\">${escapeHtml(b.linkUrl)}</a>"
                         } else ""
-                        append("<p style=\"margin:0 0 6pt 0;line-height:1.45;$style\">$content$linkSuffix</p>")
+                        if (!b.rightAlignedText.isNullOrBlank()) {
+                            append("<p style=\"margin:0 0 4pt 0;line-height:1.35;display:flex;justify-content:space-between;align-items:baseline;gap:8pt;$style\"><span>$content$linkSuffix</span><span style=\"white-space:nowrap;\">${escapeHtml(b.rightAlignedText)}</span></p>")
+                        } else {
+                            append("<p style=\"margin:0 0 4pt 0;line-height:1.35;$style\">$content$linkSuffix</p>")
+                        }
                     }
                 }
             }
@@ -1441,7 +1557,17 @@ class DocxService {
       }
       if (node.nodeType !== 1) return;
       var tag = node.tagName.toLowerCase();
-      if (tag === 'img' || tag === 'svg' || node.classList.contains('li-marker') || node.classList.contains('omml-math')) return;
+      if (tag === 'img' || tag === 'svg' || node.classList.contains('li-marker') || node.classList.contains('omml-math') || node.hasAttribute('data-floating-box-id') || node.hasAttribute('data-box-resize-handle')) return;
+      if (node.getAttribute && node.getAttribute('data-w-tab') === '1') {
+        runs.push({
+          text: '\t', bold: !!st.bold, italic: !!st.italic,
+          underline: !!st.underline, strike: !!st.strike,
+          colorHex: st.colorHex || null, bgHex: st.bgHex || null,
+          fontFamily: st.fontFamily || null, fontSizePt: st.fontSizePt || null,
+          linkUrl: st.linkUrl || null
+        });
+        return;
+      }
       if (tag === 'br') {
         var isTrailingPlaceholder = !node.nextSibling && node.parentNode === root && runs.length === 0;
         if (!isTrailingPlaceholder && runs.length > 0) {
@@ -1859,6 +1985,147 @@ class DocxService {
       }
     }
   });
+
+  var selectedBoxId = '';
+  var boxGesture = null;
+
+  function highlightFloatingBox(boxId) {
+    selectedBoxId = boxId || '';
+    document.querySelectorAll('[data-floating-box-id]').forEach(function(el) {
+      if (selectedBoxId && el.getAttribute('data-floating-box-id') === selectedBoxId) {
+        el.setAttribute('data-floating-box-selected', '1');
+      } else {
+        el.removeAttribute('data-floating-box-selected');
+      }
+    });
+  }
+
+  window.paperlySelectFloatingBox = function(boxId) {
+    highlightFloatingBox(boxId || '');
+  };
+
+  window.paperlyPreviewFloatingBox = function(spec) {
+    if (!spec || !spec.boxId) return;
+    var el = document.querySelector('[data-floating-box-id="' + spec.boxId + '"]');
+    if (!el) return;
+    highlightFloatingBox(spec.boxId);
+    if (typeof spec.xPt === 'number') {
+      el.style.left = spec.xPt.toFixed(1) + 'pt';
+      el.setAttribute('data-box-x', spec.xPt.toFixed(1));
+    }
+    if (typeof spec.yPt === 'number') {
+      el.style.top = spec.yPt.toFixed(1) + 'pt';
+      el.setAttribute('data-box-y', spec.yPt.toFixed(1));
+    }
+    if (typeof spec.widthPt === 'number') {
+      el.style.width = spec.widthPt.toFixed(1) + 'pt';
+      el.setAttribute('data-box-w', spec.widthPt.toFixed(1));
+    }
+    if (typeof spec.heightPt === 'number') {
+      el.style.minHeight = spec.heightPt.toFixed(1) + 'pt';
+      el.setAttribute('data-box-h', spec.heightPt.toFixed(1));
+    }
+    if (typeof spec.rotationDeg === 'number') {
+      el.style.transform = 'rotate(' + spec.rotationDeg.toFixed(1) + 'deg)';
+      el.style.transformOrigin = 'center center';
+      el.setAttribute('data-box-rot', spec.rotationDeg.toFixed(1));
+    }
+    if (spec.fillColorHex) el.style.backgroundColor = spec.fillColorHex;
+    else el.style.backgroundColor = 'transparent';
+    if (spec.borderColorHex) el.style.border = '1.2pt solid ' + spec.borderColorHex;
+    else el.style.border = 'none';
+    el.style.borderRadius = spec.cornerStyle === 'ellipse' ? '999pt' : (spec.cornerStyle === 'roundRect' ? '8pt' : '0pt');
+  };
+
+  document.addEventListener('pointerdown', function(e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+    var box = target.closest('[data-floating-box-id]');
+    if (!box) {
+      if (selectedBoxId) {
+        highlightFloatingBox('');
+        if (window.PaperlyBridge && window.PaperlyBridge.onFloatingBoxCleared) {
+          window.PaperlyBridge.onFloatingBoxCleared();
+        }
+      }
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    var boxId = box.getAttribute('data-floating-box-id') || '';
+    highlightFloatingBox(boxId);
+    var isResize = !!target.closest('[data-box-resize-handle="1"]');
+    var pageEl = box.closest('.docx-page');
+    var pageRect = pageEl ? pageEl.getBoundingClientRect() : null;
+    var pageWidthPt = pageEl ? (parseFloat(pageEl.getAttribute('data-page-width-pt') || '595.3') || 595.3) : 595.3;
+    var pxPerPt = (pageRect && pageRect.width > 20) ? (pageRect.width / pageWidthPt) : (96 / 72);
+    boxGesture = {
+      box: box,
+      boxId: boxId,
+      mode: isResize ? 'resize' : 'move',
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startXPt: parseFloat(box.getAttribute('data-box-x') || '0') || 0,
+      startYPt: parseFloat(box.getAttribute('data-box-y') || '0') || 0,
+      startWPt: parseFloat(box.getAttribute('data-box-w') || '160') || 160,
+      startHPt: parseFloat(box.getAttribute('data-box-h') || '48') || 48,
+      pxPerPt: pxPerPt,
+      curXPt: parseFloat(box.getAttribute('data-box-x') || '0') || 0,
+      curYPt: parseFloat(box.getAttribute('data-box-y') || '0') || 0,
+      curWPt: parseFloat(box.getAttribute('data-box-w') || '160') || 160,
+      curHPt: parseFloat(box.getAttribute('data-box-h') || '48') || 48,
+      moved: false
+    };
+    if (box.setPointerCapture) {
+      try { box.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+  });
+
+  document.addEventListener('pointermove', function(e) {
+    if (!boxGesture) return;
+    e.preventDefault();
+    var dxPx = e.clientX - boxGesture.startClientX;
+    var dyPx = e.clientY - boxGesture.startClientY;
+    if (Math.abs(dxPx) > 3 || Math.abs(dyPx) > 3) boxGesture.moved = true;
+    var dxPt = dxPx / boxGesture.pxPerPt;
+    var dyPt = dyPx / boxGesture.pxPerPt;
+    var box = boxGesture.box;
+    if (boxGesture.mode === 'resize') {
+      var nw = Math.max(48, Math.min(540, Math.round((boxGesture.startWPt + dxPt) * 10) / 10));
+      var nh = Math.max(24, Math.min(620, Math.round((boxGesture.startHPt + dyPt) * 10) / 10));
+      boxGesture.curWPt = nw;
+      boxGesture.curHPt = nh;
+      box.style.width = nw + 'pt';
+      box.style.minHeight = nh + 'pt';
+      box.setAttribute('data-box-w', String(nw));
+      box.setAttribute('data-box-h', String(nh));
+    } else {
+      var nx = Math.max(-56, Math.min(620, Math.round((boxGesture.startXPt + dxPt) * 10) / 10));
+      var ny = Math.max(-340, Math.min(840, Math.round((boxGesture.startYPt + dyPt) * 10) / 10));
+      boxGesture.curXPt = nx;
+      boxGesture.curYPt = ny;
+      box.style.left = nx + 'pt';
+      box.style.top = ny + 'pt';
+      box.setAttribute('data-box-x', String(nx));
+      box.setAttribute('data-box-y', String(ny));
+    }
+  });
+
+  function finishBoxGesture() {
+    if (!boxGesture) return;
+    var g = boxGesture;
+    boxGesture = null;
+    if (!window.PaperlyBridge) return;
+    if (g.moved && g.mode === 'move' && window.PaperlyBridge.onFloatingBoxMoved) {
+      window.PaperlyBridge.onFloatingBoxMoved(g.boxId, g.curXPt, g.curYPt);
+    } else if (g.moved && g.mode === 'resize' && window.PaperlyBridge.onFloatingBoxResized) {
+      window.PaperlyBridge.onFloatingBoxResized(g.boxId, g.curWPt, g.curHPt);
+    } else if (!g.moved && window.PaperlyBridge.onFloatingBoxSelected) {
+      window.PaperlyBridge.onFloatingBoxSelected(g.boxId);
+    }
+  }
+  document.addEventListener('pointerup', finishBoxGesture);
+  document.addEventListener('pointercancel', finishBoxGesture);
 
   setTimeout(emitSelectionState, 120);
 })();

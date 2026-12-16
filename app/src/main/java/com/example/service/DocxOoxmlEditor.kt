@@ -80,11 +80,52 @@ data class SelectionStyleState(
     val charCount: Int = 0
 )
 
+@Serializable
+enum class FloatingBoxDesignPreset(
+    val label: String,
+    val fillColorHex: String?,
+    val borderColorHex: String?,
+    val textColorHex: String,
+    val cornerStyle: String,
+    val bold: Boolean = false
+) {
+    WARM_CARD("Warm Card", "#FFF3E0", "#C4501B", "#1F1A17", "roundRect", false),
+    GLASS_NOTE("Slate Note", "#F1F5F9", "#64748B", "#0F172A", "roundRect", false),
+    ACCENT_BANNER("Accent", "#C4501B", null, "#FFFFFF", "roundRect", true),
+    ROYAL_CALLOUT("Royal", "#EFF6FF", "#1D4ED8", "#1E3A8A", "roundRect", false),
+    BADGE_PILL("Pill", "#ECFDF5", "#15803D", "#14532D", "ellipse", true),
+    OUTLINE_STAMP("Stamp", null, "#1F1A17", "#1F1A17", "rect", true),
+    CLEAN_TEXT("Free Text", null, null, "#1F1A17", "rect", false)
+}
+
+@Serializable
+data class FloatingTextBoxSpec(
+    val boxId: String = "",
+    val text: String = "Double-tap or edit text",
+    val xPt: Float = 42f,
+    val yPt: Float = 16f,
+    val widthPt: Float = 190f,
+    val heightPt: Float = 56f,
+    val rotationDeg: Float = 0f,
+    val fontFamily: String = "Sans",
+    val fontSizePt: Float = 14f,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val align: String = "center",
+    val textColorHex: String = "#1F1A17",
+    val fillColorHex: String? = "#FFF3E0",
+    val borderColorHex: String? = "#C4501B",
+    val cornerStyle: String = "roundRect"
+)
+
 data class OoxmlBodyIndex(
     val paragraphIds: IdentityHashMap<Element, String>,
     val idToParagraph: LinkedHashMap<String, Element>,
     val tableIds: IdentityHashMap<Element, String>,
-    val idToTable: LinkedHashMap<String, Element>
+    val idToTable: LinkedHashMap<String, Element>,
+    val drawingIds: IdentityHashMap<Element, String> = IdentityHashMap(),
+    val idToDrawing: LinkedHashMap<String, Element> = LinkedHashMap()
 )
 
 data class BatchPatchResult(
@@ -104,12 +145,13 @@ object DocxOoxmlEditor {
     private const val WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
     private const val A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
     private const val PIC_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+    private const val WPS_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
     private const val XML_NS = "http://www.w3.org/XML/1998/namespace"
     private const val REL_IMAGE_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
     private const val REL_HYPERLINK_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 
     /**
-     * Walks `w:body` in deterministic DOM order to assign stable IDs (`p_0`, `t_0`, ...)
+     * Walks `w:body` in deterministic DOM order to assign stable IDs (`p_0`, `t_0`, `box_0`, ...)
      * shared identically by HTML rendering in [DocxService] and OOXML DOM patching here.
      */
     fun indexBodyElements(body: Element): OoxmlBodyIndex {
@@ -117,8 +159,43 @@ object DocxOoxmlEditor {
         val idToParagraph = LinkedHashMap<String, Element>()
         val tableIds = IdentityHashMap<Element, String>()
         val idToTable = LinkedHashMap<String, Element>()
+        val drawingIds = IdentityHashMap<Element, String>()
+        val idToDrawing = LinkedHashMap<String, Element>()
         var pCounter = 0
         var tCounter = 0
+        var boxCounter = 0
+
+        fun indexDrawingsInParagraph(p: Element) {
+            fun scanContainer(node: Element) {
+                val kids = node.childNodes
+                for (i in 0 until kids.length) {
+                    val child = kids.item(i) as? Element ?: continue
+                    when (child.tagName) {
+                        "w:drawing" -> {
+                            val hasBlip = firstDescendant(child, "a:blip") != null
+                            val hasBox = firstDescendant(child, "w:txbxContent") != null || firstDescendant(child, "wps:wsp") != null
+                            if (!hasBlip && hasBox) {
+                                val bId = "box_${boxCounter++}"
+                                drawingIds[child] = bId
+                                idToDrawing[bId] = child
+                            }
+                        }
+                        "w:r", "w:hyperlink", "w:ins", "w:smartTag", "w:customXml" -> scanContainer(child)
+                        "w:sdt" -> firstChild(child, "w:sdtContent")?.let { scanContainer(it) }
+                        "mc:AlternateContent" -> {
+                            val choice = firstChild(child, "mc:Choice")
+                            val fallback = firstChild(child, "mc:Fallback")
+                            if (choice != null && firstDescendant(choice, "w:drawing") != null) {
+                                scanContainer(choice)
+                            } else if (fallback != null) {
+                                scanContainer(fallback)
+                            }
+                        }
+                    }
+                }
+            }
+            scanContainer(p)
+        }
 
         fun visitContainer(parent: Element) {
             val children = parent.childNodes
@@ -129,6 +206,7 @@ object DocxOoxmlEditor {
                         val id = "p_${pCounter++}"
                         paragraphIds[child] = id
                         idToParagraph[id] = child
+                        indexDrawingsInParagraph(child)
                     }
                     "w:tbl" -> {
                         val id = "t_${tCounter++}"
@@ -150,7 +228,7 @@ object DocxOoxmlEditor {
         }
 
         visitContainer(body)
-        return OoxmlBodyIndex(paragraphIds, idToParagraph, tableIds, idToTable)
+        return OoxmlBodyIndex(paragraphIds, idToParagraph, tableIds, idToTable, drawingIds, idToDrawing)
     }
 
     fun applyBatchPatch(
@@ -540,6 +618,371 @@ object DocxOoxmlEditor {
         writeZipPreservingEntries(entries, replacements, outputFile)
     }
 
+    fun readFloatingTextBox(sourceFile: File, boxId: String): FloatingTextBoxSpec? {
+        val entries = loadZipEntries(sourceFile)
+        val docXml = entries["word/document.xml"] ?: return null
+        val doc = parseDom(docXml)
+        val body = firstChild(doc.documentElement, "w:body") ?: return null
+        val index = indexBodyElements(body)
+        val drawing = index.idToDrawing[boxId] ?: return null
+        return parseFloatingTextBoxSpec(drawing, boxId)
+    }
+
+    fun insertFloatingTextBox(
+        sourceFile: File,
+        outputFile: File,
+        afterPId: String?,
+        spec: FloatingTextBoxSpec
+    ): String {
+        val entries = loadZipEntries(sourceFile)
+        val docXml = entries["word/document.xml"]
+            ?: throw IllegalStateException("Invalid DOCX: missing word/document.xml")
+        val doc = parseDom(docXml)
+        val root = doc.documentElement
+        ensureDocNamespaces(root)
+        val body = firstChild(root, "w:body")
+            ?: throw IllegalStateException("Invalid DOCX: missing w:body")
+        val index = indexBodyElements(body)
+        val anchor = afterPId?.let { index.idToParagraph[it] } ?: firstChild(body, "w:p")
+
+        val nextBoxIdNum = index.idToDrawing.size + 100
+        val pEl = doc.createElement("w:p").apply {
+            appendChild(doc.createElement("w:pPr").apply {
+                appendChild(doc.createElement("w:spacing").apply {
+                    setAttribute("w:before", "0")
+                    setAttribute("w:after", "0")
+                })
+            })
+            val rEl = doc.createElement("w:r")
+            val drawing = buildFloatingTextBoxDrawing(doc, spec, nextBoxIdNum)
+            rEl.appendChild(drawing)
+            appendChild(rEl)
+        }
+
+        insertElementIntoBodyAfter(doc, body, anchor, pEl)
+        writeZipPreservingEntries(entries, mapOf("word/document.xml" to serializeDom(doc)), outputFile)
+
+        val updatedIndex = indexBodyElements(body)
+        val newDrawing = firstDescendant(pEl, "w:drawing")
+        return if (newDrawing != null) {
+            updatedIndex.drawingIds[newDrawing] ?: "box_${(updatedIndex.idToDrawing.size - 1).coerceAtLeast(0)}"
+        } else {
+            "box_${(updatedIndex.idToDrawing.size - 1).coerceAtLeast(0)}"
+        }
+    }
+
+    fun updateFloatingTextBox(
+        sourceFile: File,
+        outputFile: File,
+        spec: FloatingTextBoxSpec
+    ): Boolean {
+        if (spec.boxId.isBlank()) return false
+        val entries = loadZipEntries(sourceFile)
+        val docXml = entries["word/document.xml"] ?: return false
+        val doc = parseDom(docXml)
+        val root = doc.documentElement
+        ensureDocNamespaces(root)
+        val body = firstChild(root, "w:body") ?: return false
+        val index = indexBodyElements(body)
+        val existingDrawing = index.idToDrawing[spec.boxId] ?: return false
+        val parent = existingDrawing.parentNode ?: return false
+
+        val docPrId = existingDrawing.let { firstDescendant(it, "wp:docPr") }?.getAttribute("id")?.toIntOrNull()
+            ?: (index.idToDrawing.size + 100)
+        val replacement = buildFloatingTextBoxDrawing(doc, spec, docPrId)
+        parent.replaceChild(replacement, existingDrawing)
+
+        writeZipPreservingEntries(entries, mapOf("word/document.xml" to serializeDom(doc)), outputFile)
+        return true
+    }
+
+    fun moveFloatingTextBox(
+        sourceFile: File,
+        outputFile: File,
+        boxId: String,
+        xPt: Float,
+        yPt: Float
+    ): Boolean {
+        val current = readFloatingTextBox(sourceFile, boxId) ?: return false
+        return updateFloatingTextBox(
+            sourceFile = sourceFile,
+            outputFile = outputFile,
+            spec = current.copy(
+                xPt = xPt.coerceIn(-64f, 650f),
+                yPt = yPt.coerceIn(-350f, 860f)
+            )
+        )
+    }
+
+    fun deleteFloatingTextBox(
+        sourceFile: File,
+        outputFile: File,
+        boxId: String
+    ): Boolean {
+        if (boxId.isBlank()) return false
+        val entries = loadZipEntries(sourceFile)
+        val docXml = entries["word/document.xml"] ?: return false
+        val doc = parseDom(docXml)
+        val body = firstChild(doc.documentElement, "w:body") ?: return false
+        val index = indexBodyElements(body)
+        val existingDrawing = index.idToDrawing[boxId] ?: return false
+
+        var ancestor: Node? = existingDrawing
+        var hostPara: Element? = null
+        while (ancestor != null && ancestor !== body) {
+            if (ancestor is Element && ancestor.tagName == "w:p") {
+                hostPara = ancestor
+                break
+            }
+            ancestor = ancestor.parentNode
+        }
+        val rNode = existingDrawing.parentNode as? Element
+        if (rNode != null && rNode.parentNode != null) {
+            rNode.parentNode.removeChild(rNode)
+        }
+        if (hostPara != null && hostPara.parentNode != null) {
+            val remainingText = hostPara.getElementsByTagName("w:t").let { list ->
+                (0 until list.length).joinToString("") { list.item(it).textContent.orEmpty() }
+            }
+            if (remainingText.isBlank() &&
+                hostPara.getElementsByTagName("w:drawing").length == 0 &&
+                hostPara.getElementsByTagName("w:pict").length == 0
+            ) {
+                hostPara.parentNode.removeChild(hostPara)
+            }
+        }
+        writeZipPreservingEntries(entries, mapOf("word/document.xml" to serializeDom(doc)), outputFile)
+        return true
+    }
+
+    private fun parseFloatingTextBoxSpec(drawing: Element, boxId: String): FloatingTextBoxSpec {
+        val anchor = firstChild(drawing, "wp:anchor")
+        val container = anchor ?: firstChild(drawing, "wp:inline") ?: drawing
+        val extent = firstChild(container, "wp:extent")
+        val wsp = firstDescendant(container, "wps:wsp")
+        val spPr = wsp?.let { firstChild(it, "wps:spPr") }
+        val spXfrm = spPr?.let { firstChild(it, "a:xfrm") }
+        val spExt = spXfrm?.let { firstChild(it, "a:ext") }
+
+        val wPt = ((extent?.getAttribute("cx") ?: spExt?.getAttribute("cx"))?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 180f)
+            .coerceIn(40f, 560f)
+        val hPt = ((extent?.getAttribute("cy") ?: spExt?.getAttribute("cy"))?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 52f)
+            .coerceIn(22f, 680f)
+        val rotDeg = spXfrm?.getAttribute("rot")?.toDoubleOrNull()?.div(60000.0)?.toFloat() ?: 0f
+
+        val xPt = anchor?.let { firstChild(it, "wp:positionH") }?.let { firstChild(it, "wp:posOffset") }
+            ?.textContent?.trim()?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 36f
+        val yPt = anchor?.let { firstChild(it, "wp:positionV") }?.let { firstChild(it, "wp:posOffset") }
+            ?.textContent?.trim()?.toDoubleOrNull()?.div(12700.0)?.toFloat() ?: 16f
+
+        val prst = spPr?.let { firstChild(it, "a:prstGeom") }?.getAttribute("prst")
+            ?.takeIf { it in setOf("rect", "roundRect", "ellipse") } ?: "roundRect"
+        val fillHex = spPr?.let { firstChild(it, "a:solidFill") }?.let { firstChild(it, "a:srgbClr") }
+            ?.getAttribute("val")?.takeIf { it.length == 6 }?.let { "#${it.uppercase(Locale.US)}" }
+        val lnEl = spPr?.let { firstChild(it, "a:ln") }
+        val borderHex = if (lnEl != null && firstChild(lnEl, "a:noFill") == null) {
+            firstChild(lnEl, "a:solidFill")?.let { firstChild(it, "a:srgbClr") }
+                ?.getAttribute("val")?.takeIf { it.length == 6 }?.let { "#${it.uppercase(Locale.US)}" } ?: "#1F1A17"
+        } else null
+
+        val txbx = firstDescendant(container, "w:txbxContent")
+        val pEls = txbx?.let { directChildren(it, "w:p") }.orEmpty()
+        val lines = pEls.map { p ->
+            val ts = p.getElementsByTagName("w:t")
+            buildString {
+                for (i in 0 until ts.length) {
+                    append((ts.item(i) as? Element)?.textContent.orEmpty())
+                }
+            }
+        }
+        val fullText = lines.joinToString("\n")
+        val firstP = pEls.firstOrNull()
+        val firstAlign = firstP?.let { firstChild(it, "w:pPr") }?.let { firstChild(it, "w:jc") }
+            ?.getAttribute("w:val")?.let { v ->
+                when (v.lowercase(Locale.US)) {
+                    "center" -> "center"
+                    "right", "end" -> "right"
+                    else -> "left"
+                }
+            } ?: "center"
+        val firstRPr = firstP?.let { firstDescendant(it, "w:rPr") }
+        val fontSizePt = firstRPr?.let { firstChild(it, "w:sz") }?.getAttribute("w:val")
+            ?.toFloatOrNull()?.div(2f)?.coerceIn(8f, 64f) ?: 14f
+        val bold = firstRPr?.let { firstChild(it, "w:b") } != null
+        val italic = firstRPr?.let { firstChild(it, "w:i") } != null
+        val underline = firstRPr?.let { firstChild(it, "w:u") }?.getAttribute("w:val")
+            ?.let { it.isNotBlank() && !it.equals("none", true) } ?: false
+        val textColorHex = firstRPr?.let { firstChild(it, "w:color") }?.getAttribute("w:val")
+            ?.takeIf { it.length == 6 && !it.equals("auto", true) }?.let { "#${it.uppercase(Locale.US)}" } ?: "#1F1A17"
+        val rawFont = firstRPr?.let { firstChild(it, "w:rFonts") }?.getAttribute("w:ascii").orEmpty()
+        val fontFamily = when {
+            "georgia" in rawFont.lowercase(Locale.US) -> "Serif"
+            "times" in rawFont.lowercase(Locale.US) -> "Classic"
+            "courier" in rawFont.lowercase(Locale.US) -> "Mono"
+            "arial" in rawFont.lowercase(Locale.US) -> "Clean"
+            "comic" in rawFont.lowercase(Locale.US) || "script" in rawFont.lowercase(Locale.US) -> "Script"
+            else -> "Sans"
+        }
+
+        return FloatingTextBoxSpec(
+            boxId = boxId,
+            text = fullText,
+            xPt = xPt,
+            yPt = yPt,
+            widthPt = wPt,
+            heightPt = hPt,
+            rotationDeg = rotDeg,
+            fontFamily = fontFamily,
+            fontSizePt = fontSizePt,
+            bold = bold,
+            italic = italic,
+            underline = underline,
+            align = firstAlign,
+            textColorHex = textColorHex,
+            fillColorHex = fillHex,
+            borderColorHex = borderHex,
+            cornerStyle = prst
+        )
+    }
+
+    private fun buildFloatingTextBoxDrawing(
+        doc: Document,
+        spec: FloatingTextBoxSpec,
+        docPrId: Int
+    ): Element {
+        val cxEmu = (spec.widthPt.coerceIn(48f, 560f) * 12700f).roundToLong()
+        val cyEmu = (spec.heightPt.coerceIn(22f, 680f) * 12700f).roundToLong()
+        val offXEmu = (spec.xPt.coerceIn(-64f, 650f) * 12700f).roundToLong()
+        val offYEmu = (spec.yPt.coerceIn(-350f, 860f) * 12700f).roundToLong()
+        val rot60k = (spec.rotationDeg.coerceIn(-180f, 180f) * 60000f).roundToLong()
+        val prst = spec.cornerStyle.takeIf { it in setOf("rect", "roundRect", "ellipse") } ?: "roundRect"
+
+        val drawing = doc.createElement("w:drawing")
+        val anchorEl = doc.createElement("wp:anchor").apply {
+            setAttribute("distT", "0")
+            setAttribute("distB", "0")
+            setAttribute("distL", "0")
+            setAttribute("distR", "0")
+            setAttribute("simplePos", "0")
+            setAttribute("relativeHeight", "251659264")
+            setAttribute("behindDoc", "0")
+            setAttribute("locked", "0")
+            setAttribute("layoutInCell", "1")
+            setAttribute("allowOverlap", "1")
+            appendChild(doc.createElement("wp:simplePos").apply {
+                setAttribute("x", "0")
+                setAttribute("y", "0")
+            })
+            appendChild(doc.createElement("wp:positionH").apply {
+                setAttribute("relativeFrom", "margin")
+                appendChild(doc.createElement("wp:posOffset").apply { textContent = offXEmu.toString() })
+            })
+            appendChild(doc.createElement("wp:positionV").apply {
+                setAttribute("relativeFrom", "margin")
+                appendChild(doc.createElement("wp:posOffset").apply { textContent = offYEmu.toString() })
+            })
+            appendChild(doc.createElement("wp:extent").apply {
+                setAttribute("cx", cxEmu.toString())
+                setAttribute("cy", cyEmu.toString())
+            })
+            appendChild(doc.createElement("wp:wrapNone"))
+            appendChild(doc.createElement("wp:docPr").apply {
+                setAttribute("id", docPrId.toString())
+                setAttribute("name", "TextBox $docPrId")
+            })
+            appendChild(doc.createElement("a:graphic").apply {
+                setAttribute("xmlns:a", A_NS)
+                appendChild(doc.createElement("a:graphicData").apply {
+                    setAttribute("uri", WPS_NS)
+                    appendChild(doc.createElement("wps:wsp").apply {
+                        setAttribute("xmlns:wps", WPS_NS)
+                        appendChild(doc.createElement("wps:cNvSpPr").apply {
+                            setAttribute("txBox", "1")
+                        })
+                        appendChild(doc.createElement("wps:spPr").apply {
+                            appendChild(doc.createElement("a:xfrm").apply {
+                                if (rot60k != 0L) setAttribute("rot", rot60k.toString())
+                                appendChild(doc.createElement("a:off").apply {
+                                    setAttribute("x", "0")
+                                    setAttribute("y", "0")
+                                })
+                                appendChild(doc.createElement("a:ext").apply {
+                                    setAttribute("cx", cxEmu.toString())
+                                    setAttribute("cy", cyEmu.toString())
+                                })
+                            })
+                            appendChild(doc.createElement("a:prstGeom").apply {
+                                setAttribute("prst", prst)
+                                appendChild(doc.createElement("a:avLst"))
+                            })
+                            val fillClean = spec.fillColorHex?.removePrefix("#")?.takeIf { it.length == 6 }
+                            if (fillClean != null) {
+                                appendChild(doc.createElement("a:solidFill").apply {
+                                    appendChild(doc.createElement("a:srgbClr").apply {
+                                        setAttribute("val", fillClean.uppercase(Locale.US))
+                                    })
+                                })
+                            } else {
+                                appendChild(doc.createElement("a:noFill"))
+                            }
+                            val borderClean = spec.borderColorHex?.removePrefix("#")?.takeIf { it.length == 6 }
+                            appendChild(doc.createElement("a:ln").apply {
+                                setAttribute("w", "15875")
+                                if (borderClean != null) {
+                                    appendChild(doc.createElement("a:solidFill").apply {
+                                        appendChild(doc.createElement("a:srgbClr").apply {
+                                            setAttribute("val", borderClean.uppercase(Locale.US))
+                                        })
+                                    })
+                                } else {
+                                    appendChild(doc.createElement("a:noFill"))
+                                }
+                            })
+                        })
+                        appendChild(doc.createElement("wps:txbx").apply {
+                            appendChild(doc.createElement("w:txbxContent").apply {
+                                val lines = spec.text.split("\n").ifEmpty { listOf("") }
+                                for (line in lines) {
+                                    val boxP = doc.createElement("w:p")
+                                    boxP.appendChild(doc.createElement("w:pPr").apply {
+                                        appendChild(doc.createElement("w:spacing").apply {
+                                            setAttribute("w:before", "0")
+                                            setAttribute("w:after", "20")
+                                        })
+                                        appendChild(doc.createElement("w:jc").apply {
+                                            setAttribute("w:val", mapHtmlAlignToWord(spec.align))
+                                        })
+                                    })
+                                    boxP.appendChild(
+                                        buildRunElement(
+                                            doc,
+                                            EditableRunSpec(
+                                                text = line,
+                                                bold = spec.bold,
+                                                italic = spec.italic,
+                                                underline = spec.underline,
+                                                colorHex = spec.textColorHex,
+                                                fontFamily = spec.fontFamily,
+                                                fontSizePt = spec.fontSizePt.coerceIn(8f, 64f)
+                                            )
+                                        )
+                                    )
+                                    appendChild(boxP)
+                                }
+                            })
+                        })
+                        appendChild(doc.createElement("wps:bodyPr").apply {
+                            setAttribute("wrap", "square")
+                            setAttribute("anchor", "ctr")
+                        })
+                    })
+                })
+            })
+        }
+        drawing.appendChild(anchorEl)
+        return drawing
+    }
+
     fun findAndReplaceInDocx(
         sourceFile: File,
         outputFile: File,
@@ -777,13 +1220,19 @@ object DocxOoxmlEditor {
         for ((idx, part) in parts.withIndex()) {
             if (idx > 0) r.appendChild(doc.createElement("w:br"))
             if (part.isNotEmpty() || parts.size == 1) {
-                val t = doc.createElement("w:t").apply {
-                    if (part.startsWith(" ") || part.endsWith(" ")) {
-                        setAttribute("xml:space", "preserve")
+                val tabSegs = part.split("\t")
+                for ((tIdx, seg) in tabSegs.withIndex()) {
+                    if (tIdx > 0) r.appendChild(doc.createElement("w:tab"))
+                    if (seg.isNotEmpty() || (parts.size == 1 && tabSegs.size == 1)) {
+                        val t = doc.createElement("w:t").apply {
+                            if (seg.startsWith(" ") || seg.endsWith(" ")) {
+                                setAttribute("xml:space", "preserve")
+                            }
+                            textContent = seg
+                        }
+                        r.appendChild(t)
                     }
-                    textContent = part
                 }
-                r.appendChild(t)
             }
         }
         return r
@@ -1016,6 +1465,7 @@ object DocxOoxmlEditor {
         if (root.getAttribute("xmlns:wp").isBlank()) root.setAttribute("xmlns:wp", WP_NS)
         if (root.getAttribute("xmlns:a").isBlank()) root.setAttribute("xmlns:a", A_NS)
         if (root.getAttribute("xmlns:pic").isBlank()) root.setAttribute("xmlns:pic", PIC_NS)
+        if (root.getAttribute("xmlns:wps").isBlank()) root.setAttribute("xmlns:wps", WPS_NS)
         if (root.getAttribute("xmlns:xml").isBlank()) root.setAttribute("xmlns:xml", XML_NS)
     }
 
@@ -1048,6 +1498,16 @@ object DocxOoxmlEditor {
         for (i in 0 until list.length) {
             val n = list.item(i)
             if (n.nodeType == Node.ELEMENT_NODE && (n as Element).tagName == tagName) return n
+        }
+        return null
+    }
+
+    private fun firstDescendant(parent: Element, tagName: String): Element? {
+        val list = parent.childNodes
+        for (i in 0 until list.length) {
+            val el = list.item(i) as? Element ?: continue
+            if (el.tagName == tagName) return el
+            firstDescendant(el, tagName)?.let { return it }
         }
         return null
     }
