@@ -49,6 +49,8 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -120,7 +122,9 @@ fun FileOptionsSheet(
     onAction: (FileOptionAction) -> Unit,
     onPathCopied: () -> Unit,
     onDisabledAction: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onZoomIn: (() -> Unit)? = null,
+    onZoomOut: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -254,6 +258,55 @@ fun FileOptionsSheet(
                                 tint = pathAccentColor,
                                 modifier = Modifier.size(14.dp)
                             )
+                        }
+                    }
+                }
+
+                if (onZoomIn != null || onZoomOut != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlassSurface(
+                                isDark = isDark,
+                                reduceTransparency = reduceTransparency,
+                                cornerRadius = 20.dp,
+                                elevation = 4.dp
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onZoomOut != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onZoomOut()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pdf_more_sheet_zoom_out")
+                            ) {
+                                Icon(Icons.Outlined.ZoomOut, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Zoom out", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (onZoomIn != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onZoomIn()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pdf_more_sheet_zoom_in")
+                            ) {
+                                Icon(Icons.Outlined.ZoomIn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Zoom in", maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

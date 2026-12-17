@@ -543,7 +543,9 @@ object OoxmlPptxParser {
         }
 
         val (shapeName, hlinkUrl, descr) = extractCommonMeta(sp, rels)
-        val isInk = shapeName.startsWith("PaperlyInk", ignoreCase = true) ||
+        val isInk = shapeName.startsWith("DakhaleInk", ignoreCase = true) ||
+            shapeName.startsWith("PaperlyInk", ignoreCase = true) ||
+            descr == "dakhale-ink" ||
             descr == "paperly-ink" ||
             (kind == SlideShapeKind.CUSTOM_PATH && fill == null && stroke != null && txBody == null)
 

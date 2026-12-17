@@ -1054,7 +1054,7 @@ fun ComposerExportSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Made in Paperly Watermark", style = MaterialTheme.typography.titleSmall)
+                        Text("Made in Dakhale Watermark", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "Adds subtle pill badge on bottom-right corner",
                             style = MaterialTheme.typography.bodySmall,
@@ -1127,7 +1127,7 @@ fun ComposerExportSheet(
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Open in Paperly Viewer")
+                                Text("Open in Dakhale Viewer")
                             }
                         }
                     }

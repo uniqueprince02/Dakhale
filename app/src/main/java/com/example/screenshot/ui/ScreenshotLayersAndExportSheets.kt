@@ -470,7 +470,7 @@ fun ScreenshotExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Made in Paperly watermark", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Made in Dakhale watermark", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text("Off by default for screenshots", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = applyWatermark, onCheckedChange = { applyWatermark = it })

@@ -33,6 +33,7 @@ enum class ExternalBackAction {
 
 object IncomingIntentParser {
 
+    // legacy intent extra/action keys, do not rename
     const val EXTRA_SCAN_WITH_PAPERLY = "com.example.paperly.extra.SCAN_WITH_PAPERLY"
     const val EXTRA_EDIT_IN_PAPERLY = "com.example.paperly.extra.EDIT_IN_PAPERLY"
     const val ACTION_SHORTCUT_EDIT_SCREENSHOT = "com.example.paperly.action.EDIT_SCREENSHOT"

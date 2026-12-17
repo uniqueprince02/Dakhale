@@ -588,7 +588,7 @@ fun ImageWorkspaceScreen(
                                         }) {
                                             Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Scan with Paperly")
+                                            Text("Scan with Dakhale")
                                         }
                                         OutlinedButton(onClick = {
                                             mainVm.openCurrentImageInScreenshotEditor()

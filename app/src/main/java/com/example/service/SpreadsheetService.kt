@@ -1149,6 +1149,7 @@ class SpreadsheetService {
         val preservedPaths = workbook.originalEntries.keys.filter { path ->
             path != "[Content_Types].xml" &&
                 path != "_rels/.rels" &&
+                path != "docProps/app.xml" &&
                 path != "xl/workbook.xml" &&
                 path != "xl/_rels/workbook.xml.rels" &&
                 path != "xl/styles.xml" &&
@@ -1225,6 +1226,7 @@ class SpreadsheetService {
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
 $themeOverride
 $sheetOverrides
 $commentOverrides
@@ -1236,7 +1238,14 @@ $commentOverrides
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
 </Relationships>"""
+            )
+
+            putXml(
+                "docProps/app.xml",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Dakhale</Application></Properties>"""
             )
 
             var relIdCounter = 1
@@ -1299,7 +1308,7 @@ $sheetsXml
                     sheetRelList.add(Triple(rId, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments", "../comments$sheetNum.xml"))
                     val commentsXml = buildString {
                         append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" + "\n")
-                        append("""<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Paperly</author></authors><commentList>""")
+                        append("""<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Dakhale</author></authors><commentList>""")
                         sheet.comments.forEach { (key, note) ->
                             val r = SheetCellKey.rowOf(key)
                             val c = SheetCellKey.colOf(key)

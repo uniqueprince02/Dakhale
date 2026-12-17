@@ -104,8 +104,8 @@ data class SlideObjectAnimation(
 
 data class SlideComment(
     val id: String = UUID.randomUUID().toString(),
-    val author: String = "Paperly User",
-    val initials: String = "PU",
+    val author: String = "Dakhale User",
+    val initials: String = "DU",
     val text: String,
     val createdAtIso: String = "",
     val xFrac: Float = 0.88f,

@@ -153,7 +153,7 @@ enum class ScreenshotStrokeStyle(val label: String) {
 enum class ScreenshotBackdropStyle(val label: String) {
     NONE("Original"),
     SOLID("Solid"),
-    GRADIENT_WARM("Paperly Glow"),
+    GRADIENT_WARM("Dakhale Glow"),
     GRADIENT_OCEAN("Ocean"),
     GRADIENT_SLATE("Midnight"),
     PHONE_FRAME("Phone Frame")

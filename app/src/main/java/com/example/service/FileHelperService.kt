@@ -179,7 +179,7 @@ class FileHelperService(private val context: Context) {
                 sizeBytes = sizeBytes,
                 mimeType = mimeType,
                 docType = DocType.UNSUPPORTED,
-                unsupportedReason = "Executable or installer files cannot be opened in Paperly for security reasons."
+                unsupportedReason = "Executable or installer files cannot be opened in Dakhale for security reasons."
             )
         }
 
@@ -290,7 +290,7 @@ class FileHelperService(private val context: Context) {
         file: File,
         mimeType: String,
         displayName: String = file.name,
-        title: String = "Share via Paperly",
+        title: String = "Share via Dakhale",
         onFallbackSaveCopy: (() -> Unit)? = null
     ) {
         val resolvedName = resolveShareDisplayName(displayName, file)
@@ -365,7 +365,7 @@ class FileHelperService(private val context: Context) {
     suspend fun shareFiles(
         files: List<File>,
         displayNames: List<String>? = null,
-        title: String = "Share via Paperly",
+        title: String = "Share via Dakhale",
         onFallbackSaveCopy: (() -> Unit)? = null
     ) {
         val validPairs = files.mapIndexedNotNull { idx, file ->

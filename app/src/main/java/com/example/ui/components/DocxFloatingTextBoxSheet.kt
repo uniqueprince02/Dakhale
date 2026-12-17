@@ -106,7 +106,7 @@ fun DocxFloatingTextBoxSheet(
     val textColors = listOf(
         "#1F1A17" to "Ink",
         "#FFFFFF" to "White",
-        "#C4501B" to "Paperly",
+        "#C4501B" to "Dakhale",
         "#1D4ED8" to "Navy",
         "#0F766E" to "Teal",
         "#15803D" to "Forest",
@@ -129,7 +129,7 @@ fun DocxFloatingTextBoxSheet(
     )
     val borderColors = listOf<Pair<String?, String>>(
         null to "None",
-        "#C4501B" to "Paperly",
+        "#C4501B" to "Dakhale",
         "#1F1A17" to "Ink",
         "#1D4ED8" to "Navy",
         "#15803D" to "Forest",

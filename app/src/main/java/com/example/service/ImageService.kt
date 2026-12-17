@@ -224,6 +224,7 @@ class ImageService {
         onItemProgress: (index: Int, name: String) -> Unit
     ): File = withContext(Dispatchers.IO) {
         ZipOutputStream(FileOutputStream(outputZip)).use { zos ->
+            zos.setComment("Exported with Dakhale")
             val usedNames = mutableSetOf<String>()
             items.forEachIndexed { idx, (name, srcFile) ->
                 coroutineContext.ensureActive()

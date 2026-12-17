@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,10 +96,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -106,10 +110,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +135,9 @@ import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.PdfAnnotAlign
 import com.example.viewmodel.PdfUiState
 import com.example.viewmodel.PdfWorkspaceViewModel
+import com.example.viewmodel.PdfZoomMath
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -605,10 +614,22 @@ fun PdfEditModeView(
         }
 
         // Interactive Page Canvas + Coach Mark
+        val editScope = rememberCoroutineScope()
+        val editScale = remember(state.currentPage, state.currentFile) { Animatable(1f) }
+        val editPanX = remember(state.currentPage, state.currentFile) { Animatable(0f) }
+        val editPanY = remember(state.currentPage, state.currentFile) { Animatable(0f) }
+        var canvasWidthPx by remember { mutableFloatStateOf(1f) }
+        var canvasHeightPx by remember { mutableFloatStateOf(1f) }
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clipToBounds()
+                .onSizeChanged {
+                    canvasWidthPx = it.width.toFloat().coerceAtLeast(1f)
+                    canvasHeightPx = it.height.toFloat().coerceAtLeast(1f)
+                }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(14.dp),
             contentAlignment = Alignment.Center
@@ -626,12 +647,18 @@ fun PdfEditModeView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(ratio)
+                        .graphicsLayer {
+                            scaleX = editScale.value
+                            scaleY = editScale.value
+                            translationX = editPanX.value
+                            translationY = editPanY.value
+                        }
                         .clip(RoundedCornerShape(6.dp))
                         .pointerInput(state.activeEditTool, state.currentPage, currentPageAnnotations, state.selectedAnnotationId) {
                             detectTapGestures(
                                 onDoubleTap = { offset ->
-                                    val nx = offset.x / size.width
-                                    val ny = offset.y / size.height
+                                    val nx = (offset.x / size.width).coerceIn(0f, 1f)
+                                    val ny = (offset.y / size.height).coerceIn(0f, 1f)
                                     val hitBox = hitTestTextOrStamp(currentPageAnnotations, nx, ny) as? PdfAnnotation.TextBox
                                     if (hitBox != null) {
                                         editingTextId = hitBox.id
@@ -640,6 +667,38 @@ fun PdfEditModeView(
                                         textItalic = hitBox.isItalic
                                         textSizePt = hitBox.fontSizePt
                                         showTextPrompt = hitBox.normX to hitBox.normY
+                                    } else {
+                                        val pw = size.width.toFloat().coerceAtLeast(1f)
+                                        val ph = size.height.toFloat().coerceAtLeast(1f)
+                                        val curS = editScale.value
+                                        val curTx = editPanX.value
+                                        val curTy = editPanY.value
+                                        editScope.launch {
+                                            val blocks = pdfVm.getCachedTextBlocks(state.currentPage)
+                                                ?: pdfVm.getOrExtractPageTextBlocks(state.currentPage)
+                                            val targetS = if (curS > 1.08f) {
+                                                1f
+                                            } else {
+                                                PdfZoomMath.computeSmartZoomInScale(
+                                                    blocks = blocks,
+                                                    tapNormX = nx,
+                                                    tapNormY = ny,
+                                                    currentRelativeScale = curS
+                                                ).first
+                                            }
+                                            val dxCenter = (nx - 0.5f) * pw * curS + curTx
+                                            val dyCenter = (ny - 0.5f) * ph * curS + curTy
+                                            val maxTx = ((pw * targetS - canvasWidthPx) * 0.5f).coerceAtLeast(0f)
+                                            val maxTy = ((ph * targetS - canvasHeightPx) * 0.5f).coerceAtLeast(0f)
+                                            val targetTx = (dxCenter - (nx - 0.5f) * pw * targetS).coerceIn(-maxTx, maxTx)
+                                            val targetTy = (dyCenter - (ny - 0.5f) * ph * targetS).coerceIn(-maxTy, maxTy)
+                                            val spec = tween<Float>(durationMillis = PdfZoomMath.DOUBLE_TAP_ANIM_MS, easing = EaseOut)
+                                            coroutineScope {
+                                                launch { editScale.animateTo(targetS, spec) }
+                                                launch { editPanX.animateTo(targetTx, spec) }
+                                                launch { editPanY.animateTo(targetTy, spec) }
+                                            }
+                                        }
                                     }
                                 },
                                 onTap = { offset ->
@@ -737,6 +796,17 @@ fun PdfEditModeView(
                                                 }
                                                 ActiveHandleMode.NONE -> ann
                                             }
+                                        }
+                                    } else if (editScale.value > 1.05f) {
+                                        val pw = size.width.toFloat().coerceAtLeast(1f)
+                                        val ph = size.height.toFloat().coerceAtLeast(1f)
+                                        val maxTx = ((pw * editScale.value - canvasWidthPx) * 0.5f).coerceAtLeast(0f)
+                                        val maxTy = ((ph * editScale.value - canvasHeightPx) * 0.5f).coerceAtLeast(0f)
+                                        val nextTx = (editPanX.value + dragAmount.x * editScale.value).coerceIn(-maxTx, maxTx)
+                                        val nextTy = (editPanY.value + dragAmount.y * editScale.value).coerceIn(-maxTy, maxTy)
+                                        editScope.launch {
+                                            editPanX.snapTo(nextTx)
+                                            editPanY.snapTo(nextTy)
                                         }
                                     }
                                 },
@@ -1144,7 +1214,7 @@ fun PdfAnnotateModeView(
             onDismissRequest = { showSaveChoiceDialog = false },
             title = { Text("Save Annotations", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Flatten annotations permanently into a new PDF file, or keep them editable in your Paperly session.")
+                Text("Flatten annotations permanently into a new PDF file, or keep them editable in your Dakhale session.")
             },
             confirmButton = {
                 Button(

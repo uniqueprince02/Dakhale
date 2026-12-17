@@ -54,7 +54,7 @@ class ScreenshotExportEngine(
     ): ExportedScreenshotArtifact = withContext(Dispatchers.IO) {
         require(pages.isNotEmpty()) { "Nothing to export." }
         outputDir.mkdirs()
-        val safeBase = baseName.trim().ifBlank { "Paperly1" }
+        val safeBase = baseName.trim().ifBlank { "Dakhale1" }
             .replace(Regex("[^A-Za-z0-9._ ()-]"), "_")
 
         if (options.format == ScreenshotExportFormat.PDF) {
@@ -96,6 +96,8 @@ class ScreenshotExportEngine(
                         if (!rendered.isRecycled) rendered.recycle()
                     }
                 }
+                doc.documentInformation.creator = com.example.util.BrandConstants.APP_NAME
+                doc.documentInformation.producer = com.example.util.BrandConstants.APP_NAME
                 doc.save(pdfFile)
             } finally {
                 runCatching { doc.close() }
@@ -165,7 +167,7 @@ class ScreenshotExportEngine(
     ): File = withContext(Dispatchers.IO) {
         outputDir.mkdirs()
         val safeExt = extension.trim().lowercase().ifBlank { "txt" }
-        val safeBase = baseName.trim().ifBlank { "Paperly1" }
+        val safeBase = baseName.trim().ifBlank { "Dakhale1" }
         val outFile = File(outputDir, "$safeBase.$safeExt")
         when (safeExt) {
             "md" -> {
@@ -197,7 +199,7 @@ class ScreenshotExportEngine(
     ): File = withContext(Dispatchers.IO) {
         outputDir.mkdirs()
         val safeExt = extension.trim().lowercase().ifBlank { "csv" }
-        val safeBase = baseName.trim().ifBlank { "Paperly1" }
+        val safeBase = baseName.trim().ifBlank { "Dakhale1" }
         val outFile = File(outputDir, "$safeBase.$safeExt")
         if (safeExt == "xlsx") {
             val wb = SpreadsheetWorkbook(

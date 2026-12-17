@@ -370,7 +370,7 @@ private fun PrePermissionScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Paperly needs camera access to detect document edges, straighten pages, and enhance text clearly.",
+                    text = "Dakhale needs camera access to detect document edges, straighten pages, and enhance text clearly.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -444,7 +444,7 @@ private fun CameraUnavailableFallbackScreen(
         CameraAccessState.DENIED -> "Camera Permission Needed" to
             "Camera access was declined. Allow camera access to scan documents live, or import photos from your gallery."
         CameraAccessState.PERMANENTLY_DENIED -> "Enable Camera in Settings" to
-            "Camera permission is turned off. Open Phone Settings -> Permissions -> Camera and set to Allow, then return to Paperly."
+            "Camera permission is turned off. Open Phone Settings -> Permissions -> Camera and set to Allow, then return to Dakhale."
         CameraAccessState.NO_CAMERA -> "No Camera Detected" to
             "This device doesn't report an available camera. You can still scan and straighten photos imported from your gallery."
         CameraAccessState.CAMERA_BUSY -> "Camera Is Busy" to
@@ -1287,7 +1287,7 @@ private fun LiveCameraCaptureView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Made in Paperly Watermark",
+                                    text = "Made in Dakhale Watermark",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
@@ -1339,7 +1339,7 @@ private fun LiveCameraCaptureView(
                                         selected = !useGoogleScanner,
                                         borderColor = Color.White.copy(alpha = 0.24f)
                                     ),
-                                    label = { Text("Paperly (offline)", style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text("Dakhale (offline)", style = MaterialTheme.typography.labelSmall) },
                                     modifier = Modifier.testTag("camera_engine_paperly")
                                 )
                                 FilterChip(

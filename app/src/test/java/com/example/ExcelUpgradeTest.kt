@@ -218,7 +218,7 @@ class ExcelUpgradeTest {
     @Test
     fun screenCastHtml_supportsUniversalScreenControls() {
         val html = TvCastManager.buildTvViewerHtml("Quarterly Report.xlsx")
-        assertTrue(html.contains("Paperly Screen Cast"))
+        assertTrue(html.contains("Dakhale Screen Cast"))
         assertTrue(html.contains("Quarterly Report.xlsx"))
         assertTrue(html.contains("toggleFit"))
         assertTrue(html.contains("toggleBackdrop"))

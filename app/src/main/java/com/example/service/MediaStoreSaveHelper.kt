@@ -34,7 +34,7 @@ object MediaStoreSaveHelper {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Paperly")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Dakhale")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -59,7 +59,7 @@ object MediaStoreSaveHelper {
             }
         }
 
-        // Pre-API 29 or MediaStore insert fallback: save in external/app PaperlyExports folder
+        // legacy internal fallback dir name, do not rename
         val targetDir = File(context.filesDir, "PaperlyExports").apply {
             if (!exists()) mkdirs()
         }

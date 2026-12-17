@@ -485,8 +485,8 @@ fun ExportBottomSheet(
             }
             if (onOpenPaperlyHome != null) {
                 ListItem(
-                    headlineContent = { Text("Open Paperly Home") },
-                    supportingContent = { Text("Browse all documents and tools in Paperly") },
+                    headlineContent = { Text("Open Dakhale Home") },
+                    supportingContent = { Text("Browse all documents and tools in Dakhale") },
                     leadingContent = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                     modifier = Modifier
                         .liquidGlassSurface(isDark = isDark, reduceTransparency = a11y.reduceTransparency, cornerRadius = 16.dp, elevation = 2.dp)

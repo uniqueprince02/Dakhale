@@ -732,7 +732,7 @@ object PptxPresentationTemplates {
             wFrac = w,
             hFrac = h,
             opacity = opacity.coerceIn(0.05f, 1f),
-            altText = "PaperlyInk",
+            altText = "DakhaleInk",
             kind = SlideShapeKind.CUSTOM_PATH,
             customPaths = listOf(cmds),
             fill = null,

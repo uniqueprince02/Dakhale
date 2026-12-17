@@ -4,7 +4,7 @@ import android.content.Context
 
 object PaperlyWidgetPrefs {
 
-    private const val PREFS_NAME = "paperly_widget_configs"
+    private const val PREFS_NAME = "paperly_widget_configs" // legacy prefs name, do not rename
     private const val KEY_SHORTCUTS_PREFIX = "shortcuts_"
     private const val KEY_HEADER_PREFIX = "header_"
     private const val KEY_RECENTS_PREFIX = "recents_"

@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-paperly
+  group: release-dakhale
   cancel-in-progress: false
 
 jobs:
@@ -155,7 +155,7 @@ jobs:
             fi
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG_NAME" -m "Release Paperly ${TAG_NAME}"
+            git tag -a "$TAG_NAME" -m "Release Dakhale ${TAG_NAME}"
           else
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             if [[ ! "$TAG_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
@@ -247,8 +247,8 @@ jobs:
             exit 1
           fi
 
-          OUT_DIR="$(mktemp -d "${RUNNER_TEMP}/paperly-release.XXXXXX")"
-          APK_NAME="paperly-${VERSION_NAME}-${VERSION_CODE}.apk"
+          OUT_DIR="$(mktemp -d "${RUNNER_TEMP}/dakhale-release.XXXXXX")"
+          APK_NAME="dakhale-${VERSION_NAME}-${VERSION_CODE}.apk"
           APK_PATH="${OUT_DIR}/${APK_NAME}"
           cp "$SOURCE_APK" "$APK_PATH"
 
@@ -443,16 +443,17 @@ jobs:
                   "All later updates install over it and keep your data.\n\n"
               )
           logo_header = ""
-          if os.path.isfile("docs/images/paperly-logo.png"):
-              logo_url = f"https://raw.githubusercontent.com/{repo_slug}/{tag_name}/docs/images/paperly-logo.png"
-              logo_header = f'<img src="{logo_url}" width="72" align="right" alt="Paperly Logo" />\n\n'
+          logo_rel = "docs/images/dakhale-logo.png" if os.path.isfile("docs/images/dakhale-logo.png") else "docs/images/paperly-logo.png"
+          if os.path.isfile(logo_rel):
+              logo_url = f"https://raw.githubusercontent.com/{repo_slug}/{tag_name}/{logo_rel}"
+              logo_header = f'<img src="{logo_url}" width="72" align="right" alt="Dakhale Logo" />\n\n'
           image_block = ""
           if update_img_rel:
               img_url = f"https://raw.githubusercontent.com/{repo_slug}/{tag_name}/{update_img_rel}"
-              image_block = f'\n![What\'s New in Paperly v{ver_name}]({img_url})\n\n'
+              image_block = f'\n![What\'s New in Dakhale v{ver_name}]({img_url})\n\n'
           body = (
               f"{logo_header}"
-              f"## What's New in Paperly v{ver_name}\n\n"
+              f"## What's New in Dakhale v{ver_name}\n\n"
               f"{first_signed_banner}"
               f"{image_block}"
               f"{data['notes']}\n\n"
@@ -467,16 +468,16 @@ jobs:
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" --clobber
-            gh release edit "$TAG_NAME" --title "Paperly v${VERSION_NAME}" --notes-file "$NOTES_FILE"
+            gh release edit "$TAG_NAME" --title "Dakhale v${VERSION_NAME}" --notes-file "$NOTES_FILE"
           else
             gh release create "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" \
-              --title "Paperly v${VERSION_NAME}" \
+              --title "Dakhale v${VERSION_NAME}" \
               --notes-file "$NOTES_FILE" \
               --latest
           fi
 
           {
-            echo "### Paperly v${VERSION_NAME} Released"
+            echo "### Dakhale v${VERSION_NAME} Released"
             echo ""
             echo "- **Version:** \`v${VERSION_NAME}\`"
             echo "- **Version Code:** \`${VERSION_CODE}\`"

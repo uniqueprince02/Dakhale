@@ -556,7 +556,7 @@ fun PaperlyRootApp(
                 onDismissRequest = { showStoragePromptDialog = false },
                 title = { Text("Allow Device Storage Access") },
                 text = {
-                    Text("Paperly needs storage access to scan and list all PDF, DOCX, XLSX, PPTX, TXT, and other documents stored on your device.")
+                    Text("Dakhale needs storage access to scan and list all PDF, DOCX, XLSX, PPTX, TXT, and other documents stored on your device.")
                 },
                 confirmButton = {
                     Button(onClick = {

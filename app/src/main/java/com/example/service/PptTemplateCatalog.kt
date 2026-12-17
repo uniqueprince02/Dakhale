@@ -56,7 +56,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "starter_white",
             title = "White",
-            author = "Paperly Core",
+            author = "Dakhale Core",
             category = PptTemplateCategory.MINIMAL,
             description = "Clean crisp white canvas ready for everyday slides.",
             slideCount = 1,
@@ -67,7 +67,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "starter_charcoal",
             title = "Charcoal",
-            author = "Paperly Core",
+            author = "Dakhale Core",
             category = PptTemplateCategory.MINIMAL,
             description = "Deep charcoal canvas with crisp light typography.",
             slideCount = 1,
@@ -88,7 +88,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "starter_sunset",
             title = "Sunset",
-            author = "Paperly Core",
+            author = "Dakhale Core",
             category = PptTemplateCategory.CREATIVE,
             description = "Warm burnt-amber canvas with luminous ivory typography.",
             slideCount = 1,
@@ -109,7 +109,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "starter_emerald",
             title = "Emerald",
-            author = "Paperly Core",
+            author = "Dakhale Core",
             category = PptTemplateCategory.BUSINESS,
             description = "Deep forest green editorial theme for sustainability and strategy.",
             slideCount = 1,
@@ -130,7 +130,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "starter_blueprint",
             title = "Blueprint",
-            author = "Paperly Core",
+            author = "Dakhale Core",
             category = PptTemplateCategory.BUSINESS,
             description = "Architectural cobalt blueprint canvas for specs and technical decks.",
             slideCount = 1,
@@ -154,7 +154,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "tpl_civic_geometry",
             title = "Civic Geometry",
-            author = "By Paperly Studio",
+            author = "By Dakhale Studio",
             category = PptTemplateCategory.MINIMAL,
             description = "Crisp sky-blue geometric blocks with bold navy headlines, agenda grid, KPI strip, and roadmap.",
             slideCount = 6,
@@ -334,7 +334,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "tpl_clean_green",
             title = "Clean Green Theme",
-            author = "By Paperly Studio",
+            author = "By Dakhale Studio",
             category = PptTemplateCategory.BUSINESS,
             description = "Organic deep forest green & ivory business presentation suited for sustainability reports and executive briefs.",
             slideCount = 6,
@@ -354,7 +354,7 @@ object PptTemplateCatalog {
         PptTemplateSpec(
             id = "tpl_coastal_keepsake",
             title = "Coastal Keepsake",
-            author = "By Paperly Studio",
+            author = "By Dakhale Studio",
             category = PptTemplateCategory.PORTFOLIO,
             description = "Warm espresso & golden sand editorial storytelling deck with visual gallery placeholders and journey timeline.",
             slideCount = 5,

@@ -351,6 +351,7 @@ class ScanExportEngine(
                     } else {
                         val outZip = File(exportDir, "$safeBase.zip")
                         ZipOutputStream(FileOutputStream(outZip)).use { zos ->
+                            zos.setComment("Exported with Dakhale")
                             bundles.forEachIndexed { idx, bundle ->
                                 coroutineContext.ensureActive()
                                 onProgress("Packaging page ${idx + 1}...", 0.85f)
@@ -517,6 +518,8 @@ class ScanExportEngine(
                     if (!bmp.isRecycled) bmp.recycle()
                 }
             }
+            doc.documentInformation.creator = com.example.util.BrandConstants.APP_NAME
+            doc.documentInformation.producer = com.example.util.BrandConstants.APP_NAME
             doc.save(outPdf)
         }
     }

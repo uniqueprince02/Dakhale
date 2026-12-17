@@ -203,7 +203,7 @@ fun SettingsScreen(
         if (queuedFile != null && AppUpdaterInstaller.canInstallPackages(context)) {
             mainVm.onAppResumedForPendingUpdate()
         } else if (queuedFile != null) {
-            mainVm.showToast("Permission is needed to update Paperly in-place.", com.example.ui.components.MessageType.ERROR)
+            mainVm.showToast("Permission is needed to update Dakhale in-place.", com.example.ui.components.MessageType.ERROR)
         }
     }
 
@@ -344,7 +344,7 @@ fun SettingsScreen(
                                 text = if (dynamicSupported) {
                                     "Match Material You colors from your device theme"
                                 } else {
-                                    "Requires Android 12+; using Paperly Warm palette"
+                                    "Requires Android 12+; using Dakhale Warm palette"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -485,7 +485,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Show a quick Save sheet to review or rename Paperly1, Paperly2 files before saving.",
+                            text = "Show a quick Save sheet to review or rename Dakhale1, Dakhale2 files before saving.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -524,7 +524,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Adds \"Made in Paperly\" corner badge to Scanner & Page Composer exports.",
+                                text = "Adds \"Made in Dakhale\" corner badge to Scanner & Page Composer exports.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -599,7 +599,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Paperly (offline) stays 100% on-device. Google scanner uses Google Play services on this device.",
+                        text = "Dakhale (offline) stays 100% on-device. Google scanner uses Google Play services on this device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -610,7 +610,7 @@ fun SettingsScreen(
                         GlassChip(
                             selected = !settings.scannerUseGoogleScanner,
                             onClick = { mainVm.setScannerUseGoogleScanner(false) },
-                            label = "Paperly (offline)",
+                            label = "Dakhale (offline)",
                             isDark = isDark,
                             reduceMotion = a11y.reduceMotion,
                             reduceTransparency = a11y.reduceTransparency,
@@ -832,8 +832,8 @@ fun SettingsScreen(
 
                     GlassRow(
                         title = "\u2B50 Rate on GitHub",
-                        subtitle = "Give Paperly a star on GitHub",
-                        accessibilityLabel = "Rate on GitHub, opens Paperly repository in browser",
+                        subtitle = "Give Dakhale a star on GitHub",
+                        accessibilityLabel = "Rate on GitHub, opens Dakhale repository in browser",
                         isDark = isDark,
                         reduceMotion = a11y.reduceMotion,
                         reduceTransparency = a11y.reduceTransparency,
@@ -1100,7 +1100,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "All document processing happens on your device. Paperly handles every PDF, Word document, spreadsheet, image, and OCR scan locally with zero uploads. The only internet use is the optional update check, which sends no personal data.",
+                                    text = "Dakhale processes every PDF, Word document, spreadsheet, image and scan completely on your device with zero uploads. The only internet use is the optional update check, which sends no personal data.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1286,7 +1286,7 @@ fun SettingsScreen(
                 )
                 }
 
-                // 9. About Paperly Card
+                // 9. About Dakhale Card
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
@@ -1306,7 +1306,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Paperly",
+                                    text = "Dakhale",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1371,8 +1371,8 @@ fun SettingsScreen(
 
                     GlassRow(
                         title = "App Welcome Tour",
-                        subtitle = "Replay the 4-step Paperly quick guide",
-                        accessibilityLabel = "Replay the 4-step Paperly welcome tour",
+                        subtitle = "Replay the 4-step Dakhale quick guide",
+                        accessibilityLabel = "Replay the 4-step Dakhale welcome tour",
                         isDark = isDark,
                         reduceMotion = a11y.reduceMotion,
                         reduceTransparency = a11y.reduceTransparency,
@@ -1428,7 +1428,7 @@ fun SettingsScreen(
             onDismissRequest = { showClearRecentsConfirm = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Clear recent files?") },
-            text = { Text("This removes your recent files list from Paperly. Your documents on device storage will not be deleted.") },
+            text = { Text("This removes your recent files list from Dakhale. Your documents on device storage will not be deleted.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1516,7 +1516,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter your GitHub repository (e.g. username/Paperly or full GitHub URL) to check GitHub Releases for new app updates.",
+                        text = "Enter your GitHub repository (e.g. username/Dakhale or full GitHub URL) to check GitHub Releases for new app updates.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1524,7 +1524,7 @@ fun SettingsScreen(
                         value = repoDraft,
                         onValueChange = { repoDraft = it },
                         label = { Text("GitHub repo or URL") },
-                        placeholder = { Text("uniqueprince02/Paperly") },
+                        placeholder = { Text(SupportConstants.UPDATE_REPO) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1563,10 +1563,10 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showInstallPermissionDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Allow Paperly to install updates") },
+            title = { Text("Allow Dakhale to install updates") },
             text = {
                 Text(
-                    "Grant permission in Android settings so newer versions install directly over your existing app without deleting it or losing your files. Paperly will resume installing automatically when you return."
+                    "Grant permission in Android settings so newer versions install directly over your existing app without deleting it or losing your files. Dakhale will resume installing automatically when you return."
                 )
             },
             confirmButton = {
@@ -1754,7 +1754,7 @@ private fun openSupportEmail(
     versionName: String,
     onFallbackCopied: () -> Unit
 ) {
-    val body = "Hi, I need help with:\n\n\nApp: Paperly\nVersion: $versionName"
+    val body = "Hi, I need help with:\n\n\nApp: Dakhale\nVersion: $versionName"
     val mailUri = Uri.parse(
         "mailto:${SupportConstants.SUPPORT_EMAIL}" +
             "?subject=${Uri.encode(SupportConstants.SUPPORT_EMAIL_SUBJECT)}" +

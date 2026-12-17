@@ -702,7 +702,7 @@ fun AppUpdatesGlassCard(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Installing Paperly ${updateState.latestVersion}...",
+                                text = "Installing Dakhale ${updateState.latestVersion}...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -722,7 +722,7 @@ fun AppUpdatesGlassCard(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Paperly ${updateState.latestVersion} installed",
+                                text = "Dakhale ${updateState.latestVersion} installed",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -997,7 +997,7 @@ fun SignatureMismatchDialog(
                     )
                 }
                 Text(
-                    text = "This update was signed with a different key, so Android cannot update over the installed app. Uninstall Paperly once, then install this version. Future updates will install normally.",
+                    text = "This update was signed with a different key, so Android cannot update over the installed app. Uninstall Dakhale once, then install this version. Future updates will install normally.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1278,6 +1278,7 @@ fun WhatsNewDialog(
 
                                 val cleanTitle = entry.title.trim()
                                 if (cleanTitle.isNotBlank() &&
+                                    !cleanTitle.equals("Dakhale v${entry.versionName}", ignoreCase = true) &&
                                     !cleanTitle.equals("Paperly v${entry.versionName}", ignoreCase = true) &&
                                     !cleanTitle.equals("v${entry.versionName}", ignoreCase = true)
                                 ) {

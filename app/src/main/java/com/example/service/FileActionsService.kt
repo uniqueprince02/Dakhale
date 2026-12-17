@@ -103,7 +103,7 @@ object FileOptionsConfig {
         if (showOpenPaperlyHome) {
             group1 += FileOptionRowSpec(
                 action = FileOptionAction.OPEN_PAPERLY_HOME,
-                label = "Open Paperly Home"
+                label = "Open Dakhale Home"
             )
         }
 
@@ -248,6 +248,7 @@ sealed interface PinShortcutResult {
 
 object FileActionsService {
 
+    // legacy shortcut extras, do not rename
     const val EXTRA_PINNED_DOC_PATH = "com.example.paperly.PINNED_DOC_PATH"
     const val EXTRA_PINNED_DOC_URI = "com.example.paperly.PINNED_DOC_URI"
     const val EXTRA_PINNED_DOC_NAME = "com.example.paperly.PINNED_DOC_NAME"

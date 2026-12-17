@@ -42,7 +42,9 @@ data class FileOptionsTarget(
     val isActiveSession: Boolean = false,
     val isPasswordProtected: Boolean = false,
     val hasRestrictions: Boolean = false,
-    val supportsPrint: Boolean? = null
+    val supportsPrint: Boolean? = null,
+    val onZoomIn: (() -> Unit)? = null,
+    val onZoomOut: (() -> Unit)? = null
 )
 
 private data class ConversionSheetRequest(
@@ -204,6 +206,8 @@ fun FileOptionsHost(
             onPathCopied = { mainVm.showToast("Path copied") },
             onDisabledAction = { msg -> mainVm.showToast(msg) },
             onDismiss = onDismissSheet,
+            onZoomIn = target.onZoomIn,
+            onZoomOut = target.onZoomOut,
             onAction = { action ->
                 onDismissSheet()
                 when (action) {

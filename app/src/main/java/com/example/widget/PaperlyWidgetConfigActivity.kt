@@ -263,7 +263,7 @@ private fun WidgetConfigScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Paperly",
+                                    text = "Dakhale",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )

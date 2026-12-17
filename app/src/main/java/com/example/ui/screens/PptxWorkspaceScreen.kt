@@ -1435,7 +1435,7 @@ fun PptxWorkspaceScreen(
                                     }
                                     if (onOpenPaperlyHome != null) {
                                         DropdownMenuItem(
-                                            text = { Text("Open Paperly Home") },
+                                            text = { Text("Open Dakhale Home") },
                                             leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
                                             onClick = {
                                                 showOverflowMenu = false

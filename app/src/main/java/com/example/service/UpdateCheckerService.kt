@@ -693,7 +693,7 @@ object UpdateCheckerService {
                     connectTimeout = 15000
                     readTimeout = 30000
                     setRequestProperty("Accept", "application/octet-stream")
-                    setRequestProperty("User-Agent", "Paperly-Android")
+                    setRequestProperty("User-Agent", "Dakhale-Android")
                     if (resumeOffset > 0L) {
                         setRequestProperty("Range", "bytes=$resumeOffset-")
                     }
@@ -883,7 +883,7 @@ object UpdateCheckerService {
             ) {
                 return ApkCompatibilityResult.SignatureMismatch(
                     "This update was signed with a different key, so Android cannot update over the installed app. " +
-                        "Uninstall Paperly once, then install this version. Future updates will install normally."
+                        "Uninstall Dakhale once, then install this version. Future updates will install normally."
                 )
             }
 
@@ -1119,17 +1119,58 @@ object UpdateCheckerService {
 
     private class RateLimitedException(message: String) : IllegalStateException(message)
 
-    private fun fetchReleaseJsonWithEtag(urlString: String, cachedEtag: String?): EtagFetchResult {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 9000
-            readTimeout = 9000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Paperly-Android")
-            if (!cachedEtag.isNullOrBlank()) {
-                setRequestProperty("If-None-Match", cachedEtag)
+    private fun openHttpFollowingRedirects(
+        urlString: String,
+        acceptHeader: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+        maxRedirects: Int = 6
+    ): HttpURLConnection {
+        var currentUrl = urlString
+        var redirects = 0
+        while (true) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                connectTimeout = 9000
+                readTimeout = 9000
+                setRequestProperty("User-Agent", "Dakhale-Android")
+                if (!acceptHeader.isNullOrBlank()) {
+                    setRequestProperty("Accept", acceptHeader)
+                }
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             }
+            val code = runCatching { conn.responseCode }.getOrElse { err ->
+                conn.disconnect()
+                throw err
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val next = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (next.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect missing Location header (HTTP $code)")
+                }
+                currentUrl = URL(URL(currentUrl), next).toString()
+                redirects++
+                if (redirects > maxRedirects) {
+                    throw IllegalStateException("Too many redirects contacting update server")
+                }
+                continue
+            }
+            return conn
         }
+    }
+
+    private fun fetchReleaseJsonWithEtag(urlString: String, cachedEtag: String?): EtagFetchResult {
+        val headers = if (!cachedEtag.isNullOrBlank()) {
+            mapOf("If-None-Match" to cachedEtag)
+        } else {
+            emptyMap()
+        }
+        val conn = openHttpFollowingRedirects(
+            urlString = urlString,
+            acceptHeader = "application/vnd.github+json",
+            extraHeaders = headers
+        )
         return try {
             val code = conn.responseCode
             val etag = conn.getHeaderField("ETag")?.trim() ?: cachedEtag
@@ -1151,35 +1192,20 @@ object UpdateCheckerService {
     }
 
     private fun fetchTextFromUrl(urlString: String): String? {
-        var currentUrl = urlString
-        var redirects = 0
-        var conn: HttpURLConnection? = null
-        try {
-            while (true) {
-                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = false
-                    requestMethod = "GET"
-                    connectTimeout = 9000
-                    readTimeout = 9000
-                    setRequestProperty("User-Agent", "Paperly-Android")
-                }
-                val code = conn.responseCode
-                if (code in listOf(301, 302, 303, 307, 308)) {
-                    val next = conn.getHeaderField("Location") ?: return null
-                    conn.disconnect()
-                    conn = null
-                    currentUrl = URL(URL(currentUrl), next).toString()
-                    redirects++
-                    if (redirects > 6) return null
-                    continue
-                }
-                if (code in 200..299) {
-                    return conn.inputStream.bufferedReader().use { it.readText() }
-                }
-                return null
+        val conn = runCatching {
+            openHttpFollowingRedirects(urlString = urlString)
+        }.getOrElse { err ->
+            if (err is IOException) throw err
+            return null
+        }
+        return try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
             }
         } finally {
-            conn?.disconnect()
+            conn.disconnect()
         }
     }
 
@@ -1196,29 +1222,45 @@ object UpdateCheckerService {
         return tag.takeIf { it.isNotBlank() }
     }
 
-    private fun resolveLatestReleaseWebTag(owner: String, repo: String): Pair<String, String>? {
-        val url = "https://github.com/$owner/$repo/releases/latest"
+    internal fun resolveLatestReleaseWebTag(owner: String, repo: String): Pair<String, String>? {
+        return resolveLatestReleaseWebTagFromUrl("https://github.com/$owner/$repo/releases/latest")
+    }
+
+    internal fun resolveLatestReleaseWebTagFromUrl(initialUrl: String, maxRedirects: Int = 6): Pair<String, String>? {
+        var currentUrl = initialUrl
+        var redirects = 0
         var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                connectTimeout = 9000
-                readTimeout = 9000
-                setRequestProperty("User-Agent", "Paperly-Android")
-            }
-            val code = conn.responseCode
-            if (code in listOf(301, 302, 303, 307, 308)) {
-                val location = conn.getHeaderField("Location").orEmpty()
-                val resolvedUrl = runCatching { URL(URL(url), location).toString() }.getOrDefault(location)
-                val tag = extractTagFromReleaseUrl(resolvedUrl) ?: return null
-                tag to "https://github.com/$owner/$repo/releases/tag/$tag"
-            } else if (code in 200..299) {
-                val finalUrl = conn.url?.toString().orEmpty()
-                val tag = extractTagFromReleaseUrl(finalUrl) ?: return null
-                tag to "https://github.com/$owner/$repo/releases/tag/$tag"
-            } else {
-                null
+        try {
+            while (true) {
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    requestMethod = "GET"
+                    connectTimeout = 9000
+                    readTimeout = 9000
+                    setRequestProperty("User-Agent", "Dakhale-Android")
+                }
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location").orEmpty()
+                    conn.disconnect()
+                    conn = null
+                    if (location.isBlank()) return null
+                    val resolvedUrl = runCatching { URL(URL(currentUrl), location).toString() }.getOrDefault(location)
+                    val tag = extractTagFromReleaseUrl(resolvedUrl)
+                    if (tag != null) {
+                        return tag to resolvedUrl.substringBefore('?').substringBefore('#')
+                    }
+                    currentUrl = resolvedUrl
+                    redirects++
+                    if (redirects > maxRedirects) return null
+                    continue
+                } else if (code in 200..299) {
+                    val finalUrl = conn.url?.toString().orEmpty().ifBlank { currentUrl }
+                    val tag = extractTagFromReleaseUrl(finalUrl) ?: return null
+                    return tag to finalUrl.substringBefore('?').substringBefore('#')
+                } else {
+                    return null
+                }
             }
         } finally {
             conn?.disconnect()
@@ -1342,13 +1384,10 @@ object UpdateCheckerService {
             val (owner, repo) = parsed
             val url = "https://api.github.com/repos/$owner/$repo/releases?per_page=25"
             val parsedEntries = try {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 9000
-                    readTimeout = 9000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "Paperly-Android")
-                }
+                val conn = openHttpFollowingRedirects(
+                    urlString = url,
+                    acceptHeader = "application/vnd.github+json"
+                )
                 val rawArrayText = try {
                     val code = conn.responseCode
                     when {
@@ -1389,7 +1428,8 @@ object ReleaseChangelogCatalog {
         val trimmed = raw.trim()
         val match = Regex("""(\d+\.\d+(?:\.\d+)*)""").find(trimmed)
         if (match != null) return match.groupValues[1]
-        return trimmed.removePrefix("Paperly-").removePrefix("paperly-")
+        return trimmed.removePrefix("Dakhale-").removePrefix("dakhale-")
+            .removePrefix("Paperly-").removePrefix("paperly-")
             .removePrefix("v").removePrefix("V").trim()
     }
 
@@ -1432,12 +1472,12 @@ object ReleaseChangelogCatalog {
         if (compareSemver(cleanInstalled, "1.18.2") > 0) {
             entries += ReleaseChangelogEntry(
                 versionName = cleanInstalled,
-                title = "Paperly v$cleanInstalled",
+                title = "Dakhale v$cleanInstalled",
                 highlights = listOf(
+                    "Paperly is now Dakhale (ದಾಖಲೆ). Your files and settings are unchanged.",
+                    "Double-tap to smart-zoom on PDF paragraphs and columns, with sharp tile rendering and smooth zoom-out.",
                     "PowerPoint (.ppt / .pptx) clipart (WMF/EMF), transparent illustrations, text shadows, and heavy display fonts render cleanly.",
-                    "Settings \"What's new\" now tracks per-version changelogs for v1.18.2+ and future releases automatically.",
-                    "Cast PDFs, presentations, Word docs, spreadsheets, text, and images to any TV on your Wi-Fi or mobile hotspot.",
-                    "Open files directly with other installed apps from the Home 3-dots menu."
+                    "Cast PDFs, presentations, Word docs, spreadsheets, text, and images to any TV on your Wi-Fi or mobile hotspot."
                 )
             )
         }
@@ -1495,7 +1535,7 @@ object ReleaseChangelogCatalog {
             val bullets = parseReleaseNotesToBullets(body)
             out += ReleaseChangelogEntry(
                 versionName = version,
-                title = name.ifBlank { "Paperly v$version" },
+                title = name.ifBlank { "Dakhale v$version" },
                 releaseDate = publishedAt.substringBefore('T'),
                 releaseUrl = htmlUrl,
                 highlights = bullets.ifEmpty { listOf("Release v$version published on GitHub.") }
@@ -1531,7 +1571,7 @@ object ReleaseChangelogCatalog {
 
             out += ReleaseChangelogEntry(
                 versionName = version,
-                title = titleText.ifBlank { "Paperly v$version" },
+                title = titleText.ifBlank { "Dakhale v$version" },
                 releaseDate = updatedText.substringBefore('T'),
                 releaseUrl = linkUrl,
                 highlights = bullets.ifEmpty { listOf("Release v$version published on GitHub.") }
@@ -1581,7 +1621,7 @@ object ReleaseChangelogCatalog {
             val mergedHighlights = entry.highlights.ifEmpty { existing?.highlights.orEmpty() }
             byVersion[key] = entry.copy(
                 versionName = key,
-                title = entry.title.ifBlank { existing?.title ?: "Paperly v$key" },
+                title = entry.title.ifBlank { existing?.title ?: "Dakhale v$key" },
                 releaseDate = entry.releaseDate.ifBlank { existing?.releaseDate.orEmpty() },
                 releaseUrl = entry.releaseUrl.ifBlank { existing?.releaseUrl.orEmpty() },
                 highlights = mergedHighlights,
@@ -1595,7 +1635,7 @@ object ReleaseChangelogCatalog {
                 val existing = byVersion[key]
                 byVersion[key] = ReleaseChangelogEntry(
                     versionName = key,
-                    title = availableUpdate.title.ifBlank { existing?.title ?: "Paperly v$key" },
+                    title = availableUpdate.title.ifBlank { existing?.title ?: "Dakhale v$key" },
                     releaseDate = availableUpdate.releaseDate.ifBlank { existing?.releaseDate.orEmpty() },
                     releaseUrl = availableUpdate.releaseUrl.ifBlank { existing?.releaseUrl.orEmpty() },
                     highlights = availableUpdate.highlights.ifEmpty { existing?.highlights.orEmpty() },

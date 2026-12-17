@@ -2075,7 +2075,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun seedDefaultExportBaseName(baseName: String) {
         val current = _state.value.exportOptions.fileName
-        if (current.isBlank() || current.startsWith("Scan", ignoreCase = true) || Regex("^Paperly\\d+$").matches(current)) {
+        if (current.isBlank() || current.startsWith("Scan", ignoreCase = true) || Regex("^(?:Dakhale|Paperly)\\d+$").matches(current)) {
             _state.value = _state.value.copy(
                 exportOptions = _state.value.exportOptions.copy(fileName = baseName)
             )

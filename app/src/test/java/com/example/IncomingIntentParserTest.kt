@@ -183,7 +183,7 @@ class IncomingIntentParserTest {
             showOpenPaperlyHome = true
         )
         assertEquals(FileOptionAction.OPEN_PAPERLY_HOME, externalSpec.group1.first().action)
-        assertEquals("Open Paperly Home", externalSpec.group1.first().label)
+        assertEquals("Open Dakhale Home", externalSpec.group1.first().label)
 
         val internalSpec = FileOptionsConfig.buildMenuSpec(
             docType = DocType.PDF,

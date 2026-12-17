@@ -6,6 +6,7 @@
         android:shortcutId="edit_screenshot"
         android:shortcutLongLabel="@string/shortcut_edit_screenshot_long"
         android:shortcutShortLabel="@string/shortcut_edit_screenshot_short">
+        <!-- legacy intent action & targetPackage, do not rename -->
         <intent
             android:action="com.example.paperly.action.EDIT_SCREENSHOT"
             android:targetClass="com.example.MainActivity"

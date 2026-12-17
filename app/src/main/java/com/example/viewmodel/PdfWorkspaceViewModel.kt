@@ -29,6 +29,7 @@ import com.example.service.PdfUnlockStatus
 import com.example.ui.components.MessageType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,7 @@ data class PdfUiState(
     val continuousScroll: Boolean = true,
     val horizontalPaging: Boolean = false,
     val fitMode: PdfFitMode = PdfFitMode.FIT_WIDTH,
+    val restoredFitMode: PdfFitMode = PdfFitMode.FIT_WIDTH,
     val darkReadingMode: Boolean = false,
     val zoomScale: Float = 1f,
     val isPasswordProtected: Boolean = false,
@@ -107,17 +109,39 @@ class PdfWorkspaceViewModel(
     val state: StateFlow<PdfUiState> = _state.asStateFlow()
 
     private val bitmapCache = LruCache<String, Bitmap>(36)
+    private val tileCacheManager = PdfTileCacheManager()
+    private val textBlockCache = LruCache<String, List<PdfTextBlockNorm>>(48)
+    private val activeTileJobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
 
     private val undoStack = ArrayDeque<List<PdfAnnotation>>()
     private val redoStack = ArrayDeque<List<PdfAnnotation>>()
     private var bgJob: Job? = null
+    private var loadedFileLastModified: Long = -1L
 
     fun loadPdf(file: File, name: String) {
+        val existing = _state.value
+        val fileMod = runCatching { file.lastModified() }.getOrDefault(0L)
+        if (existing.currentFile?.absolutePath == file.absolutePath &&
+            existing.fileName == name &&
+            existing.pageCount > 0 &&
+            !existing.isLoading &&
+            existing.loadError == null &&
+            loadedFileLastModified == fileMod
+        ) {
+            // Viewer is already open for this exact file (e.g., configuration change / rotation):
+            // preserve in-session zoom, restoredFitMode, and current page.
+            return
+        }
+
+        cancelAllTileRenders()
         bitmapCache.evictAll()
+        tileCacheManager.evictAll()
+        textBlockCache.evictAll()
         undoStack.clear()
         redoStack.clear()
-        val preservedFit = if (_state.value.fileName == name && _state.value.fitMode != PdfFitMode.CUSTOM) {
-            _state.value.fitMode
+        loadedFileLastModified = fileMod
+        val preservedFit = if (existing.fileName == name && existing.restoredFitMode != PdfFitMode.CUSTOM) {
+            existing.restoredFitMode
         } else {
             PdfFitMode.FIT_WIDTH
         }
@@ -125,6 +149,7 @@ class PdfWorkspaceViewModel(
             currentFile = file,
             fileName = name,
             fitMode = preservedFit,
+            restoredFitMode = preservedFit,
             isLoading = true
         )
         viewModelScope.launch {
@@ -162,6 +187,7 @@ class PdfWorkspaceViewModel(
                     pageCount = count,
                     pageGeometries = geometries,
                     fitMode = savedFit,
+                    restoredFitMode = if (savedFit == PdfFitMode.CUSTOM) PdfFitMode.FIT_WIDTH else savedFit,
                     pageOrder = (0 until count).toList(),
                     isPasswordProtected = false,
                     securityInspection = inspection,
@@ -336,6 +362,97 @@ class PdfWorkspaceViewModel(
         }.getOrNull()
     }
 
+    fun getCachedTextBlocks(pageIndex: Int): List<PdfTextBlockNorm>? {
+        val file = _state.value.currentFile ?: return null
+        val key = "${file.absolutePath}_$pageIndex"
+        return textBlockCache.get(key)
+    }
+
+    suspend fun getOrExtractPageTextBlocks(pageIndex: Int): List<PdfTextBlockNorm> {
+        val file = _state.value.currentFile ?: return emptyList()
+        if (pageIndex !in 0 until _state.value.pageCount) return emptyList()
+        val key = "${file.absolutePath}_$pageIndex"
+        textBlockCache.get(key)?.let { return it }
+        return pdfService.extractPageTextBlocks(file, pageIndex).also { blocks ->
+            textBlockCache.put(key, blocks)
+        }
+    }
+
+    fun prefetchPageTextBlocks(pageIndex: Int) {
+        val file = _state.value.currentFile ?: return
+        if (pageIndex !in 0 until _state.value.pageCount) return
+        val key = "${file.absolutePath}_$pageIndex"
+        if (textBlockCache.get(key) != null) return
+        viewModelScope.launch {
+            runCatching { getOrExtractPageTextBlocks(pageIndex) }
+        }
+    }
+
+    fun cancelTileRender(pageIndex: Int) {
+        activeTileJobs.remove(pageIndex)?.cancel()
+    }
+
+    fun cancelAllTileRenders() {
+        activeTileJobs.values.forEach { it.cancel() }
+        activeTileJobs.clear()
+    }
+
+    suspend fun getOrRenderRegionTile(
+        pageIndex: Int,
+        fullPageWidthPx: Int,
+        region: PdfRectNorm,
+        darkMode: Boolean
+    ): PdfRenderedTile? {
+        val file = _state.value.currentFile ?: return null
+        val tileKey = PdfPageTileKey.from(
+            filePath = file.absolutePath,
+            pageIndex = pageIndex,
+            fullPageWidthPx = fullPageWidthPx,
+            region = region,
+            darkMode = darkMode
+        ).asString()
+
+        tileCacheManager.get(tileKey)?.let { return it }
+
+        activeTileJobs.remove(pageIndex)?.cancel()
+        val job = Job(currentCoroutineContext()[Job])
+        activeTileJobs[pageIndex] = job
+        return try {
+            kotlinx.coroutines.withContext(job) {
+                val bmp = pdfService.renderPageRegionTile(
+                    file = file,
+                    pageIndex = pageIndex,
+                    fullPageWidthPx = fullPageWidthPx,
+                    region = region,
+                    darkReadingMode = darkMode
+                )
+                val rendered = PdfRenderedTile(
+                    cacheKey = tileKey,
+                    bitmap = bmp,
+                    fullPageWidthPx = fullPageWidthPx,
+                    region = region,
+                    darkMode = darkMode
+                )
+                tileCacheManager.put(rendered)
+                rendered
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        } finally {
+            activeTileJobs.remove(pageIndex, job)
+        }
+    }
+
+    fun retainTileBitmap(bitmap: Bitmap) {
+        tileCacheManager.retain(bitmap)
+    }
+
+    fun releaseTileBitmap(bitmap: Bitmap) {
+        tileCacheManager.release(bitmap)
+    }
+
     fun selectTab(tab: PdfWorkspaceTab) {
         _state.value = _state.value.copy(activeTab = tab)
     }
@@ -361,6 +478,7 @@ class PdfWorkspaceViewModel(
         val targetMode = if (mode == PdfFitMode.CUSTOM) PdfFitMode.FIT_WIDTH else mode
         _state.value = _state.value.copy(
             fitMode = targetMode,
+            restoredFitMode = targetMode,
             zoomScale = 1f
         )
         val fileKey = _state.value.fileName.trim()
@@ -381,18 +499,28 @@ class PdfWorkspaceViewModel(
     }
 
     fun setZoom(scale: Float) {
-        val clamped = scale.coerceIn(0.35f, 4f)
+        val clamped = scale.coerceIn(PdfZoomMath.MIN_ZOOM_SCALE, PdfZoomMath.MAX_ZOOM_SCALE)
         _state.value = _state.value.copy(
             fitMode = PdfFitMode.CUSTOM,
             zoomScale = clamped
         )
     }
 
+    fun restorePreZoomFitMode() {
+        val target = _state.value.restoredFitMode.let {
+            if (it == PdfFitMode.CUSTOM) PdfFitMode.FIT_WIDTH else it
+        }
+        _state.value = _state.value.copy(
+            fitMode = target,
+            zoomScale = 1f
+        )
+    }
+
     fun toggleDoubleTapZoom() {
-        if (_state.value.fitMode == PdfFitMode.FIT_WIDTH) {
-            setZoom(2f)
+        if (_state.value.fitMode != PdfFitMode.CUSTOM) {
+            setZoom(PdfZoomMath.DEFAULT_DOUBLE_TAP_ZOOM)
         } else {
-            selectFitMode(PdfFitMode.FIT_WIDTH)
+            restorePreZoomFitMode()
         }
     }
 
@@ -920,7 +1048,10 @@ class PdfWorkspaceViewModel(
 
     override fun onCleared() {
         bgJob?.cancel()
+        cancelAllTileRenders()
         bitmapCache.evictAll()
+        tileCacheManager.evictAll()
+        textBlockCache.evictAll()
         super.onCleared()
     }
 }

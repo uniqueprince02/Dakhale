@@ -147,7 +147,7 @@ fun ScreenshotSourcePickerScreen(
                             onClick = onOpenPaperlyHome,
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.Home, contentDescription = "Open Paperly Home")
+                            Icon(Icons.Default.Home, contentDescription = "Open Dakhale Home")
                         }
                     }
                 }
@@ -362,7 +362,7 @@ fun ScreenshotSourcePickerScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            "Allow device folder access only if you want Paperly to list your recent Screenshots folder right here. Or use the System Photo Picker without granting storage access.",
+                                            "Allow device folder access only if you want Dakhale to list your recent Screenshots folder right here. Or use the System Photo Picker without granting storage access.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

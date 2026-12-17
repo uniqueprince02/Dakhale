@@ -557,7 +557,7 @@ fun HomeScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "Grant storage permission so Paperly can find and list all PDF, DOCX, XLSX, CSV, PPT, PPTX, TXT, MD, JSON, and HTML documents on your phone.",
+                                    "Grant storage permission so Dakhale can find and list all PDF, DOCX, XLSX, CSV, PPT, PPTX, TXT, MD, JSON, and HTML documents on your phone.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

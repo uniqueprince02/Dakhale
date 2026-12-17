@@ -171,16 +171,16 @@ fun DocumentScannerScreen(
                                 googleScannerFallbackActive = true
                                 AppMessage.show(
                                     com.example.ui.components.MessageType.INFO,
-                                    "Google scanner unavailable — using Paperly offline scanner"
+                                    "Google scanner unavailable — using Dakhale offline scanner"
                                 )
                             }
                         }
                         .addOnFailureListener {
-                            // Play Services unavailable or offline -> stay cleanly on Paperly's offline camera
+                            // Play Services unavailable or offline -> stay cleanly on Dakhale's offline camera
                             googleScannerFallbackActive = true
                             AppMessage.show(
                                 com.example.ui.components.MessageType.INFO,
-                                "Google scanner unavailable — using Paperly offline scanner"
+                                "Google scanner unavailable — using Dakhale offline scanner"
                             )
                         }
                 }.onFailure {
@@ -429,7 +429,7 @@ private fun ScannerEngineChooserDialog(
                 )
 
                 ScannerEngineOptionCard(
-                    title = "Paperly (offline)",
+                    title = "Dakhale (offline)",
                     description = "Stays 100% on-device. Edge detection, filters, and offline capture.",
                     icon = Icons.Outlined.Lock,
                     selected = !selectedGoogle,

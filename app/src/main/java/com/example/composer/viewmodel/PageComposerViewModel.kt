@@ -1412,7 +1412,7 @@ class PageComposerViewModel(application: Application) : AndroidViewModel(applica
 
     fun exportPdf(baseName: String, applyWatermark: Boolean) {
         val s = _uiState.value
-        val safeBase = baseName.ifBlank { "Paperly1" }
+        val safeBase = baseName.ifBlank { "Dakhale1" }
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, exportProgressText = "Preparing 300 DPI A4 pages...") }
             runCatching {
@@ -1439,7 +1439,7 @@ class PageComposerViewModel(application: Application) : AndroidViewModel(applica
 
     fun exportImages(asPng: Boolean, baseName: String, applyWatermark: Boolean) {
         val s = _uiState.value
-        val safeBase = baseName.ifBlank { "Paperly1" }
+        val safeBase = baseName.ifBlank { "Dakhale1" }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(

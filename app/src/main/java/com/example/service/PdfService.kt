@@ -6,8 +6,13 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.example.viewmodel.PdfGlyphNormRect
+import com.example.viewmodel.PdfRectNorm
+import com.example.viewmodel.PdfTextBlockNorm
+import com.example.viewmodel.PdfZoomMath
 import com.example.model.AcroFormFieldItem
 import com.example.model.BlockAlignment
 import com.example.model.CompressionMode
@@ -174,20 +179,7 @@ class PdfService(private val ocrService: OcrService) {
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                         if (darkReadingMode) {
-                            val inverted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                            val invCanvas = Canvas(inverted)
-                            val matrix = ColorMatrix(
-                                floatArrayOf(
-                                    -0.9f, 0f, 0f, 0f, 240f,
-                                    0f, -0.9f, 0f, 0f, 235f,
-                                    0f, 0f, -0.9f, 0f, 230f,
-                                    0f, 0f, 0f, 1f, 0f
-                                )
-                            )
-                            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
-                            invCanvas.drawBitmap(bmp, 0f, 0f, paint)
-                            bmp.recycle()
-                            inverted
+                            applyDarkReadingFilter(bmp, w, h)
                         } else {
                             bmp
                         }
@@ -199,6 +191,143 @@ class PdfService(private val ocrService: OcrService) {
                 pfd.close()
             }
         }
+    }
+
+    suspend fun renderPageRegionTile(
+        file: File,
+        pageIndex: Int,
+        fullPageWidthPx: Int,
+        region: PdfRectNorm,
+        darkReadingMode: Boolean = false,
+        maxTileDimPx: Int = 2048
+    ): Bitmap = withContext(Dispatchers.IO) {
+        coroutineContext.ensureActive()
+        renderMutex.withLock {
+            coroutineContext.ensureActive()
+            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            try {
+                PdfRenderer(pfd).use { renderer ->
+                    if (pageIndex < 0 || pageIndex >= renderer.pageCount) {
+                        throw IndexOutOfBoundsException("Page ${pageIndex + 1} out of range")
+                    }
+                    renderer.openPage(pageIndex).use { page ->
+                        coroutineContext.ensureActive()
+                        val aspect = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
+                        val fullW = fullPageWidthPx.coerceIn(256, 8192)
+                        val fullH = (fullW * aspect).roundToInt().coerceAtLeast(120)
+
+                        val cropL = (region.left.coerceIn(0f, 1f) * fullW)
+                        val cropT = (region.top.coerceIn(0f, 1f) * fullH)
+                        val cropR = (region.right.coerceIn(0f, 1f) * fullW)
+                        val cropB = (region.bottom.coerceIn(0f, 1f) * fullH)
+
+                        val rawTileW = (cropR - cropL).roundToInt().coerceAtLeast(32)
+                        val rawTileH = (cropB - cropT).roundToInt().coerceAtLeast(32)
+                        val downscale = minOf(
+                            1f,
+                            maxTileDimPx.toFloat() / maxOf(rawTileW, rawTileH).toFloat()
+                        )
+                        val tileW = (rawTileW * downscale).roundToInt().coerceIn(32, maxTileDimPx)
+                        val tileH = (rawTileH * downscale).roundToInt().coerceIn(32, maxTileDimPx)
+
+                        val bmp = Bitmap.createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bmp)
+                        canvas.drawColor(Color.WHITE)
+
+                        val sx = (fullW * downscale) / page.width.toFloat().coerceAtLeast(1f)
+                        val sy = (fullH * downscale) / page.height.toFloat().coerceAtLeast(1f)
+                        val matrix = android.graphics.Matrix().apply {
+                            setScale(sx, sy)
+                            postTranslate(-cropL * downscale, -cropT * downscale)
+                        }
+                        page.render(
+                            bmp,
+                            Rect(0, 0, tileW, tileH),
+                            matrix,
+                            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                        )
+
+                        if (darkReadingMode) {
+                            applyDarkReadingFilter(bmp, tileW, tileH)
+                        } else {
+                            bmp
+                        }
+                    }
+                }
+            } catch (sec: SecurityException) {
+                throw PdfPasswordRequiredException()
+            } finally {
+                pfd.close()
+            }
+        }
+    }
+
+    private fun applyDarkReadingFilter(bmp: Bitmap, w: Int, h: Int): Bitmap {
+        val inverted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val invCanvas = Canvas(inverted)
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                -0.9f, 0f, 0f, 0f, 240f,
+                0f, -0.9f, 0f, 0f, 235f,
+                0f, 0f, -0.9f, 0f, 230f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        invCanvas.drawBitmap(bmp, 0f, 0f, paint)
+        bmp.recycle()
+        return inverted
+    }
+
+    suspend fun extractPageTextBlocks(
+        file: File,
+        pageIndex: Int
+    ): List<PdfTextBlockNorm> = withContext(Dispatchers.IO) {
+        runCatching {
+            PDDocument.load(file).use { doc ->
+                if (pageIndex !in 0 until doc.numberOfPages) return@use emptyList()
+                coroutineContext.ensureActive()
+                val glyphs = mutableListOf<PdfGlyphNormRect>()
+                val pageNumOneBased = pageIndex + 1
+                val stripper = object : PDFTextStripper() {
+                    override fun processTextPosition(text: TextPosition) {
+                        val unicode = text.unicode
+                        if (!unicode.isNullOrBlank()) {
+                            val pageW = text.pageWidth.coerceAtLeast(1f)
+                            val pageH = text.pageHeight.coerceAtLeast(1f)
+                            val glyphH = text.heightDir.takeIf { it > 0f } ?: text.fontSizeInPt.takeIf { it > 0f } ?: 10f
+                            val left = (text.xDirAdj / pageW).coerceIn(0f, 1f)
+                            val right = ((text.xDirAdj + text.widthDirAdj.coerceAtLeast(1f)) / pageW).coerceIn(0f, 1f)
+                            val top = ((text.yDirAdj - glyphH) / pageH).coerceIn(0f, 1f)
+                            val bottom = ((text.yDirAdj + glyphH * 0.2f) / pageH).coerceIn(0f, 1f)
+                            val spaceW = ((text.widthOfSpace.takeIf { it > 0f } ?: 4f) / pageW).coerceIn(0.002f, 0.04f)
+                            if (right > left && bottom > top) {
+                                glyphs.add(
+                                    PdfGlyphNormRect(
+                                        left = left,
+                                        top = top,
+                                        right = right,
+                                        bottom = bottom,
+                                        spaceWidthNorm = spaceW
+                                    )
+                                )
+                            }
+                        }
+                        super.processTextPosition(text)
+                    }
+
+                    override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
+                        // Captured directly in processTextPosition
+                    }
+                }.apply {
+                    sortByPosition = true
+                    startPage = pageNumOneBased
+                    endPage = pageNumOneBased
+                }
+                stripper.getText(doc)
+                PdfZoomMath.groupGlyphRectsToTextBlocks(glyphs)
+            }
+        }.getOrDefault(emptyList())
     }
 
     suspend fun extractTextPerPage(
@@ -261,6 +390,7 @@ class PdfService(private val ocrService: OcrService) {
                 if (dstDoc.numberOfPages == 0) {
                     dstDoc.addPage(PDPage(PDRectangle.A4))
                 }
+                stampDakhalePdfMetadata(dstDoc)
                 dstDoc.save(outputFile)
             }
         }
@@ -290,17 +420,19 @@ class PdfService(private val ocrService: OcrService) {
         everyNPages: Int,
         rangeSpec: String?,
         outputZip: File,
-        entryBaseName: String = "Paperly"
+        entryBaseName: String = "Dakhale"
     ): File = withContext(Dispatchers.IO) {
         PDDocument.load(sourceFile).use { srcDoc ->
             val total = srcDoc.numberOfPages
             ZipOutputStream(FileOutputStream(outputZip)).use { zos ->
+                zos.setComment("Exported with Dakhale")
                 if (!rangeSpec.isNullOrBlank()) {
                     val indices = parsePageRanges(rangeSpec, total)
                     val partDoc = PDDocument()
                     indices.forEach { idx -> partDoc.importPage(srcDoc.getPage(idx)) }
                     val tmp = File.createTempFile("split_range_", ".pdf")
                     try {
+                        stampDakhalePdfMetadata(partDoc)
                         partDoc.save(tmp)
                         partDoc.close()
                         zos.putNextEntry(ZipEntry(FileNamingEngine.childEntryName(entryBaseName, 1, "pdf")))
@@ -316,6 +448,7 @@ class PdfService(private val ocrService: OcrService) {
                         coroutineContext.ensureActive()
                         val tmp = File.createTempFile("split_part_", ".pdf")
                         try {
+                            stampDakhalePdfMetadata(partDoc)
                             partDoc.save(tmp)
                             partDoc.close()
                             zos.putNextEntry(ZipEntry(FileNamingEngine.childEntryName(entryBaseName, idx + 1, "pdf")))
@@ -624,6 +757,7 @@ class PdfService(private val ocrService: OcrService) {
                     }
                 }
             }
+            stampDakhalePdfMetadata(doc)
             doc.save(outputFile)
         }
         outputFile
@@ -679,6 +813,7 @@ class PdfService(private val ocrService: OcrService) {
                     form.flatten()
                 }
             }
+            stampDakhalePdfMetadata(doc)
             doc.save(outputFile)
         }
         outputFile
@@ -698,6 +833,7 @@ class PdfService(private val ocrService: OcrService) {
         if (mode == CompressionMode.LIGHT && targetSizeBytes == null) {
             onProgress(1, 1, "Optimizing PDF streams...")
             PDDocument.load(sourceFile).use { doc ->
+                stampDakhalePdfMetadata(doc)
                 doc.save(outputFile)
             }
             val newSize = outputFile.length()
@@ -741,6 +877,7 @@ class PdfService(private val ocrService: OcrService) {
                         bmp.recycle()
                     }
                 }
+                stampDakhalePdfMetadata(dstDoc)
                 dstDoc.save(targetOut)
             }
         }
@@ -850,7 +987,7 @@ class PdfService(private val ocrService: OcrService) {
         selectedIndices: List<Int>?,
         asPng: Boolean,
         outputZip: File,
-        entryBaseName: String = "Paperly",
+        entryBaseName: String = "Dakhale",
         onProgress: (Int, Int) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val total = getPageCount(sourceFile)
@@ -858,6 +995,7 @@ class PdfService(private val ocrService: OcrService) {
         val ext = if (asPng) "png" else "jpg"
         val fmt = if (asPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         ZipOutputStream(FileOutputStream(outputZip)).use { zos ->
+            zos.setComment("Exported with Dakhale")
             targets.forEachIndexed { idx, pageIdx ->
                 coroutineContext.ensureActive()
                 onProgress(idx + 1, targets.size)
@@ -918,6 +1056,7 @@ class PdfService(private val ocrService: OcrService) {
                     bmp.recycle()
                 }
             }
+            stampDakhalePdfMetadata(doc)
             doc.save(outputFile)
         }
         outputFile
@@ -961,6 +1100,7 @@ class PdfService(private val ocrService: OcrService) {
                     bmp.recycle()
                 }
             }
+            stampDakhalePdfMetadata(doc)
             doc.save(outputFile)
         }
         outputFile to extractedPages
@@ -1373,6 +1513,7 @@ class PdfService(private val ocrService: OcrService) {
                 }
                 pageIdx++
             }
+            stampDakhalePdfMetadata(doc)
             doc.save(outputFile)
         }
         outputFile
@@ -1385,6 +1526,16 @@ class PdfService(private val ocrService: OcrService) {
     }
 
     companion object {
+        internal fun stampDakhalePdfMetadata(doc: PDDocument, overwriteExisting: Boolean = false) {
+            val info = doc.documentInformation
+            if (overwriteExisting || info.creator.isNullOrBlank()) {
+                info.creator = com.example.util.BrandConstants.APP_NAME
+            }
+            if (overwriteExisting || info.producer.isNullOrBlank()) {
+                info.producer = com.example.util.BrandConstants.APP_NAME
+            }
+        }
+
         private val NUMBERED_ITEM_REGEX = Regex("^(\\d+[.)]|[a-zA-Z][)])\\s+(.+)$")
 
         private fun rgbIntToHex(rgb: Int, ignoreWhite: Boolean = false): String? {

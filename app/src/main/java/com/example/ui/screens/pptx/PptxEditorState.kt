@@ -531,8 +531,8 @@ object PptxElementMutator {
         val clean = text.trim()
         if (clean.isEmpty()) return@updateSlideAt slide
         val newComment = SlideComment(
-            author = "Paperly User",
-            initials = "PU",
+            author = "Dakhale User",
+            initials = "DU",
             text = clean,
             createdAtIso = java.time.Instant.now().toString()
         )

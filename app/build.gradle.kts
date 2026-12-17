@@ -18,7 +18,7 @@ android {
     require(lockedPackageName == "com.aistudio.paperly.k7m2xq") {
       "PACKAGE_NAME ($lockedPackageName) must match locked applicationId (com.aistudio.paperly.k7m2xq)."
     }
-    applicationId = "com.aistudio.paperly.k7m2xq"
+    applicationId = "com.aistudio.paperly.k7m2xq" // legacy id, do not rename
     minSdk = 24
     targetSdk = 36
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
@@ -27,8 +27,10 @@ android {
       ?: if (System.getenv("CI") == "true" && ciRunNumber != null) 1000 + ciRunNumber else null
     val ciVersionName = providers.gradleProperty("PAPERLY_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
       ?: System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
-    versionCode = ciVersionCode ?: 19
-    versionName = ciVersionName ?: "1.17.1"
+    versionCode = ciVersionCode ?: 20
+    versionName = ciVersionName ?: "1.19.0"
+
+    buildConfigField("String", "APP_NAME", "\"Dakhale\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

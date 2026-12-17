@@ -199,7 +199,7 @@ fun ToolsHubScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                         Text(
-                            text = "Paperly Tools",
+                            text = "Dakhale Tools",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -212,7 +212,7 @@ fun ToolsHubScreen(
                                 onClick = onOpenPaperlyHome,
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Default.Home, contentDescription = "Open Paperly Home")
+                                Icon(Icons.Default.Home, contentDescription = "Open Dakhale Home")
                             }
                         }
                     }

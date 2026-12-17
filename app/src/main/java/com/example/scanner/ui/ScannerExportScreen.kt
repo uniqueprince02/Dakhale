@@ -293,7 +293,7 @@ fun ScannerExportStepScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Made in Paperly Watermark", style = MaterialTheme.typography.titleSmall)
+                            Text("Made in Dakhale Watermark", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Adds subtle bottom-right badge on exported scans",
                                 style = MaterialTheme.typography.bodySmall,
@@ -413,8 +413,8 @@ fun ScannerExportStepScreen(
                 }
             }
 
-            // Send Straight Into Paperly Tools (Edit PDF, Sign PDF, Compress, Protect PDF, Merge)
-            Text("Send to Paperly Tool", style = MaterialTheme.typography.titleSmall)
+            // Send Straight Into Dakhale Tools (Edit PDF, Sign PDF, Compress, Protect PDF, Merge)
+            Text("Send to Dakhale Tool", style = MaterialTheme.typography.titleSmall)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

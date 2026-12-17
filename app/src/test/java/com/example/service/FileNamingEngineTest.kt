@@ -10,44 +10,44 @@ import java.io.File
 class FileNamingEngineTest {
 
     @Test
-    fun buildReservedName_startsAtPaperly1WhenEmpty() {
+    fun buildReservedName_startsAtDakhale1WhenEmpty() {
         val first = FileNamingEngine.buildReservedName(
             persistedCounter = 0,
             existingFileNames = emptyList(),
             extension = "pdf"
         )
         assertEquals(1, first.number)
-        assertEquals("Paperly1", first.baseName)
+        assertEquals("Dakhale1", first.baseName)
         assertEquals("pdf", first.extension)
-        assertEquals("Paperly1.pdf", first.fullFileName)
+        assertEquals("Dakhale1.pdf", first.fullFileName)
     }
 
     @Test
-    fun buildReservedName_monotonicAcrossFormatsAndSkipsExistingClashes() {
+    fun buildReservedName_monotonicAcrossFormatsAndSkipsExistingPaperlyAndDakhaleClashes() {
         val existing = listOf("Paperly1.pdf", "Paperly2.jpg", "Paperly4_1.png")
         val next = FileNamingEngine.buildReservedName(
             persistedCounter = 2,
             existingFileNames = existing,
             extension = ".docx"
         )
-        // Highest existing is 4 (from Paperly4_1.png), so next must be 5
+        // Highest existing is 4 (from Paperly4_1.png), so next must be 5 with Dakhale prefix
         assertEquals(5, next.number)
-        assertEquals("Paperly5.docx", next.fullFileName)
+        assertEquals("Dakhale5.docx", next.fullFileName)
     }
 
     @Test
     fun nextAvailableNumber_neverReusesPersistedNumber() {
         val num = FileNamingEngine.nextAvailableNumber(
             persistedCounter = 7,
-            existingFileNames = listOf("Paperly2.pdf")
+            existingFileNames = listOf("Paperly2.pdf", "Dakhale6.pdf")
         )
         assertEquals(8, num)
     }
 
     @Test
     fun childEntryName_formatsIndexedEntriesCleanly() {
-        assertEquals("Paperly3_1.jpg", FileNamingEngine.childEntryName("Paperly3", 1, "jpg"))
-        assertEquals("Paperly3_2.png", FileNamingEngine.childEntryName("Paperly3.zip", 2, ".png"))
+        assertEquals("Dakhale3_1.jpg", FileNamingEngine.childEntryName("Dakhale3", 1, "jpg"))
+        assertEquals("Dakhale3_2.png", FileNamingEngine.childEntryName("Dakhale3.zip", 2, ".png"))
         assertEquals("MyScan_1.pdf", FileNamingEngine.childEntryName("MyScan.pdf", 0, "pdf"))
     }
 
@@ -75,8 +75,8 @@ class FileNamingEngineTest {
 
     @Test
     fun fullNameWithExtension_avoidsDuplicateExtension() {
-        assertEquals("Paperly9.pdf", FileNamingEngine.fullNameWithExtension("Paperly9", "pdf"))
-        assertEquals("Paperly9.pdf", FileNamingEngine.fullNameWithExtension("Paperly9.pdf", ".pdf"))
+        assertEquals("Dakhale9.pdf", FileNamingEngine.fullNameWithExtension("Dakhale9", "pdf"))
+        assertEquals("Dakhale9.pdf", FileNamingEngine.fullNameWithExtension("Dakhale9.pdf", ".pdf"))
         assertEquals("Notes.txt", FileNamingEngine.fullNameWithExtension("Notes", "txt"))
     }
 
@@ -102,7 +102,7 @@ class FileNamingEngineTest {
             )
         )
         assertFalse(
-            FileHelperService.resolveShareDisplayName("ecactivity2.pdf", tempWorking).startsWith("Paperly")
+            FileHelperService.resolveShareDisplayName("ecactivity2.pdf", tempWorking).startsWith("Dakhale")
         )
     }
 

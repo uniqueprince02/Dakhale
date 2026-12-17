@@ -589,14 +589,14 @@ object TvCastManager {
     }
 
     internal fun buildTvViewerHtml(documentTitle: String): String {
-        val safeTitle = escapeHtml(documentTitle.ifBlank { "Paperly Screen Cast" })
+        val safeTitle = escapeHtml(documentTitle.ifBlank { "Dakhale Screen Cast" })
         return """
             <!doctype html>
             <html lang="en">
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-              <title>$safeTitle — Paperly Screen Cast</title>
+              <title>$safeTitle — Dakhale Screen Cast</title>
               <style>
                 * { box-sizing: border-box; margin: 0; padding: 0; }
                 html, body {

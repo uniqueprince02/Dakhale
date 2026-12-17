@@ -74,6 +74,8 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -128,6 +130,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -224,6 +228,7 @@ fun PdfWorkspaceScreen(
     var viewerSearchVisible by remember { mutableStateOf(false) }
     var viewerThumbsVisible by remember { mutableStateOf(false) }
     var viewerToolbarVisible by remember { mutableStateOf(true) }
+    val viewerZoomController = rememberPdfViewerZoomController()
     var showCastSheet by remember { mutableStateOf(false) }
     val castContext = LocalContext.current
     val tvCastStatus by TvCastManager.status.collectAsStateWithLifecycle()
@@ -273,7 +278,9 @@ fun PdfWorkspaceScreen(
                 isActiveSession = true,
                 isPasswordProtected = isProtectedDoc,
                 hasRestrictions = state.securityInspection.hasRestrictions,
-                supportsPrint = state.canPrint
+                supportsPrint = state.canPrint,
+                onZoomIn = if (state.activeTab == PdfWorkspaceTab.VIEW) ({ viewerZoomController.zoomIn() }) else null,
+                onZoomOut = if (state.activeTab == PdfWorkspaceTab.VIEW) ({ viewerZoomController.zoomOut() }) else null
             )
             onOpenFileOptions(target) { requestedTab ->
                 pdfVm.selectTab(requestedTab)
@@ -485,9 +492,6 @@ fun PdfWorkspaceScreen(
         }
     }
 
-    val isImmersiveZoomed = state.activeTab == PdfWorkspaceTab.VIEW &&
-        state.fitMode == PdfFitMode.CUSTOM &&
-        state.zoomScale > 1.05f
     val showViewerBar = state.activeTab == PdfWorkspaceTab.VIEW
     val usesOwnBottomBar = state.activeTab == PdfWorkspaceTab.EDIT || state.activeTab == PdfWorkspaceTab.ANNOTATE
 
@@ -501,7 +505,7 @@ fun PdfWorkspaceScreen(
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 AnimatedVisibility(
-                    visible = !isImmersiveZoomed,
+                    visible = !showViewerBar || viewerToolbarVisible,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
@@ -545,7 +549,7 @@ fun PdfWorkspaceScreen(
                         if (maxWidth < 720.dp) {
                             if (showViewerBar) {
                                 AnimatedVisibility(
-                                    visible = !isImmersiveZoomed && viewerToolbarVisible,
+                                    visible = viewerToolbarVisible,
                                     enter = if (a11y.reduceMotion) fadeIn() else slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
                                     exit = if (a11y.reduceMotion) fadeOut() else slideOutVertically(tween(200)) { it } + fadeOut(tween(150))
                                 ) {
@@ -587,7 +591,7 @@ fun PdfWorkspaceScreen(
                                 }
                             } else {
                                 AnimatedVisibility(
-                                    visible = !isImmersiveZoomed,
+                                    visible = true,
                                     enter = expandVertically() + fadeIn(),
                                     exit = shrinkVertically() + fadeOut()
                                 ) {
@@ -629,7 +633,7 @@ fun PdfWorkspaceScreen(
             ) {
                 val isWide = maxWidth >= 720.dp
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (isWide && !isImmersiveZoomed) {
+                    if (isWide && (!showViewerBar || viewerToolbarVisible)) {
                         NavigationRail(containerColor = glassBarContainerColor(isDark, a11y.reduceTransparency)) {
                             PdfWorkspaceTab.entries.forEach { tab ->
                                 NavigationRailItem(
@@ -707,6 +711,8 @@ fun PdfWorkspaceScreen(
                                         reduceTransparency = a11y.reduceTransparency,
                                         showSearch = viewerSearchVisible,
                                         showThumbs = viewerThumbsVisible,
+                                        viewerToolbarVisible = viewerToolbarVisible,
+                                        zoomController = viewerZoomController,
                                         onToggleToolbar = { viewerToolbarVisible = !viewerToolbarVisible },
                                         onToolbarVisibleChange = { visible -> viewerToolbarVisible = visible }
                                     )
@@ -989,7 +995,7 @@ private fun iconForPdfTab(tab: PdfWorkspaceTab): ImageVector = when (tab) {
 }
 
 @Composable
-private fun PdfViewTab(
+internal fun PdfViewTab(
     state: PdfUiState,
     pdfVm: PdfWorkspaceViewModel,
     mainVm: MainViewModel,
@@ -998,6 +1004,8 @@ private fun PdfViewTab(
     reduceTransparency: Boolean,
     showSearch: Boolean,
     showThumbs: Boolean,
+    viewerToolbarVisible: Boolean,
+    zoomController: PdfViewerZoomController,
     onToggleToolbar: () -> Unit,
     onToolbarVisibleChange: (Boolean) -> Unit
 ) {
@@ -1016,10 +1024,7 @@ private fun PdfViewTab(
         initialPage = state.currentPage.coerceIn(0, (state.pageCount - 1).coerceAtLeast(0)),
         pageCount = { state.pageCount.coerceAtLeast(1) }
     )
-    val horizScroll = rememberScrollState()
-    val singleVertScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
-    val isZoomed = state.fitMode == PdfFitMode.CUSTOM && state.zoomScale > 1.05f
     val currentGeom = state.pageGeometries.getOrNull(state.currentPage)
     val currentDisplayDp = PdfFitCalculator.computeDisplaySizeDp(
         geometry = currentGeom,
@@ -1028,8 +1033,6 @@ private fun PdfViewTab(
         viewportHeightDp = viewportHeightDp,
         customZoomScale = state.zoomScale
     )
-    val currentRelativeZoom by rememberUpdatedState(currentDisplayDp.relativeToFitWidth)
-    val currentFitMode by rememberUpdatedState(state.fitMode)
 
     // Auto-hide bottom toolbar on downward scroll; reveal on upward scroll
     val autoHideScrollConnection = remember {
@@ -1210,9 +1213,9 @@ private fun PdfViewTab(
                 onOpenGoToDialog = { showJumpDialog = true }
             )
     ) {
-        // Quick reading options bar + Search + Thumbnails — hides smoothly when zoomed in
+        // Quick reading options bar + Search + Thumbnails — controlled smoothly by single-tap toolbar visibility
         AnimatedVisibility(
-            visible = !isZoomed,
+            visible = viewerToolbarVisible,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
@@ -1301,6 +1304,24 @@ private fun PdfViewTab(
                                             }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Zoom in") },
+                                        leadingIcon = { Icon(Icons.Default.ZoomIn, contentDescription = null) },
+                                        onClick = {
+                                            showMoreToolsMenu = false
+                                            zoomController.zoomIn()
+                                        },
+                                        modifier = Modifier.testTag("pdf_more_zoom_in")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Zoom out") },
+                                        leadingIcon = { Icon(Icons.Default.ZoomOut, contentDescription = null) },
+                                        onClick = {
+                                            showMoreToolsMenu = false
+                                            zoomController.zoomOut()
+                                        },
+                                        modifier = Modifier.testTag("pdf_more_zoom_out")
+                                    )
                                     listOf(
                                         PdfWorkspaceTab.FORMS,
                                         PdfWorkspaceTab.TEXT,
@@ -1319,22 +1340,33 @@ private fun PdfViewTab(
                                     }
                                 }
                             }
-                            TextButton(onClick = {
-                                val next = currentDisplayDp.relativeToFitWidth - 0.25f
-                                pdfVm.setZoom(next)
-                            }) { Text("-") }
+                            TextButton(
+                                onClick = { zoomController.zoomOut() },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .semantics { contentDescription = "Zoom out" }
+                                    .testTag("pdf_zoom_out_button")
+                            ) { Text("-") }
                             val zoomPct = (currentDisplayDp.relativeToFitWidth * 100f).roundToInt()
+                            val zoomLabel = if (state.fitMode == PdfFitMode.CUSTOM) {
+                                "Custom zoom (${zoomPct}%)"
+                            } else {
+                                "${zoomPct}%"
+                            }
                             Text(
-                                text = "${zoomPct}%",
+                                text = zoomLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (state.fitMode == PdfFitMode.CUSTOM) BurntOrange else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 modifier = Modifier.testTag("pdf_zoom_label")
                             )
-                            TextButton(onClick = {
-                                val next = currentDisplayDp.relativeToFitWidth + 0.25f
-                                pdfVm.setZoom(next)
-                            }) { Text("+") }
+                            TextButton(
+                                onClick = { zoomController.zoomIn() },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .semantics { contentDescription = "Zoom in" }
+                                    .testTag("pdf_zoom_in_button")
+                            ) { Text("+") }
                         }
                         HorizontalDivider(color = glassBarHairlineColor(isDark))
                     }
@@ -1388,19 +1420,7 @@ private fun PdfViewTab(
             }
         }
 
-        // Keep scroll anchored on current page when fit mode switches
-        LaunchedEffect(state.fitMode) {
-            if (state.continuousScroll && !state.horizontalPaging && state.currentPage in 0 until state.pageCount) {
-                isProgrammaticJump = true
-                try {
-                    listState.scrollToItem(state.currentPage)
-                } finally {
-                    isProgrammaticJump = false
-                }
-            }
-        }
-
-        // Main PDF Viewport with real Fit Width / Fit Page sizing, 2-finger pinch-to-zoom, and double-tap Fit Width <-> 200%
+        // Main PDF Viewport with real Fit Width / Fit Page sizing, 2-finger pinch-to-zoom, and anchored smart double-tap zoom
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -1414,190 +1434,34 @@ private fun PdfViewTab(
                     }
                 }
                 .nestedScroll(autoHideScrollConnection)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { onToggleToolbar() },
-                        onDoubleTap = { pdfVm.toggleDoubleTapZoom() }
-                    )
-                }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        do {
-                            val event = awaitPointerEvent()
-                            val pressedCount = event.changes.count { it.pressed }
-                            if (pressedCount >= 2) {
-                                val zoomChange = event.calculateZoom()
-                                if (zoomChange != 1f) {
-                                    val next = (currentRelativeZoom * zoomChange).coerceIn(0.35f, 4f)
-                                    pdfVm.setZoom(next)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            }
-                        } while (event.changes.any { it.pressed })
-                    }
-                }
         ) {
             val vpW = maxWidth.value.coerceAtLeast(48f)
             val vpH = maxHeight.value.coerceAtLeast(48f)
 
-            when {
-                state.horizontalPaging && !isZoomed -> {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize()
-                    ) { pageIdx ->
-                        val geom = state.pageGeometries.getOrNull(pageIdx)
-                        val display = PdfFitCalculator.computeDisplaySizeDp(
-                            geometry = geom,
-                            fitMode = state.fitMode,
-                            viewportWidthDp = vpW,
-                            viewportHeightDp = vpH,
-                            customZoomScale = state.zoomScale
-                        )
-                        val renderW = PdfFitCalculator.targetBitmapWidthPx(display.widthDp, density.density)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (display.heightDp > vpH - 16f) {
-                                        Modifier.verticalScroll(rememberScrollState())
-                                    } else Modifier
-                                )
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            PdfRenderedPageCard(
-                                pageIndex = pageIdx,
-                                pdfVm = pdfVm,
-                                darkReadingMode = state.darkReadingMode,
-                                pageWidthDp = display.widthDp.dp,
-                                pageHeightDp = display.heightDp.dp,
-                                targetRenderWidthPx = renderW,
-                                annotations = state.annotations.filter { it.pageIndex == pageIdx },
-                                onLongPress = { selectTextPageIdx = pageIdx }
-                            )
-                        }
-                    }
-                }
-
-                state.continuousScroll -> {
-                    val maxPageWidthDp = (0 until state.pageCount).maxOfOrNull { pageIdx ->
-                        PdfFitCalculator.computeDisplaySizeDp(
-                            geometry = state.pageGeometries.getOrNull(pageIdx),
-                            fitMode = state.fitMode,
-                            viewportWidthDp = vpW,
-                            viewportHeightDp = vpH,
-                            customZoomScale = state.zoomScale
-                        ).widthDp
-                    } ?: (vpW - 16f)
-                    val containerWidthDp = max(vpW, maxPageWidthDp + 16f)
-                    val needsHorizScroll = containerWidthDp > vpW + 1f
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (needsHorizScroll) Modifier.horizontalScroll(horizScroll) else Modifier)
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .width(containerWidthDp.dp)
-                                .fillMaxHeight()
-                        ) {
-                            items((0 until state.pageCount).toList(), key = { it }) { pageIdx ->
-                                val geom = state.pageGeometries.getOrNull(pageIdx)
-                                val display = PdfFitCalculator.computeDisplaySizeDp(
-                                    geometry = geom,
-                                    fitMode = state.fitMode,
-                                    viewportWidthDp = vpW,
-                                    viewportHeightDp = vpH,
-                                    customZoomScale = state.zoomScale
-                                )
-                                val renderW = PdfFitCalculator.targetBitmapWidthPx(display.widthDp, density.density)
-                                PdfRenderedPageCard(
-                                    pageIndex = pageIdx,
-                                    pdfVm = pdfVm,
-                                    darkReadingMode = state.darkReadingMode,
-                                    pageWidthDp = display.widthDp.dp,
-                                    pageHeightDp = display.heightDp.dp,
-                                    targetRenderWidthPx = renderW,
-                                    annotations = state.annotations.filter { it.pageIndex == pageIdx },
-                                    onLongPress = { selectTextPageIdx = pageIdx }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    val curGeom = state.pageGeometries.getOrNull(state.currentPage)
-                    val footerReserved = if (!isZoomed) 58f else 0f
-                    val display = PdfFitCalculator.computeDisplaySizeDp(
-                        geometry = curGeom,
-                        fitMode = state.fitMode,
-                        viewportWidthDp = vpW,
-                        viewportHeightDp = (vpH - footerReserved).coerceAtLeast(120f),
-                        customZoomScale = state.zoomScale
-                    )
-                    val renderW = PdfFitCalculator.targetBitmapWidthPx(display.widthDp, density.density)
-                    val needsHorizScroll = display.widthDp > vpW - 16f
-                    val needsVertScroll = display.heightDp > (vpH - footerReserved - 16f)
-
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .then(if (needsHorizScroll) Modifier.horizontalScroll(horizScroll) else Modifier)
-                                .then(if (needsVertScroll) Modifier.verticalScroll(singleVertScroll) else Modifier)
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            contentAlignment = if (needsHorizScroll || needsVertScroll) Alignment.TopStart else Alignment.Center
-                        ) {
-                            PdfRenderedPageCard(
-                                pageIndex = state.currentPage,
-                                pdfVm = pdfVm,
-                                darkReadingMode = state.darkReadingMode,
-                                pageWidthDp = display.widthDp.dp,
-                                pageHeightDp = display.heightDp.dp,
-                                targetRenderWidthPx = renderW,
-                                annotations = state.annotations.filter { it.pageIndex == state.currentPage },
-                                onLongPress = { selectTextPageIdx = state.currentPage }
-                            )
-                        }
-                        AnimatedVisibility(visible = !isZoomed) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = { pdfVm.setCurrentPage(state.currentPage - 1) },
-                                    enabled = state.currentPage > 0
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous page")
-                                }
-                                Spacer(Modifier.width(16.dp))
-                                Text("Page ${state.currentPage + 1} of ${state.pageCount}", style = MaterialTheme.typography.titleSmall)
-                                Spacer(Modifier.width(16.dp))
-                                OutlinedButton(
-                                    onClick = { pdfVm.setCurrentPage(state.currentPage + 1) },
-                                    enabled = state.currentPage < state.pageCount - 1
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next page")
-                                }
-                            }
-                        }
-                    }
-                }
+            if (state.horizontalPaging || !state.continuousScroll) {
+                PdfZoomableSingleOrPagerViewport(
+                    state = state,
+                    pdfVm = pdfVm,
+                    zoomController = zoomController,
+                    pagerState = pagerState,
+                    viewportWidthDp = vpW,
+                    viewportHeightDp = vpH,
+                    viewerToolbarVisible = viewerToolbarVisible,
+                    isHorizontalMode = state.horizontalPaging,
+                    onToggleToolbar = onToggleToolbar,
+                    onLongPressPage = { pageIdx -> selectTextPageIdx = pageIdx }
+                )
+            } else {
+                PdfZoomableScrollViewport(
+                    state = state,
+                    pdfVm = pdfVm,
+                    zoomController = zoomController,
+                    listState = listState,
+                    viewportWidthDp = vpW,
+                    viewportHeightDp = vpH,
+                    onToggleToolbar = onToggleToolbar,
+                    onLongPressPage = { pageIdx -> selectTextPageIdx = pageIdx }
+                )
             }
 
             DocumentPageIndicator(
@@ -1659,100 +1523,5 @@ fun PdfThumbnailCard(
             }
         }
         Text("${pageIndex + 1}", style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-fun PdfRenderedPageCard(
-    pageIndex: Int,
-    pdfVm: PdfWorkspaceViewModel,
-    darkReadingMode: Boolean,
-    pageWidthDp: Dp,
-    pageHeightDp: Dp,
-    targetRenderWidthPx: Int = 1080,
-    annotations: List<PdfAnnotation> = emptyList(),
-    onLongPress: (() -> Unit)? = null
-) {
-    val docKey = pdfVm.currentDocumentKey()
-    var displayedBmp by remember(docKey, pageIndex) {
-        mutableStateOf(pdfVm.getBestCachedBitmap(pageIndex, targetRenderWidthPx, darkReadingMode))
-    }
-    var displayedDarkMode by remember(docKey, pageIndex) {
-        mutableStateOf(darkReadingMode)
-    }
-
-    LaunchedEffect(docKey, pageIndex, darkReadingMode, targetRenderWidthPx) {
-        val cached = pdfVm.getBestCachedBitmap(pageIndex, targetRenderWidthPx, darkReadingMode)
-        if (cached != null && !cached.isRecycled) {
-            val current = displayedBmp
-            if (current == null || current.isRecycled ||
-                displayedDarkMode != darkReadingMode ||
-                abs(cached.width - targetRenderWidthPx) <= abs(current.width - targetRenderWidthPx)
-            ) {
-                displayedBmp = cached
-                displayedDarkMode = darkReadingMode
-            }
-            if (abs(cached.width - targetRenderWidthPx) <= 16) {
-                return@LaunchedEffect
-            }
-        }
-
-        val current = displayedBmp
-        val hasVisibleSameMode = current != null && !current.isRecycled && displayedDarkMode == darkReadingMode
-        if (hasVisibleSameMode) {
-            // Brief settle window so continuous pinch-zoom doesn't churn PdfRenderer mid-gesture
-            delay(110L)
-        }
-
-        val rendered = pdfVm.getOrRenderPage(pageIndex, targetRenderWidthPx, darkReadingMode)
-        if (rendered != null && !rendered.isRecycled) {
-            displayedBmp = rendered
-            displayedDarkMode = darkReadingMode
-        }
-    }
-
-    val paperBg = if (darkReadingMode) Color(0xFF1A1E28) else Color(0xFFFDFCFB)
-    val bmp = displayedBmp?.takeIf { !it.isRecycled }
-
-    Card(
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = paperBg),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        modifier = Modifier
-            .size(width = pageWidthDp, height = pageHeightDp)
-            .then(
-                if (onLongPress != null) {
-                    Modifier.pointerInput(pageIndex) {
-                        detectTapGestures(onLongPress = { onLongPress() })
-                    }
-                } else Modifier
-            )
-    ) {
-        if (bmp != null) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "PDF Page ${pageIndex + 1}",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.FillBounds
-                )
-                if (annotations.isNotEmpty()) {
-                    PdfAnnotationOverlayCanvas(annotations = annotations)
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(paperBg),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.5.dp,
-                    color = BurntOrange
-                )
-            }
-        }
     }
 }

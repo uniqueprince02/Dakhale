@@ -2208,7 +2208,7 @@ private fun DocxTypographyAndColorSheet(
     val textColors = listOf(
         "#1F1A17" to "Ink",
         "#374151" to "Slate",
-        "#C4501B" to "Paperly",
+        "#C4501B" to "Dakhale",
         "#1D4ED8" to "Navy",
         "#0F766E" to "Teal",
         "#15803D" to "Forest",

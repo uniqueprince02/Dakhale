@@ -38,7 +38,7 @@ fun PaperlyLogo(
     Canvas(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Paperly logo" }
+            .semantics { contentDescription = "Dakhale logo" }
     ) {
         val w = this.size.width
         val h = this.size.height
@@ -131,13 +131,13 @@ fun PaperlyWordmark(
     fontSize: TextUnit = 24.sp
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics { contentDescription = "Dakhale" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        // Stylized folded-corner "P"
+        // Stylized folded-corner "D"
         Box(contentAlignment = Alignment.Center) {
-            val boxSize = (fontSize.value * 1.15f).dp
+            val boxSize = (fontSize.value * 1.18f).dp
             Canvas(modifier = Modifier.size(boxSize)) {
                 val w = size.width
                 val h = size.height
@@ -160,7 +160,7 @@ fun PaperlyWordmark(
                 drawPath(corner, color = Color(0xFFFADCD0))
             }
             Text(
-                text = "P",
+                text = "D",
                 fontFamily = FrauncesFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = fontSize,
@@ -169,7 +169,7 @@ fun PaperlyWordmark(
             )
         }
         Text(
-            text = "aperly",
+            text = "akhale",
             fontFamily = FrauncesFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,

@@ -465,7 +465,7 @@ fun ScreenshotStitchSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Paperly detects overlapping scroll seams automatically. Drag any seam slider to fine-tune.",
+                "Dakhale detects overlapping scroll seams automatically. Drag any seam slider to fine-tune.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

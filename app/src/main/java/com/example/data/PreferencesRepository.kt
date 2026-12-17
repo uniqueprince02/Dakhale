@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private val Context.paperlyDataStore: DataStore<Preferences> by preferencesDataStore(name = "paperly_prefs")
+private val Context.paperlyDataStore: DataStore<Preferences> by preferencesDataStore(name = "paperly_prefs") // legacy name, do not rename
 
 data class StartupMigrationSummary(
     val previousInstalledVersionCode: Int,

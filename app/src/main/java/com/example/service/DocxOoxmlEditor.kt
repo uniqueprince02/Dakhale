@@ -1278,14 +1278,20 @@ object DocxOoxmlEditor {
     ) {
         outputFile.parentFile?.mkdirs()
         val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
+        val mergedReplacements = replacements.toMutableMap()
+        if (baseEntries.containsKey("docProps/app.xml") && !mergedReplacements.containsKey("docProps/app.xml")) {
+            mergedReplacements["docProps/app.xml"] =
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Dakhale</Application></Properties>"""
+                    .toByteArray(Charsets.UTF_8)
+        }
         ZipOutputStream(FileOutputStream(tempOut)).use { zos ->
             for ((name, origBytes) in baseEntries) {
-                val bytesToWrite = replacements[name] ?: origBytes
+                val bytesToWrite = mergedReplacements[name] ?: origBytes
                 zos.putNextEntry(ZipEntry(name))
                 zos.write(bytesToWrite)
                 zos.closeEntry()
             }
-            for ((name, newBytes) in replacements) {
+            for ((name, newBytes) in mergedReplacements) {
                 if (!baseEntries.containsKey(name)) {
                     zos.putNextEntry(ZipEntry(name))
                     zos.write(newBytes)

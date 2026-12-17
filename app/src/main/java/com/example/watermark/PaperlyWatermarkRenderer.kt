@@ -22,10 +22,10 @@ import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import kotlin.math.abs
 
 /**
- * Shared renderer for the bottom-right "Made in Paperly" watermark pill:
+ * Shared renderer for the bottom-right "Made in Dakhale" watermark pill:
  * - Translucent white pill (~70% opacity) with hairline warm border
- * - Burnt-orange (#C4501B) folded-corner page + sparkle mark matching PaperlyLogo
- * - Bold sans-serif "Made in Paperly" text (#1F1A17)
+ * - Burnt-orange (#C4501B) folded-corner page + D emblem + sparkle mark
+ * - Bold sans-serif "Made in Dakhale" text (#1F1A17)
  */
 object PaperlyWatermarkRenderer {
 
@@ -162,14 +162,18 @@ object PaperlyWatermarkRenderer {
         }
         canvas.drawPath(foldPath, foldPaint)
 
-        // Document lines
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
+        // Dakhale 'D' emblem centered inside the white folded-corner page
+        val dPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(alphaInt, Color.red(orangeColor), Color.green(orangeColor), Color.blue(orangeColor))
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textSize = size * 0.44f
+            textAlign = Paint.Align.CENTER
         }
-        val lineH = (size * 0.055f).coerceAtLeast(0.8f)
-        canvas.drawRoundRect(RectF(pL + size * 0.08f, pT + size * 0.25f, pR - size * 0.08f, pT + size * 0.25f + lineH), lineH / 2f, lineH / 2f, linePaint)
-        canvas.drawRoundRect(RectF(pL + size * 0.08f, pT + size * 0.36f, pR - size * 0.16f, pT + size * 0.36f + lineH), lineH / 2f, lineH / 2f, linePaint)
+        val dFm = dPaint.fontMetrics
+        val pageCenterX = (pL + pR) * 0.485f
+        val pageCenterY = (pT + pB) * 0.525f
+        val dBaselineY = pageCenterY - (dFm.ascent + dFm.descent) * 0.5f
+        canvas.drawText("D", pageCenterX, dBaselineY, dPaint)
 
         // White 4-point sparkle top-right
         val sx = left + size * 0.78f
@@ -284,13 +288,18 @@ object PaperlyWatermarkRenderer {
             cs.closePath()
             cs.fill()
 
-            // Mini lines inside page
+            // Dakhale 'D' emblem centered inside the white folded-corner page
             cs.setNonStrokingColor(196, 80, 27)
-            val barH = (logoSize * 0.06f).coerceAtLeast(0.4f)
-            cs.addRect(pL + logoSize * 0.08f, pT - logoSize * 0.30f, (pR - pL) - logoSize * 0.16f, barH)
-            cs.fill()
-            cs.addRect(pL + logoSize * 0.08f, pT - logoSize * 0.42f, (pR - pL) - logoSize * 0.25f, barH)
-            cs.fill()
+            val dFont = PDType1Font.TIMES_BOLD
+            val dFontSize = (logoSize * 0.42f).coerceAtLeast(3.5f)
+            val dWidth = (dFont.getStringWidth("D") / 1000f) * dFontSize
+            val dCenterX = (pL + pR) * 0.485f - dWidth * 0.5f
+            val dBaselinePdfY = (pB + pT) * 0.48f - (dFontSize * 0.34f)
+            cs.beginText()
+            cs.setFont(dFont, dFontSize)
+            cs.newLineAtOffset(dCenterX, dBaselinePdfY)
+            cs.showText("D")
+            cs.endText()
 
             // Sparkle top-right in white
             cs.setNonStrokingColor(255, 255, 255)

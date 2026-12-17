@@ -16,7 +16,7 @@ enum class PaperlyWidgetActionType(
     val subtitle: String,
     val isSelectableShortcut: Boolean = true
 ) {
-    OPEN_HOME("OPEN_HOME", 4101, "Paperly", "Paperly Home", "Open library", isSelectableShortcut = false),
+    OPEN_HOME("OPEN_HOME", 4101, "Dakhale", "Dakhale Home", "Open library", isSelectableShortcut = false),
     OPEN_FILE("OPEN_FILE", 4102, "Open", "Open Document", "Browse & open any file"),
     SCAN("SCAN", 4103, "Scan", "Document Scan", "Camera & OCR scan"),
     PAGE_COMPOSER("PAGE_COMPOSER", 4106, "Composer", "Page Composer", "Arrange & build pages"),
@@ -26,7 +26,7 @@ enum class PaperlyWidgetActionType(
     IMAGES_TO_PDF("IMAGES_TO_PDF", 4109, "Img->PDF", "Images to PDF", "Convert photos to PDF"),
     UNLOCK_PDF("UNLOCK_PDF", 4111, "Unlock", "Unlock PDF", "Remove PDF password"),
     SCREENSHOT_EDITOR("SCREENSHOT_EDITOR", 4112, "Screenshot", "Screenshot Editor", "Edit text & markups"),
-    TOOLS("TOOLS", 4105, "Tools", "Paperly Tools", "All PDF & Office tools"),
+    TOOLS("TOOLS", 4105, "Tools", "Dakhale Tools", "All PDF & Office tools"),
     OPEN_RECENT("OPEN_RECENT", 4120, "Recent", "Recent File", "Open recent document", isSelectableShortcut = false);
 
     companion object {

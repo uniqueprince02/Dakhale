@@ -1086,7 +1086,7 @@ fun SpreadsheetWorkspaceScreen(
                                 )
                                 if (onOpenPaperlyHome != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Open Paperly Home") },
+                                        text = { Text("Open Dakhale Home") },
                                         leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
                                         onClick = { showOverflowMenu = false; onOpenPaperlyHome() }
                                     )
@@ -1510,7 +1510,7 @@ fun SpreadsheetWorkspaceScreen(
             AlertDialog(
                 onDismissRequest = { activeModal = SheetModalDialog.NONE },
                 title = { Text("Save Spreadsheet") },
-                text = { Text("Choose whether to overwrite the original file or save a new copy using Paperly naming.") },
+                text = { Text("Choose whether to overwrite the original file or save a new copy using Dakhale naming.") },
                 confirmButton = {
                     Button(onClick = {
                         activeModal = SheetModalDialog.NONE

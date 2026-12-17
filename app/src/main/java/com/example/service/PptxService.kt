@@ -82,6 +82,7 @@ class PptxService {
         entryBaseName: String? = null
     ): File = withContext(Dispatchers.IO) {
         ZipOutputStream(FileOutputStream(outputZip)).use { zos ->
+            zos.setComment("Exported with Dakhale")
             for (slide in slides) {
                 val bmp = renderSlideToBitmap(slide)
                 try {

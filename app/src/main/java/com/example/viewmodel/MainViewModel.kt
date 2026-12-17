@@ -273,7 +273,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val bullets = ReleaseChangelogCatalog.parseReleaseNotesToBullets(avail.releaseNotes)
             if (bullets.isEmpty()) null else ReleaseChangelogEntry(
                 versionName = ReleaseChangelogCatalog.normalizeVersion(avail.latestVersion),
-                title = "Paperly v${ReleaseChangelogCatalog.normalizeVersion(avail.latestVersion)}",
+                title = "Dakhale v${ReleaseChangelogCatalog.normalizeVersion(avail.latestVersion)}",
                 releaseDate = avail.releaseDate,
                 releaseUrl = avail.releaseUrl,
                 highlights = bullets,
@@ -827,7 +827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             purgeActiveTrashBatch()
 
             val batchId = UUID.randomUUID().toString()
-            val trashDir = File(getApplication<Application>().filesDir, "paperly_trash/$batchId").apply {
+            val trashDir = File(getApplication<Application>().filesDir, "paperly_trash/$batchId").apply { // legacy dir, do not rename
                 mkdirs()
             }
             val currentFavs = favoriteDocIds.value
@@ -3098,7 +3098,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         is ApkCompatibilityResult.AlreadyCurrentOrOlder -> "No newer version available"
         is ApkCompatibilityResult.SignatureMismatch -> compat.message
         is ApkCompatibilityResult.PackageMismatch ->
-            "Package ID mismatch (${compat.archivePackageName}). Cannot update Paperly in-place."
+            "Package ID mismatch (${compat.archivePackageName}). Cannot update Dakhale in-place."
         is ApkCompatibilityResult.InvalidApk -> compat.message
     }
 
@@ -3109,7 +3109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) = viewModelScope.launch {
         val normalized = UpdateCheckerService.normalizeGithubRepoInput(rawInput)
         if (normalized == null) {
-            showToast("Enter a valid GitHub repo (e.g. username/Paperly)", MessageType.ERROR)
+            showToast("Enter a valid GitHub repo (e.g. username/Dakhale)", MessageType.ERROR)
             return@launch
         }
         prefsRepo.setGithubRepo(normalized)
@@ -3351,8 +3351,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         UpdateErrorKind.RATE_LIMITED -> "GitHub limits anonymous checks. Wait a few minutes and tap Retry."
         UpdateErrorKind.INSUFFICIENT_STORAGE -> "Free up at least 2x the update file size on your device and tap Retry."
         UpdateErrorKind.CORRUPTED_DOWNLOAD -> "The partial file was removed for safety. Tap Retry to download a clean copy."
-        UpdateErrorKind.PERMISSION_NEEDED -> "Allow Paperly to install updates in Android Settings, then return to auto-continue."
-        UpdateErrorKind.SIGNATURE_MISMATCH -> "Uninstall Paperly once, then install this version. Future updates will install normally."
+        UpdateErrorKind.PERMISSION_NEEDED -> "Allow Dakhale to install updates in Android Settings, then return to auto-continue."
+        UpdateErrorKind.SIGNATURE_MISMATCH -> "Uninstall Dakhale once, then install this version. Future updates will install normally."
         UpdateErrorKind.SERVER_ERROR, UpdateErrorKind.NETWORK_OR_UNKNOWN -> "Try again in a moment or open the GitHub Releases page."
     }
 
@@ -3418,7 +3418,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val safeName = (available.apkFileName ?: "paperly-${available.latestVersion}.apk")
+        val safeName = (available.apkFileName ?: "dakhale-${available.latestVersion}.apk")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
         val destFile = File(updatesDir, safeName)
@@ -3464,7 +3464,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val pending = prefsRepo.getPendingUpdateDownload()
             val updatesDir = UpdateCheckerService.resolveUpdatesDirectory(app)
-            val safeName = current.apkFileName.ifBlank { pending?.apkFileName ?: "paperly-${current.latestVersion}.apk" }
+            val safeName = current.apkFileName.ifBlank { pending?.apkFileName ?: "dakhale-${current.latestVersion}.apk" }
             val destFile = pending?.destPath?.let { File(it) } ?: File(updatesDir, safeName)
             val apkUrl = current.apkDownloadUrl.ifBlank { pending?.apkUrl.orEmpty() }
             if (apkUrl.isBlank()) {
@@ -3709,7 +3709,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (compat is ApkCompatibilityResult.PackageMismatch) {
             _appUpdateState.value = AppUpdateUiState.Error(
-                message = "Package ID mismatch (${compat.archivePackageName}). Cannot update Paperly in-place.",
+                message = "Package ID mismatch (${compat.archivePackageName}). Cannot update Dakhale in-place.",
                 kind = UpdateErrorKind.SIGNATURE_MISMATCH,
                 howToFix = errorGuidanceFor(UpdateErrorKind.SIGNATURE_MISMATCH)
             )

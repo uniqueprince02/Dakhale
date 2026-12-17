@@ -308,7 +308,7 @@ fun PaperlySplashScreen(
             ) {
                 skipRequested = true
             }
-            .semantics { contentDescription = "Paperly loading splash screen" }
+            .semantics { contentDescription = "Dakhale loading splash screen" }
             .testTag("splash_screen_container")
     ) {
         // a) Soft inner rounded window reveal expanding cleanly inside the full-screen opaque backdrop
@@ -509,22 +509,25 @@ fun PaperlySplashScreen(
 
                 Spacer(Modifier.height(6.dp))
 
-                // e) App Name & Tagline slide + fade up
+                // e) Wordmark ("Dakhale" with folded-corner D), subtle Kannada ("ದಾಖಲೆ"), & Tagline slide + fade up
                 Column(
                     modifier = Modifier.graphicsLayer {
                         alpha = titleAlpha.value
                         translationY = with(density) { titleOffsetY.value.dp.toPx() }
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    PaperlyWordmark(
+                        fontSize = 32.sp
+                    )
                     Text(
-                        text = BrandConstants.APP_NAME,
-                        fontFamily = PlusJakartaFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 34.sp,
-                        letterSpacing = (-0.5).sp,
-                        color = onBgColor
+                        text = BrandConstants.APP_NAME_KANNADA,
+                        fontFamily = NotoSansKannadaFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = mutedColor.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = BrandConstants.TAGLINE,

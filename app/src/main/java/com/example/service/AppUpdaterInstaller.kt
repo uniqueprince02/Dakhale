@@ -101,7 +101,7 @@ object AppUpdaterInstaller {
 
         if (!canInstallPackages(context)) {
             return@withContext Result.failure(
-                SecurityException("Install permission is needed before updating Paperly.")
+                SecurityException("Install permission is needed before updating Dakhale.")
             )
         }
 
@@ -193,7 +193,7 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
                     InstallStatusEvent.Failure(
                         kind = UpdateErrorKind.SIGNATURE_MISMATCH,
                         message = "This update was signed with a different key, so Android cannot update over the installed app.",
-                        howToFix = "Uninstall Paperly once, then install this version. Future updates will install normally."
+                        howToFix = "Uninstall Dakhale once, then install this version. Future updates will install normally."
                     )
                 )
             }

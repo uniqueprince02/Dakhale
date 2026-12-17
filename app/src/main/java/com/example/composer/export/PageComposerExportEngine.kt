@@ -584,6 +584,8 @@ object PageComposerExportEngine {
                         cs.drawImage(pdImage, 0f, 0f, pageWPt, pageHPt)
                     }
                 }
+                doc.documentInformation.creator = com.example.util.BrandConstants.APP_NAME
+                doc.documentInformation.producer = com.example.util.BrandConstants.APP_NAME
                 doc.save(outputFile)
             }
         } finally {
@@ -639,6 +641,7 @@ object PageComposerExportEngine {
             } else {
                 val zipFile = File(outputDir, "$baseName.zip")
                 ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                    zos.setComment("Exported with Dakhale")
                     pages.forEachIndexed { idx, page ->
                         coroutineContext.ensureActive()
                         onProgress(idx + 1, pages.size)

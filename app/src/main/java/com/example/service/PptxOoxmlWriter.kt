@@ -141,14 +141,39 @@ object PptxOoxmlWriter {
                 path == "ppt/presentation.xml" ||
                 path == "ppt/_rels/presentation.xml.rels" ||
                 path == "ppt/commentAuthors.xml" ||
+                path == "docProps/app.xml" ||
                 path == "_rels/.rels"
             if (!isSlideOrNoteOrComment) {
                 out[path] = bytes
             }
         }
 
-        // Ensure essential base package structure exists
-        out["_rels/.rels"] = baseEntries["_rels/.rels"] ?: buildRootRelsXml().toByteArray(Charsets.UTF_8)
+        // Ensure essential base package structure exists and extended properties declare Dakhale
+        val baseRootRels = parseExistingRels(baseEntries["_rels/.rels"]).toMutableList()
+        if (baseRootRels.none { it.type.endsWith("/officeDocument") }) {
+            baseRootRels.add(
+                0,
+                RelRecord(
+                    id = "rId1",
+                    type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+                    target = "ppt/presentation.xml"
+                )
+            )
+        }
+        if (baseRootRels.none { it.type.endsWith("/extended-properties") }) {
+            val usedIds = baseRootRels.map { it.id }.toSet()
+            var rIdx = 2
+            while ("rId$rIdx" in usedIds) rIdx++
+            baseRootRels.add(
+                RelRecord(
+                    id = "rId$rIdx",
+                    type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties",
+                    target = "docProps/app.xml"
+                )
+            )
+        }
+        out["_rels/.rels"] = buildRelsXml(baseRootRels).toByteArray(Charsets.UTF_8)
+        out["docProps/app.xml"] = buildAppPropsXml().toByteArray(Charsets.UTF_8)
         if (document.structureModified || !out.containsKey("ppt/theme/theme1.xml")) {
             out["ppt/theme/theme1.xml"] = buildThemeXml(document.theme).toByteArray(Charsets.UTF_8)
         }
@@ -355,9 +380,9 @@ object PptxOoxmlWriter {
                         target = "../comments/comment$slideNum.xml"
                     )
                     slide.comments.forEach { c ->
-                        val authorName = c.author.ifBlank { "Paperly User" }
+                        val authorName = c.author.ifBlank { "Dakhale User" }
                         if (!allCommentAuthors.containsKey(authorName)) {
-                            allCommentAuthors[authorName] = allCommentAuthors.size to c.initials.ifBlank { "PU" }
+                            allCommentAuthors[authorName] = allCommentAuthors.size to c.initials.ifBlank { "DU" }
                         }
                     }
                     out[commentPath] = buildCommentsXml(slide, allCommentAuthors, slideW, slideH).toByteArray(Charsets.UTF_8)
@@ -526,7 +551,7 @@ object PptxOoxmlWriter {
         val rotAttr = if (el.rotationDeg != 0f) " rot=\"${(el.rotationDeg * 60000f).roundToInt()}\"" else ""
         val flipHAttr = if (el.flipH) " flipH=\"1\"" else ""
         val flipVAttr = if (el.flipV) " flipV=\"1\"" else ""
-        val descrText = if (el.isInkStroke && el.altText.isBlank()) "PaperlyInk" else el.altText
+        val descrText = if (el.isInkStroke && el.altText.isBlank()) "DakhaleInk" else el.altText
 
         out.append("      <p:sp>\n")
         out.append("        <p:nvSpPr>\n")
@@ -1008,7 +1033,7 @@ object PptxOoxmlWriter {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
         append("<p:cmLst xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">\n")
         slide.comments.forEachIndexed { idx, cm ->
-            val authorId = authors[cm.author.ifBlank { "Paperly User" }]?.first ?: 0
+            val authorId = authors[cm.author.ifBlank { "Dakhale User" }]?.first ?: 0
             val px = (cm.xFrac * (slideW / EMU_PER_PT) * 8f).roundToInt()
             val py = (cm.yFrac * (slideH / EMU_PER_PT) * 8f).roundToInt()
             val dt = cm.createdAtIso.ifBlank { "2026-01-01T00:00:00.000" }
@@ -1208,8 +1233,15 @@ object PptxOoxmlWriter {
         if (hasCommentAuthors) {
             append("  <Override PartName=\"/ppt/commentAuthors.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml\"/>\n")
         }
+        if (allEntries.contains("docProps/app.xml")) {
+            append("  <Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>\n")
+        }
         append("</Types>\n")
     }
+
+    private fun buildAppPropsXml(): String =
+        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" + "\n" +
+            """<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Dakhale</Application></Properties>""" + "\n"
 
     private fun buildRootRelsXml(): String = buildRelsXml(
         listOf(
@@ -1217,6 +1249,11 @@ object PptxOoxmlWriter {
                 id = "rId1",
                 type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
                 target = "ppt/presentation.xml"
+            ),
+            RelRecord(
+                id = "rId2",
+                type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties",
+                target = "docProps/app.xml"
             )
         )
     )

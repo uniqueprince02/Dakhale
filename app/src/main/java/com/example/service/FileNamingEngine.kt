@@ -14,15 +14,15 @@ data class ReservedPaperlyName(
 )
 
 /**
- * Pure-Kotlin monotonic file naming, validation, and multi-file entry formatting for Paperly exports.
+ * Pure-Kotlin monotonic file naming, validation, and multi-file entry formatting for Dakhale exports.
  * Zero Android dependencies so all rules run directly under fast JVM unit tests.
  */
 object FileNamingEngine {
 
-    const val PREFIX = "Paperly"
+    const val PREFIX = "Dakhale"
     const val MAX_BASE_NAME_LENGTH = 100
     private val ILLEGAL_CHARS = setOf('\\', '/', ':', '*', '?', '"', '<', '>', '|')
-    private val PAPERLY_NUMBER_REGEX = Regex("^Paperly(\\d+)(?:_\\d+)?(?:\\.[^.]+)?$", RegexOption.IGNORE_CASE)
+    private val PAPERLY_NUMBER_REGEX = Regex("^(?:Dakhale|Paperly)(\\d+)(?:_\\d+)?(?:\\.[^.]+)?$", RegexOption.IGNORE_CASE)
 
     fun extractPaperlyNumber(fileNameOrBase: String): Int? {
         val trimmed = fileNameOrBase.trim()
