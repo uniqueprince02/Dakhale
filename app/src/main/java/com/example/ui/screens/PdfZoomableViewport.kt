@@ -369,11 +369,7 @@ fun PdfZoomableSingleOrPagerViewport(
                         },
                         onDoubleTap = { tapOffset ->
                             val now = SystemClock.uptimeMillis()
-                            if ((now - flingStoppedAtMs) < 480L ||
-                                isPinching ||
-                                (now - lastPinchEndMs) < 320L ||
-                                activeFlingJob?.isActive == true
-                            ) {
+                            if (isPinching || (now - lastPinchEndMs) < 240L) {
                                 return@detectTapGestures
                             }
                             performAnchoredDoubleTap(tapOffset)
@@ -587,7 +583,8 @@ fun PdfZoomableSingleOrPagerViewport(
                                         pageWidthPx = pageFitWidthDp.widthDp * densityPx * drawScale,
                                         pageHeightPx = pageFitWidthDp.heightDp * densityPx * drawScale,
                                         viewportWidthPx = vpWPx,
-                                        viewportHeightPx = vpHPx
+                                        viewportHeightPx = vpHPx,
+                                        overscanNorm = 0.15f
                                     )
                                 } else null,
                                 annotations = state.annotations.filter { it.pageIndex == pageIdx }
@@ -631,7 +628,8 @@ fun PdfZoomableSingleOrPagerViewport(
                                     pageWidthPx = fitWidthPx * drawScale,
                                     pageHeightPx = fitHeightPx * drawScale,
                                     viewportWidthPx = vpWPx,
-                                    viewportHeightPx = vpHPx
+                                    viewportHeightPx = vpHPx,
+                                    overscanNorm = 0.15f
                                 )
                             } else null,
                             annotations = state.annotations.filter { it.pageIndex == activePage }

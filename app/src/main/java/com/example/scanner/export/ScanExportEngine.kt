@@ -70,6 +70,9 @@ class ScanExportEngine(
             userRotationDegrees = page.rotationDegrees,
             maxDimension = maxOf(4000, maxLongSide)
         )
+        if (page.isUntouchedGoogleScan()) {
+            return oriented
+        }
         var warped: Bitmap? = null
         var xformed: Bitmap? = null
         var dewarped: Bitmap? = null

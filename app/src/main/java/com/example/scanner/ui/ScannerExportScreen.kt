@@ -3,8 +3,13 @@ package com.example.scanner.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,11 +21,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallMerge
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -42,6 +52,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -53,12 +64,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.model.OcrLanguage
 import com.example.model.PdfPageSize
 import com.example.scanner.model.ExportedScanResult
@@ -82,6 +97,8 @@ fun ScannerExportStepScreen(
     returnToImagesToPdf: Boolean,
     watermarkEnabled: Boolean,
     onToggleWatermark: (Boolean) -> Unit,
+    isGoogleScanSession: Boolean = false,
+    onAddMorePages: (() -> Unit)? = null,
     onSaveToDevice: (File, String, String) -> Unit,
     onShareFile: (File, String, String) -> Unit,
     onSendToPdfTool: (File, String, String) -> Unit,
@@ -107,7 +124,10 @@ fun ScannerExportStepScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackToEnhance, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to review")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isGoogleScanSession) "Close scanner" else "Back to review"
+                        )
                     }
                 }
             )
@@ -122,6 +142,107 @@ fun ScannerExportStepScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (isGoogleScanSession && uiState.pages.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.testTag("google_scan_export_pages_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Google Scanner Pages",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Kept untouched without Dakhale crop or enhance",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (onAddMorePages != null) {
+                                OutlinedButton(
+                                    onClick = onAddMorePages,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("google_export_add_pages_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add pages")
+                                }
+                            }
+                        }
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            itemsIndexed(uiState.pages, key = { _, p -> p.id }) { idx, page ->
+                                val thumbFile = page.enhancedPreviewFile ?: page.croppedPreviewFile ?: page.rawFile
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 72.dp, height = 96.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                ) {
+                                    AsyncImage(
+                                        model = thumbFile,
+                                        contentDescription = "Scanned page ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.68f),
+                                        shape = RoundedCornerShape(bottomEnd = 8.dp),
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (uiState.pages.size > 1) {
+                                        Surface(
+                                            color = Color.Black.copy(alpha = 0.68f),
+                                            shape = RoundedCornerShape(bottomStart = 8.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { scannerVm.deletePage(idx) }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove page ${idx + 1}",
+                                                tint = Color.White,
+                                                modifier = Modifier
+                                                    .padding(4.dp)
+                                                    .size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = opts.fileName,
                 onValueChange = { name -> scannerVm.updateExportOptions { it.copy(fileName = name) } },

@@ -49,7 +49,8 @@ object ScannerSessionStorage {
                 fullEnhancedPath = p.fullEnhancedFile?.absolutePath,
                 ocrText = p.ocrText,
                 widthPx = p.widthPx,
-                heightPx = p.heightPx
+                heightPx = p.heightPx,
+                fromGoogleScanner = p.fromGoogleScanner
             )
         }
         val snapshot = ScannerSessionSnapshot(
@@ -98,7 +99,8 @@ object ScannerSessionStorage {
                 fullEnhancedFile = fullEnh,
                 ocrText = sp.ocrText,
                 widthPx = sp.widthPx,
-                heightPx = sp.heightPx
+                heightPx = sp.heightPx,
+                fromGoogleScanner = sp.fromGoogleScanner
             )
         }
         if (pages.isEmpty()) {

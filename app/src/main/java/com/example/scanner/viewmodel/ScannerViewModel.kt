@@ -2,6 +2,7 @@ package com.example.scanner.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -10,6 +11,7 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -180,6 +182,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             val restored = ScannerSessionStorage.loadSnapshot(sessionDir)
             if (restored != null) {
                 val (snapshot, restoredPages) = restored
+                val restoredAllGoogle = restoredPages.all { it.fromGoogleScanner }
                 _state.value = _state.value.copy(
                     isDetectorReady = true,
                     pages = restoredPages,
@@ -189,10 +192,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         format = snapshot.exportFormat,
                         fileName = snapshot.fileName.ifBlank { exportEngine.defaultScanTitle() }
                     ),
-                    step = ScannerStep.ENHANCE,
+                    step = if (restoredAllGoogle) ScannerStep.EXPORT else ScannerStep.ENHANCE,
                     restoredSessionNotice = true
                 )
-                loadEnhancePreviewsForSelectedPage()
+                if (!restoredAllGoogle) {
+                    loadEnhancePreviewsForSelectedPage()
+                }
             } else {
                 _state.value = _state.value.copy(isDetectorReady = true)
             }
@@ -230,7 +235,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun setCameraAccessState(accessState: CameraAccessState, detail: String? = null) {
         val nextStep = if (accessState == CameraAccessState.READY && _state.value.step == ScannerStep.PRE_PERMISSION) {
             if (_state.value.pages.isNotEmpty() && _state.value.restoredSessionNotice) {
-                ScannerStep.ENHANCE
+                if (_state.value.pages.all { it.fromGoogleScanner }) ScannerStep.EXPORT else ScannerStep.ENHANCE
             } else {
                 ScannerStep.CAMERA
             }
@@ -529,12 +534,103 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Imports external images from "Scan with Paperly" intent or gallery.
+     * Imports external images from "Scan with Dakhale" intent or gallery.
      * Detects corners + flattens + Clean Scans directly into the Review screen.
      */
     fun importSharedUrisToScanner(uris: List<Uri>) {
         if (uris.isEmpty()) return
         onGalleryImagesPicked(uris, forceDirectToReview = true)
+    }
+
+    /**
+     * Imports pages already scanned, cropped, and styled by the Google ML Kit Document Scanner.
+     * Strictly pass-through: does NOT run Dakhale edge detection, perspective straightening,
+     * border trimming, or auto-enhancement filters, and lands directly on the Export step.
+     */
+    fun importGoogleScannedPages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        cancelActiveTask()
+        activeTaskJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isBusy = true,
+                busyTitle = "Importing scanned pages",
+                busyDetail = "Preparing ${uris.size} page(s)...",
+                busyProgress = null
+            )
+            try {
+                val newPages = withContext(Dispatchers.IO) {
+                    val out = mutableListOf<ScannedPage>()
+                    uris.forEachIndexed { idx, uri ->
+                        _state.value = _state.value.copy(
+                            busyDetail = "Adding page ${idx + 1} of ${uris.size}...",
+                            busyProgress = (idx + 1).toFloat() / uris.size
+                        )
+                        val stableRaw = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                            copyToSessionDir(File(uri.path!!))
+                        } else {
+                            val info = fileHelper.inspectUri(uri)
+                            val rawTmp = fileHelper.copyUriToTempFile(uri, info.name)
+                            copyToSessionDir(rawTmp).also { copied ->
+                                if (rawTmp.absolutePath != copied.absolutePath) {
+                                    runCatching { rawTmp.delete() }
+                                }
+                            }
+                        }
+
+                        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(stableRaw.absolutePath, boundsOpts)
+                        val orientation = runCatching {
+                            ExifInterface(stableRaw.absolutePath).getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            )
+                        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                        val swapDims = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                            orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+                            orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                            orientation == ExifInterface.ORIENTATION_TRANSVERSE
+                        val w = if (swapDims) boundsOpts.outHeight else boundsOpts.outWidth
+                        val h = if (swapDims) boundsOpts.outWidth else boundsOpts.outHeight
+
+                        out.add(
+                            ScannedPage(
+                                rawFile = stableRaw,
+                                quad = ScanQuad.FULL,
+                                lastAutoOrFullQuad = ScanQuad.FULL,
+                                userEditedCrop = true,
+                                aspectPreset = AspectPreset.AUTO,
+                                detectedObjectType = ScanObjectType.DOCUMENT,
+                                rotationDegrees = 0,
+                                filterParams = ScanFilterParams.PASS_THROUGH,
+                                croppedPreviewFile = null,
+                                enhancedPreviewFile = null,
+                                fullEnhancedFile = null,
+                                widthPx = w.coerceAtLeast(0),
+                                heightPx = h.coerceAtLeast(0),
+                                fromGoogleScanner = true
+                            )
+                        )
+                    }
+                    out
+                }
+
+                val updated = _state.value.pages + newPages
+                _state.value = _state.value.copy(
+                    isBusy = false,
+                    pages = updated,
+                    selectedPageIndex = (updated.size - 1).coerceAtLeast(0),
+                    exportedResult = null,
+                    step = ScannerStep.EXPORT
+                )
+                persistSnapshotAsync()
+            } catch (_: CancellationException) {
+                // Cancelled cleanly
+            } catch (e: Exception) {
+                _toast.trySend(ScannerToastEvent(e.message ?: "Failed to import scanned pages.", MessageType.ERROR))
+            } finally {
+                _state.value = _state.value.copy(isBusy = false)
+            }
+        }
     }
 
     fun onGalleryImagesPicked(uris: List<Uri>, forceDirectToReview: Boolean = false) {
@@ -1225,9 +1321,37 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         existingId: String? = null,
         applySafeEdgeInset: Boolean = false,
         sourceLoadCap: Int = 2400,
-        outputMaxLongSide: Int = 1600
+        outputMaxLongSide: Int = 1600,
+        fromGoogleScanner: Boolean = false
     ): ScannedPage = withContext(Dispatchers.Default) {
         if (!sessionDir.exists()) sessionDir.mkdirs()
+        if (fromGoogleScanner &&
+            quad == ScanQuad.FULL &&
+            rotationDegrees == 0 &&
+            filterParams == ScanFilterParams.PASS_THROUGH
+        ) {
+            val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, 0, maxOf(sourceLoadCap, 4000))
+            val w = oriented.width
+            val h = oriented.height
+            oriented.recycle()
+            return@withContext ScannedPage(
+                id = existingId ?: UUID.randomUUID().toString(),
+                rawFile = rawFile,
+                quad = ScanQuad.FULL,
+                lastAutoOrFullQuad = ScanQuad.FULL,
+                userEditedCrop = true,
+                aspectPreset = aspectPreset,
+                detectedObjectType = detectedObjectType,
+                rotationDegrees = 0,
+                filterParams = filterParams,
+                croppedPreviewFile = null,
+                enhancedPreviewFile = null,
+                fullEnhancedFile = null,
+                widthPx = w,
+                heightPx = h,
+                fromGoogleScanner = true
+            )
+        }
         val oriented = perspectiveEngine.loadOrientedBitmap(rawFile, rotationDegrees, sourceLoadCap)
         val warped = perspectiveEngine.warpPerspective(
             sourceBitmap = oriented,
@@ -1294,7 +1418,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             enhancedPreviewFile = enhancedFile,
             fullEnhancedFile = null,
             widthPx = w,
-            heightPx = h
+            heightPx = h,
+            fromGoogleScanner = fromGoogleScanner
         )
     }
 
@@ -1307,7 +1432,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         fullResUpgradeJobs.remove(pageId)?.cancel()
         val job = viewModelScope.launch(Dispatchers.Default) {
             val currentPage = _state.value.pages.firstOrNull { it.id == pageId } ?: return@launch
-            if (!currentPage.rawFile.exists()) return@launch
+            if (!currentPage.rawFile.exists() || currentPage.isUntouchedGoogleScan()) return@launch
             try {
                 val t0 = SystemClock.elapsedRealtime()
                 val stageTimings = LinkedHashMap<String, Long>()

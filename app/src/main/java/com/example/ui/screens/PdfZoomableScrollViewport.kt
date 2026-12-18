@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -209,7 +210,12 @@ fun PdfZoomableScrollViewport(
         )
     }
 
+    val verticalContentPaddingPx = 8f * densityPx
+
     fun computeTargetScrollPosition(anchorPageIndex: Int, idealItemTopPx: Float, targetRelScale: Float): Pair<Int, Int> {
+        if (anchorPageIndex == 0) {
+            return 0 to (verticalContentPaddingPx - idealItemTopPx).roundToInt().coerceAtLeast(0)
+        }
         if (idealItemTopPx <= 0f) {
             return anchorPageIndex to (-idealItemTopPx).roundToInt().coerceAtLeast(0)
         }
@@ -224,8 +230,9 @@ fun PdfZoomableScrollViewport(
                 customZoomScale = 1f
             ).heightDp * densityPx * targetRelScale
             rem -= (h + itemSpacingPx)
-            if (rem <= 0f) {
-                return p to (-rem).roundToInt().coerceAtLeast(0)
+            if (p == 0 || rem <= 0f) {
+                val baseTop = if (p == 0) verticalContentPaddingPx else 0f
+                return p to (baseTop - rem).roundToInt().coerceAtLeast(0)
             }
             p--
         }
@@ -276,10 +283,17 @@ fun PdfZoomableScrollViewport(
         val targetPanX = (-(clampedNewLeft - (newContainerW - newItemW) * 0.5f)).coerceIn(0f, newMaxPanX)
 
         var idealNewTop = tapOffset.y - tapNy * newItemH
-        if (anchor.pageIndex == 0 && idealNewTop > gutterPx) {
-            idealNewTop = if (newItemH > vpHPx) 0f else gutterPx
-        } else if (anchor.pageIndex == (state.pageCount - 1) && state.pageCount > 1 && idealNewTop + newItemH < vpHPx - gutterPx) {
-            idealNewTop = (vpHPx - newItemH - gutterPx).coerceAtMost(gutterPx)
+        if (state.pageCount <= 1) {
+            val minTop = vpHPx - verticalContentPaddingPx - newItemH
+            idealNewTop = if (newItemH <= vpHPx - 2f * verticalContentPaddingPx) {
+                verticalContentPaddingPx
+            } else {
+                idealNewTop.coerceIn(minTop, verticalContentPaddingPx)
+            }
+        } else if (anchor.pageIndex == 0 && idealNewTop > verticalContentPaddingPx) {
+            idealNewTop = verticalContentPaddingPx
+        } else if (anchor.pageIndex == (state.pageCount - 1) && idealNewTop + newItemH < vpHPx - verticalContentPaddingPx) {
+            idealNewTop = (vpHPx - newItemH - verticalContentPaddingPx).coerceAtMost(verticalContentPaddingPx)
         }
 
         val ratio = (targetRelScale / layoutRelScale.coerceAtLeast(0.1f))
@@ -421,16 +435,13 @@ fun PdfZoomableScrollViewport(
                     },
                     onDoubleTap = { tapOffset ->
                         val now = SystemClock.uptimeMillis()
-                        if ((now - flingStoppedAtMs) < 480L ||
-                            isPinching ||
-                            (now - lastPinchEndMs) < 320L ||
-                            activeFlingJob?.isActive == true ||
-                            listState.isScrollInProgress
-                        ) {
+                        if (isPinching || (now - lastPinchEndMs) < 240L) {
                             return@detectTapGestures
                         }
-                        val anchor = findAnchorAtViewportY(tapOffset.y, layoutRelScale, panX.value)
+                        val layoutTapY = (tapOffset.y - visualTy.value) / visualScale.value.coerceAtLeast(0.1f)
+                        val anchor = findAnchorAtViewportY(layoutTapY, layoutRelScale, panX.value)
                         scope.launch {
+                            listState.stopScroll()
                             val blocks = pdfVm.getCachedTextBlocks(anchor.pageIndex)
                                 ?: pdfVm.getOrExtractPageTextBlocks(anchor.pageIndex)
                             val effScale = layoutRelScale * visualScale.value
@@ -620,6 +631,7 @@ fun PdfZoomableScrollViewport(
                 contentPadding = PaddingValues(horizontal = gutterDp.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
                     .width(containerWidthDp.dp)
                     .fillMaxHeight()
             ) {
@@ -655,7 +667,8 @@ fun PdfZoomableScrollViewport(
                             pageWidthPx = itemW,
                             pageHeightPx = itemH,
                             viewportWidthPx = vpWPx,
-                            viewportHeightPx = vpHPx
+                            viewportHeightPx = vpHPx,
+                            overscanNorm = 0.15f
                         )
                     } else null
 
@@ -746,8 +759,8 @@ fun PdfRenderedPageCard(
     }
 
     val tileRegionKey = if (!isTransformActive && settledRelativeZoom > 1.12f && visibleNormalizedRegion != null) {
-        "${(visibleNormalizedRegion.left * 50f).roundToInt()}_${(visibleNormalizedRegion.top * 50f).roundToInt()}_" +
-            "${(visibleNormalizedRegion.right * 50f).roundToInt()}_${(visibleNormalizedRegion.bottom * 50f).roundToInt()}"
+        "${(visibleNormalizedRegion.left * 100f).roundToInt()}_${(visibleNormalizedRegion.top * 100f).roundToInt()}_" +
+            "${(visibleNormalizedRegion.right * 100f).roundToInt()}_${(visibleNormalizedRegion.bottom * 100f).roundToInt()}"
     } else null
 
     LaunchedEffect(docKey, pageIndex, darkReadingMode, fullZoomedWidthPx, tileRegionKey) {
@@ -757,7 +770,7 @@ fun PdfRenderedPageCard(
             }
             return@LaunchedEffect
         }
-        delay(65L)
+        delay(55L)
         val tile = pdfVm.getOrRenderRegionTile(
             pageIndex = pageIndex,
             fullPageWidthPx = fullZoomedWidthPx,
@@ -780,7 +793,7 @@ fun PdfRenderedPageCard(
         modifier = Modifier.size(width = pageWidthDp, height = pageHeightDp)
     ) {
         if (bmp != null) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "PDF Page ${pageIndex + 1}",
@@ -793,8 +806,10 @@ fun PdfRenderedPageCard(
                     val pageHPx = with(density) { pageHeightDp.toPx() }
                     val tileX = (reg.left * pageWPx).roundToInt()
                     val tileY = (reg.top * pageHPx).roundToInt()
-                    val tileW = with(density) { (reg.width * pageWPx).toDp() }
-                    val tileH = with(density) { (reg.height * pageHPx).toDp() }
+                    val tileRight = (reg.right * pageWPx).roundToInt()
+                    val tileBottom = (reg.bottom * pageHPx).roundToInt()
+                    val tileW = with(density) { (tileRight - tileX).coerceAtLeast(1).toDp() }
+                    val tileH = with(density) { (tileBottom - tileY).coerceAtLeast(1).toDp() }
                     Image(
                         bitmap = tileOverlay.bitmap.asImageBitmap(),
                         contentDescription = null,

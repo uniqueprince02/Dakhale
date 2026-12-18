@@ -144,7 +144,25 @@ data class ScanFilterParams(
     val freeRotateDegrees: Float = 0f, // -15f .. +15f
     val flipHorizontal: Boolean = false,
     val flipVertical: Boolean = false
-)
+) {
+    companion object {
+        val PASS_THROUGH = ScanFilterParams(
+            filterType = ScanFilterType.ORIGINAL,
+            enhanceEnabled = false,
+            brightness = 0f,
+            contrast = 1f,
+            sharpness = 0f,
+            shadowRemoval = 0f,
+            denoise = false,
+            deskew = false,
+            dewarpCurved = false,
+            strokeThickness = 0f,
+            freeRotateDegrees = 0f,
+            flipHorizontal = false,
+            flipVertical = false
+        )
+    }
+}
 
 enum class ScannerStep {
     PRE_PERMISSION,
@@ -222,8 +240,26 @@ data class ScannedPage(
     val ocrBoxes: List<OcrWordBox> = emptyList(),
     val widthPx: Int = 0,
     val heightPx: Int = 0,
+    val fromGoogleScanner: Boolean = false,
     val debugData: ScanPipelineDebugData? = null
-)
+) {
+    fun isUntouchedGoogleScan(): Boolean =
+        fromGoogleScanner &&
+            quad == ScanQuad.FULL &&
+            rotationDegrees == 0 &&
+            filterParams.filterType == ScanFilterType.ORIGINAL &&
+            !filterParams.enhanceEnabled &&
+            !filterParams.deskew &&
+            !filterParams.dewarpCurved &&
+            filterParams.freeRotateDegrees == 0f &&
+            !filterParams.flipHorizontal &&
+            !filterParams.flipVertical &&
+            filterParams.brightness == 0f &&
+            filterParams.contrast == 1f &&
+            filterParams.sharpness == 0f &&
+            filterParams.shadowRemoval == 0f &&
+            !filterParams.denoise
+}
 
 data class ScanExportOptions(
     val fileName: String,
@@ -278,7 +314,8 @@ data class SerializedScanPage(
     val fullEnhancedPath: String? = null,
     val ocrText: String = "",
     val widthPx: Int = 0,
-    val heightPx: Int = 0
+    val heightPx: Int = 0,
+    val fromGoogleScanner: Boolean = false
 )
 
 @Serializable

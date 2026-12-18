@@ -21,14 +21,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,6 +84,10 @@ fun DocumentScannerScreen(
     var showGoogleScannerDisclosure by remember { mutableStateOf(false) }
     var googleScannerFallbackActive by remember { mutableStateOf(false) }
 
+    val googleEngineSelected = settings.hasChosenScannerEngine &&
+        settings.scannerUseGoogleScanner &&
+        !googleScannerFallbackActive
+
     val needsEngineChoice = (uiState.step == ScannerStep.PRE_PERMISSION || uiState.step == ScannerStep.CAMERA) &&
         uiState.cameraAccessState == CameraAccessState.READY &&
         !settings.hasChosenScannerEngine &&
@@ -93,12 +101,54 @@ fun DocumentScannerScreen(
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
             val uris = scanResult?.pages?.map { it.imageUri }.orEmpty()
             if (uris.isNotEmpty()) {
-                scannerVm.importSharedUrisToScanner(uris)
+                scannerVm.importGoogleScannedPages(uris)
             } else if (uiState.pages.isEmpty()) {
                 onExitToHome()
             }
-        } else if (uiState.pages.isEmpty() && settings.scannerUseGoogleScanner) {
+        } else if (uiState.pages.isEmpty() && googleEngineSelected) {
             onExitToHome()
+        }
+    }
+
+    fun launchGoogleScanner() {
+        val activity = context.findScannerActivity()
+        if (activity == null) {
+            googleScannerFallbackActive = true
+            return
+        }
+        runCatching {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setPageLimit(20)
+                .setGalleryImportAllowed(true)
+                .setResultFormats(
+                    GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                    GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                )
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+            GmsDocumentScanning.getClient(options)
+                .getStartScanIntent(activity)
+                .addOnSuccessListener { intentSender ->
+                    runCatching {
+                        mlkitLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                    }.onFailure {
+                        googleScannerFallbackActive = true
+                        AppMessage.show(
+                            com.example.ui.components.MessageType.INFO,
+                            "Google scanner unavailable — using Dakhale offline scanner"
+                        )
+                    }
+                }
+                .addOnFailureListener {
+                    // Play Services unavailable or offline -> fall back cleanly to Dakhale offline camera
+                    googleScannerFallbackActive = true
+                    AppMessage.show(
+                        com.example.ui.components.MessageType.INFO,
+                        "Google scanner unavailable — using Dakhale offline scanner"
+                    )
+                }
+        }.onFailure {
+            googleScannerFallbackActive = true
         }
     }
 
@@ -132,61 +182,24 @@ fun DocumentScannerScreen(
         }
     }
 
-    // Optional Google ML Kit Document Scanner launch (only after engine is chosen & camera permission granted)
+    // Launch Google ML Kit Document Scanner immediately when selected (without showing Dakhale camera)
     LaunchedEffect(
-        settings.hasChosenScannerEngine,
-        settings.scannerUseGoogleScanner,
-        uiState.cameraAccessState,
+        googleEngineSelected,
         uiState.isDetectorReady,
-        mlkitAttemptedThisOpen
+        mlkitAttemptedThisOpen,
+        uiState.step,
+        uiState.pages.size,
+        pendingImportUris.size
     ) {
-        if (settings.hasChosenScannerEngine &&
-            settings.scannerUseGoogleScanner &&
-            uiState.cameraAccessState == CameraAccessState.READY &&
-            !googleScannerFallbackActive &&
+        if (googleEngineSelected &&
             uiState.isDetectorReady &&
             !mlkitAttemptedThisOpen &&
+            (uiState.step == ScannerStep.PRE_PERMISSION || uiState.step == ScannerStep.CAMERA) &&
             uiState.pages.isEmpty() &&
             pendingImportUris.isEmpty()
         ) {
             mlkitAttemptedThisOpen = true
-            val activity = context.findScannerActivity()
-            if (activity != null) {
-                runCatching {
-                    val options = GmsDocumentScannerOptions.Builder()
-                        .setPageLimit(20)
-                        .setGalleryImportAllowed(true)
-                        .setResultFormats(
-                            GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
-                            GmsDocumentScannerOptions.RESULT_FORMAT_PDF
-                        )
-                        .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                        .build()
-                    GmsDocumentScanning.getClient(options)
-                        .getStartScanIntent(activity)
-                        .addOnSuccessListener { intentSender ->
-                            runCatching {
-                                mlkitLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-                            }.onFailure {
-                                googleScannerFallbackActive = true
-                                AppMessage.show(
-                                    com.example.ui.components.MessageType.INFO,
-                                    "Google scanner unavailable — using Dakhale offline scanner"
-                                )
-                            }
-                        }
-                        .addOnFailureListener {
-                            // Play Services unavailable or offline -> stay cleanly on Dakhale's offline camera
-                            googleScannerFallbackActive = true
-                            AppMessage.show(
-                                com.example.ui.components.MessageType.INFO,
-                                "Google scanner unavailable — using Dakhale offline scanner"
-                            )
-                        }
-                }.onFailure {
-                    googleScannerFallbackActive = true
-                }
-            }
+            launchGoogleScanner()
         }
     }
 
@@ -232,14 +245,18 @@ fun DocumentScannerScreen(
                 }
             }
             ScannerStep.ENHANCE -> {
-                if (uiState.pages.isEmpty()) {
+                if (uiState.pages.isEmpty() || googleEngineSelected) {
                     handleExitRequest()
                 } else {
                     scannerVm.navigateToStep(ScannerStep.CAMERA)
                 }
             }
             ScannerStep.EXPORT -> {
-                scannerVm.navigateToStep(ScannerStep.ENHANCE)
+                if (googleEngineSelected || uiState.pages.all { it.fromGoogleScanner }) {
+                    handleExitRequest()
+                } else {
+                    scannerVm.navigateToStep(ScannerStep.ENHANCE)
+                }
             }
         }
     }
@@ -247,29 +264,38 @@ fun DocumentScannerScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         when (uiState.step) {
             ScannerStep.PRE_PERMISSION, ScannerStep.CAMERA -> {
-                ScannerCameraStepScreen(
-                    uiState = uiState,
-                    scannerVm = scannerVm,
-                    watermarkEnabled = settings.watermarkScansAndCollages,
-                    onToggleWatermark = toggleWatermark,
-                    useGoogleScanner = settings.scannerUseGoogleScanner,
-                    pauseLiveCamera = needsEngineChoice,
-                    onSelectScannerEngine = { useGoogle ->
-                        if (!useGoogle) {
-                            mainVm.setScannerUseGoogleScanner(false)
-                        } else if (!settings.hasSeenGoogleScannerDisclosure) {
-                            showGoogleScannerDisclosure = true
-                        } else {
-                            googleScannerFallbackActive = false
-                            mlkitAttemptedThisOpen = false
-                            mainVm.setScannerUseGoogleScanner(true)
-                        }
-                    },
-                    onPersistCategoryMode = { mode -> mainVm.setScannerLastCategoryMode(mode.name) },
-                    onPersistFlashMode = { flash -> mainVm.setScannerLastFlashMode(flash.name) },
-                    onPersistAutoCapture = { auto -> mainVm.setScannerAutoCaptureEnabled(auto) },
-                    onClose = handleExitRequest
-                )
+                if (googleEngineSelected) {
+                    GoogleScannerWaitingScreen(
+                        isImporting = uiState.isBusy,
+                        onOpenGoogleScanner = { launchGoogleScanner() },
+                        onUseDakhaleOffline = { googleScannerFallbackActive = true },
+                        onClose = handleExitRequest
+                    )
+                } else {
+                    ScannerCameraStepScreen(
+                        uiState = uiState,
+                        scannerVm = scannerVm,
+                        watermarkEnabled = settings.watermarkScansAndCollages,
+                        onToggleWatermark = toggleWatermark,
+                        useGoogleScanner = settings.scannerUseGoogleScanner,
+                        pauseLiveCamera = needsEngineChoice,
+                        onSelectScannerEngine = { useGoogle ->
+                            if (!useGoogle) {
+                                mainVm.setScannerUseGoogleScanner(false)
+                            } else if (!settings.hasSeenGoogleScannerDisclosure) {
+                                showGoogleScannerDisclosure = true
+                            } else {
+                                googleScannerFallbackActive = false
+                                mlkitAttemptedThisOpen = false
+                                mainVm.setScannerUseGoogleScanner(true)
+                            }
+                        },
+                        onPersistCategoryMode = { mode -> mainVm.setScannerLastCategoryMode(mode.name) },
+                        onPersistFlashMode = { flash -> mainVm.setScannerLastFlashMode(flash.name) },
+                        onPersistAutoCapture = { auto -> mainVm.setScannerAutoCaptureEnabled(auto) },
+                        onClose = handleExitRequest
+                    )
+                }
             }
             ScannerStep.CROP_REVIEW -> {
                 ScannerCropStepScreen(
@@ -281,17 +307,34 @@ fun DocumentScannerScreen(
                 ScannerEnhanceStepScreen(
                     uiState = uiState,
                     scannerVm = scannerVm,
-                    onAddMorePages = { scannerVm.navigateToStep(ScannerStep.CAMERA) },
-                    onBack = { scannerVm.navigateToStep(ScannerStep.CAMERA) }
+                    onAddMorePages = {
+                        if (googleEngineSelected) {
+                            launchGoogleScanner()
+                        } else {
+                            scannerVm.navigateToStep(ScannerStep.CAMERA)
+                        }
+                    },
+                    onBack = {
+                        if (googleEngineSelected) {
+                            handleExitRequest()
+                        } else {
+                            scannerVm.navigateToStep(ScannerStep.CAMERA)
+                        }
+                    }
                 )
             }
             ScannerStep.EXPORT -> {
+                val isGoogleExportFlow = googleEngineSelected || uiState.pages.all { it.fromGoogleScanner }
                 ScannerExportStepScreen(
                     uiState = uiState,
                     scannerVm = scannerVm,
                     returnToImagesToPdf = returnToImagesToPdf,
                     watermarkEnabled = settings.watermarkScansAndCollages,
                     onToggleWatermark = toggleWatermark,
+                    isGoogleScanSession = isGoogleExportFlow,
+                    onAddMorePages = if (googleEngineSelected) {
+                        { launchGoogleScanner() }
+                    } else null,
                     onSaveToDevice = { file, name, mime ->
                         mainVm.requestSaveAs(file, name, mime)
                     },
@@ -310,7 +353,13 @@ fun DocumentScannerScreen(
                         scannerVm.clearSession()
                         onOpenImagesToPdfTool(files)
                     },
-                    onBackToEnhance = { scannerVm.navigateToStep(ScannerStep.ENHANCE) }
+                    onBackToEnhance = {
+                        if (isGoogleExportFlow) {
+                            handleExitRequest()
+                        } else {
+                            scannerVm.navigateToStep(ScannerStep.ENHANCE)
+                        }
+                    }
                 )
             }
         }
@@ -534,6 +583,75 @@ private fun ScannerEngineOptionCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoogleScannerWaitingScreen(
+    isImporting: Boolean,
+    onOpenGoogleScanner: () -> Unit,
+    onUseDakhaleOffline: () -> Unit,
+    onClose: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("google_scanner_waiting_surface"),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+        ) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .minimumInteractiveComponentSize()
+                    .testTag("google_scanner_close_button")
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Close scanner")
+            }
+
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DocumentScanner,
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (isImporting) "Importing scanned document..." else "Google Document Scanner",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (isImporting) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                } else {
+                    Button(
+                        onClick = onOpenGoogleScanner,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("google_scanner_retry_button")
+                    ) {
+                        Text("Open Google Scanner")
+                    }
+                    OutlinedButton(
+                        onClick = onUseDakhaleOffline,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("google_scanner_switch_offline_button")
+                    ) {
+                        Text("Use Dakhale Offline Scanner")
+                    }
+                }
             }
         }
     }

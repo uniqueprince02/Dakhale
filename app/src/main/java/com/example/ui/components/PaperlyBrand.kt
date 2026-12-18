@@ -44,24 +44,26 @@ fun PaperlyLogo(
         val h = this.size.height
         val r = w * 0.24f
 
-        // Burnt orange rounded square
+        // Burnt-orange gradient rounded square matching uploaded Dakhale icon
         drawRoundRect(
-            color = BurntOrange,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFD9642A), BurntOrange, Color(0xFFA63708)),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            ),
             topLeft = Offset.Zero,
             size = Size(w, h),
             cornerRadius = CornerRadius(r, r)
         )
 
         // Rounded white page silhouette with folded top-right corner
-        val pLeft = w * 0.255f
-        val pTop = h * 0.185f
-        val pRight = w * 0.745f
+        val pLeft = w * 0.23f
+        val pTop = h * 0.165f
+        val pRight = w * 0.77f
         val pBottom = h * 0.835f
         val pageW = pRight - pLeft
-        val pageH = pBottom - pTop
-        val fold = pageW * 0.36f
-        val pageCorner = pageW * 0.14f
-        val foldCorner = fold * 0.28f
+        val fold = pageW * 0.30f
+        val pageCorner = pageW * 0.12f
 
         val pagePath = Path().apply {
             moveTo(pLeft + pageCorner, pTop)
@@ -77,51 +79,64 @@ fun PaperlyLogo(
         }
         drawPath(pagePath, color = Color.White)
 
-        // Light-peach folded corner
+        // Light-peach folded top-right corner
         val foldPath = Path().apply {
             moveTo(pRight - fold, pTop)
             lineTo(pRight, pTop + fold)
-            lineTo(pRight - fold + foldCorner, pTop + fold)
-            quadraticTo(pRight - fold, pTop + fold, pRight - fold, pTop + fold - foldCorner)
+            lineTo(pRight - fold, pTop + fold)
             close()
         }
-        drawPath(foldPath, color = Color(0xFFFFBC8F))
+        drawPath(foldPath, color = Color(0xFFF7B189))
 
-        // Two light-peach horizontal rectangles matching the app icon
-        val rectColor = Color(0xFFFEDAC2)
-        val barLeft = pLeft + pageW * 0.125f
-        val barHeight = pageH * 0.068f
-        val barCorner = CornerRadius(barHeight * 0.14f, barHeight * 0.14f)
-        drawRoundRect(
-            color = rectColor,
-            topLeft = Offset(barLeft, pTop + pageH * 0.425f),
-            size = Size(pageW * 0.725f, barHeight),
-            cornerRadius = barCorner
-        )
-        drawRoundRect(
-            color = rectColor,
-            topLeft = Offset(barLeft, pTop + pageH * 0.625f),
-            size = Size(pageW * 0.615f, barHeight),
-            cornerRadius = barCorner
-        )
-
-        // Crisp 4-point sparkle beside top-right
-        val sx = w * 0.785f
-        val sy = h * 0.235f
-        val sr = w * 0.105f
-        val inner = sr * 0.27f
-        val sparkle = Path().apply {
-            moveTo(sx, sy - sr)
-            lineTo(sx + inner, sy - inner)
-            lineTo(sx + sr, sy)
-            lineTo(sx + inner, sy + inner)
-            lineTo(sx, sy + sr)
-            lineTo(sx - inner, sy + inner)
-            lineTo(sx - sr, sy)
-            lineTo(sx - inner, sy - inner)
+        // Rounded-sans bold burnt-orange 'D' centered inside the white sheet
+        val dLeft = pLeft + pageW * 0.175f
+        val dTop = pTop + (pBottom - pTop) * 0.26f
+        val dW = pageW * 0.62f
+        val dH = (pBottom - pTop) * 0.57f
+        val dStroke = dW * 0.27f
+        val dOuterRadius = dH * 0.48f
+        val outerD = Path().apply {
+            moveTo(dLeft + dW * 0.12f, dTop)
+            lineTo(dLeft + dW * 0.45f, dTop)
+            cubicTo(
+                dLeft + dW * 0.86f, dTop,
+                dLeft + dW, dTop + dH * 0.18f,
+                dLeft + dW, dTop + dH * 0.5f
+            )
+            cubicTo(
+                dLeft + dW, dTop + dH * 0.82f,
+                dLeft + dW * 0.86f, dTop + dH,
+                dLeft + dW * 0.45f, dTop + dH
+            )
+            lineTo(dLeft + dW * 0.12f, dTop + dH)
+            quadraticTo(dLeft, dTop + dH, dLeft, dTop + dH - dW * 0.12f)
+            lineTo(dLeft, dTop + dW * 0.12f)
+            quadraticTo(dLeft, dTop, dLeft + dW * 0.12f, dTop)
             close()
         }
-        drawPath(sparkle, color = Color.White)
+        drawPath(outerD, color = BurntOrange)
+
+        val innerL = dLeft + dStroke
+        val innerT = dTop + dStroke
+        val innerB = dTop + dH - dStroke
+        val innerR = dLeft + dW - dStroke
+        val innerD = Path().apply {
+            moveTo(innerL, innerT)
+            lineTo(dLeft + dW * 0.45f, innerT)
+            cubicTo(
+                innerR - dOuterRadius * 0.04f, innerT,
+                innerR, dTop + dH * 0.28f,
+                innerR, dTop + dH * 0.5f
+            )
+            cubicTo(
+                innerR, dTop + dH * 0.72f,
+                innerR - dOuterRadius * 0.04f, innerB,
+                dLeft + dW * 0.45f, innerB
+            )
+            lineTo(innerL, innerB)
+            close()
+        }
+        drawPath(innerD, color = Color.White)
     }
 }
 
