@@ -58,7 +58,7 @@ class SettingsMigrationEngineTest {
         """.trimIndent()
         val freshResult = SettingsMigrationEngine.migrateRawSettings(freshV7Json)
         assertTrue(freshResult.didMigrate)
-        assertEquals(8, freshResult.settings.schemaVersion)
+        assertEquals(SettingsMigrationEngine.CURRENT_SCHEMA_VERSION, freshResult.settings.schemaVersion)
         assertFalse(freshResult.settings.hasChosenScannerEngine)
 
         val googleV7Json = """
@@ -70,8 +70,30 @@ class SettingsMigrationEngineTest {
         """.trimIndent()
         val googleResult = SettingsMigrationEngine.migrateRawSettings(googleV7Json)
         assertTrue(googleResult.didMigrate)
-        assertEquals(8, googleResult.settings.schemaVersion)
+        assertEquals(SettingsMigrationEngine.CURRENT_SCHEMA_VERSION, googleResult.settings.schemaVersion)
         assertTrue(googleResult.settings.hasChosenScannerEngine)
+    }
+
+    @Test
+    fun migrateRawSettings_v8ToV9SetsHomeCardEffectsDefaults() {
+        val v8Json = """
+            {
+              "schemaVersion": 8,
+              "themeMode": "LIGHT",
+              "hasChosenScannerEngine": true
+            }
+        """.trimIndent()
+        val result = SettingsMigrationEngine.migrateRawSettings(v8Json)
+        assertTrue(result.didMigrate)
+        assertEquals(9, result.settings.schemaVersion)
+        assertEquals(ThemeMode.LIGHT, result.settings.themeMode)
+        assertEquals(com.example.model.HomeEffectMode.AUTO, result.settings.homeEffectMode)
+        assertTrue(result.settings.homeEffectSeasonsEnabled)
+        assertTrue(result.settings.homeEffectNationalDaysEnabled)
+        assertTrue(result.settings.homeEffectFestivalsEnabled)
+        assertFalse(result.settings.homeEffectMoreFestivalsEnabled)
+        assertTrue(result.settings.homeEffectGreetingEnabled)
+        assertEquals(com.example.model.HomeEffectQuality.AUTO, result.settings.homeEffectQuality)
     }
 
     @Test

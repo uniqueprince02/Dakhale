@@ -1,0 +1,233 @@
+package com.example.effects
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.model.AppSettings
+import com.example.model.HomeEffectMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class FestivalsCalendarAndEngineTest {
+
+    private fun loadRepo(): FestivalCalendarRepository {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        return FestivalCalendarRepository.fromAssets(context)
+    }
+
+    @Test
+    fun festivalsJson_covers2026Through2035WithValidDatesAndNoSameIdOverlap() {
+        val repo = loadRepo()
+        val entries = repo.allEntries()
+        assertTrue("Expected offline festivals dataset", entries.size >= 200)
+
+        val requiredPerYear = setOf(
+            "new_year", "makar_sankranti", "republic_day", "maha_shivaratri",
+            "holi", "ugadi", "eid_al_fitr", "ram_navami", "eid_al_adha",
+            "independence_day", "raksha_bandhan", "onam", "janmashtami",
+            "teachers_day", "ganesh_chaturthi", "gandhi_jayanti", "dasara",
+            "kannada_rajyotsava", "diwali", "childrens_day", "christmas"
+        )
+
+        for (entry in entries) {
+            val start = LocalDate.parse(entry.startDate)
+            val fest = LocalDate.parse(entry.festivalDate)
+            val end = LocalDate.parse(entry.endDate)
+            assertTrue("startDate <= festivalDate for ${entry.id}", !start.isAfter(fest))
+            assertTrue("festivalDate <= endDate for ${entry.id}", !fest.isAfter(end))
+            assertTrue(entry.name.isNotBlank())
+            assertTrue(entry.name_kn.isNotBlank())
+            assertTrue(entry.name_hi.isNotBlank())
+            assertNotNull("Missing theme ${entry.themeId}", SeasonalThemeCatalog.findById(entry.themeId))
+        }
+
+        // Every year 2026..2035 has all required festivals
+        for (year in 2026..2035) {
+            val idsInYear = entries.filter { LocalDate.parse(it.festivalDate).year == year }
+                .map { it.id }
+                .toSet()
+            assertEquals("Year $year missing festivals: ${requiredPerYear - idsInYear}", requiredPerYear, idsInYear)
+        }
+
+        // Same festival id windows must never overlap each other
+        val byId = entries.groupBy { it.id }
+        byId.forEach { (id, list) ->
+            val sorted = list.sortedBy { it.startDate }
+            for (i in 0 until sorted.size - 1) {
+                val curEnd = LocalDate.parse(sorted[i].endDate)
+                val nextStart = LocalDate.parse(sorted[i + 1].startDate)
+                assertTrue("Overlapping window for $id between ${sorted[i]} and ${sorted[i + 1]}", curEnd.isBefore(nextStart))
+            }
+        }
+    }
+
+    @Test
+    fun seasonBoundaries_resolveAccurateIndianMeteorologicalSeasons() {
+        val repo = FestivalCalendarRepository(emptyList())
+        val settings = AppSettings()
+
+        assertEquals("season_winter", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 2, 14), 10, settings, repo).theme?.id)
+        assertEquals("season_spring", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 2, 15), 10, settings, repo).theme?.id)
+        assertEquals("season_spring", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 4, 14), 10, settings, repo).theme?.id)
+        assertEquals("season_summer", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 4, 15), 10, settings, repo).theme?.id)
+        assertEquals("season_summer", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 6, 14), 10, settings, repo).theme?.id)
+        assertEquals("season_monsoon", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 6, 15), 10, settings, repo).theme?.id)
+        assertEquals("season_monsoon", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 9, 14), 10, settings, repo).theme?.id)
+        assertEquals("season_autumn", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 9, 15), 10, settings, repo).theme?.id)
+        assertEquals("season_autumn", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 11, 14), 10, settings, repo).theme?.id)
+        assertEquals("season_winter", SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 11, 15), 10, settings, repo).theme?.id)
+    }
+
+    @Test
+    fun leapYearsAndPost2035Fallback_resolveCleanly() {
+        val repo = loadRepo()
+        val settings = AppSettings()
+
+        assertEquals("season_spring", SeasonalThemeEngine.resolveTheme(LocalDate.of(2028, 2, 29), 12, settings, repo).theme?.id)
+        assertEquals("season_spring", SeasonalThemeEngine.resolveTheme(LocalDate.of(2032, 2, 29), 12, settings, repo).theme?.id)
+
+        // Year 2036 (beyond 2026-2035 dataset) falls back cleanly to seasonal themes
+        assertEquals("season_winter", SeasonalThemeEngine.resolveTheme(LocalDate.of(2036, 1, 15), 12, settings, repo).theme?.id)
+        assertEquals("season_monsoon", SeasonalThemeEngine.resolveTheme(LocalDate.of(2036, 7, 10), 12, settings, repo).theme?.id)
+        assertEquals("season_autumn", SeasonalThemeEngine.resolveTheme(LocalDate.of(2036, 10, 5), 12, settings, repo).theme?.id)
+    }
+
+    @Test
+    fun festivalOverridesNationalDay_andSameDayOverlapRotatesHourly() {
+        val repo = loadRepo()
+        val settings = AppSettings()
+
+        // 2031-11-14: Both Diwali (priority 20 festival) & Children's Day (priority 10 national)
+        val diwaliWins = SeasonalThemeEngine.resolveTheme(LocalDate.of(2031, 11, 14), 10, settings, repo)
+        assertEquals("diwali", diwaliWins.theme?.id)
+
+        // Disabling festivals drops cleanly to National Day
+        val nationalFallback = SeasonalThemeEngine.resolveTheme(
+            LocalDate.of(2031, 11, 14),
+            10,
+            settings.copy(homeEffectFestivalsEnabled = false),
+            repo
+        )
+        assertEquals("childrens_day", nationalFallback.theme?.id)
+
+        // 2032-12-31 has New Year (12-30..01-02) and Eid al-Fitr (12-31..01-03): rotates hourly
+        val hour0 = SeasonalThemeEngine.resolveTheme(LocalDate.of(2032, 12, 31), 0, settings, repo).theme?.id
+        val hour1 = SeasonalThemeEngine.resolveTheme(LocalDate.of(2032, 12, 31), 1, settings, repo).theme?.id
+        assertEquals(setOf("eid", "new_year"), setOf(hour0, hour1))
+    }
+
+    @Test
+    fun moreFestivalsToggle_andLocalizationAndModes() {
+        val repo = loadRepo()
+
+        // 2026-09-14 is Ganesh Chaturthi (More festivals only = true)
+        val defaultOff = SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 9, 14), 12, AppSettings(), repo)
+        assertEquals("season_monsoon", defaultOff.theme?.id)
+
+        val enabledMore = SeasonalThemeEngine.resolveTheme(
+            LocalDate.of(2026, 9, 14),
+            12,
+            AppSettings(homeEffectMoreFestivalsEnabled = true),
+            repo,
+            languageCode = "kn"
+        )
+        assertEquals("ganesh_chaturthi", enabledMore.theme?.id)
+        assertEquals("ಗಣೇಶ ಚತುರ್ಥಿಯ ಶುಭಾಶಯಗಳು", enabledMore.greetingText)
+
+        // Hindi fallback
+        val diwaliHi = SeasonalThemeEngine.resolveTheme(
+            LocalDate.of(2026, 11, 8),
+            18,
+            AppSettings(),
+            repo,
+            languageCode = "hi"
+        )
+        assertEquals("diwali", diwaliHi.theme?.id)
+        assertEquals("दीपावली की शुभकामनाएँ", diwaliHi.greetingText)
+
+        // OFF mode suppresses effect, unless previewThemeId is active
+        val offRes = SeasonalThemeEngine.resolveTheme(
+            LocalDate.of(2026, 11, 8),
+            18,
+            AppSettings(homeEffectMode = HomeEffectMode.OFF),
+            repo
+        )
+        assertNull(offRes.theme)
+
+        val previewRes = SeasonalThemeEngine.resolveTheme(
+            LocalDate.of(2026, 11, 8),
+            18,
+            AppSettings(homeEffectMode = HomeEffectMode.OFF),
+            repo,
+            previewThemeId = "holi"
+        )
+        assertEquals("holi", previewRes.theme?.id)
+        assertTrue(previewRes.isPreview)
+    }
+
+    @Test
+    fun dailyDurationWindow_stopsAfterFewHoursAndResetsNextDay() {
+        val repo = loadRepo()
+        val settings = AppSettings(homeEffectMode = HomeEffectMode.AUTO)
+        val diwaliDate = LocalDate.of(2026, 11, 8)
+        val nextDayDate = LocalDate.of(2026, 11, 9)
+        val startMs = 1_794_114_000_000L
+
+        // Within first 2h 59m: active Diwali theme shows
+        val withinWindow = SeasonalThemeEngine.resolveTheme(
+            date = diwaliDate,
+            hourOfDay = 11,
+            settings = settings,
+            calendarRepository = repo,
+            windowDateIso = diwaliDate.toString(),
+            windowStartEpochMs = startMs,
+            nowEpochMs = startMs + SeasonalThemeEngine.DAILY_EFFECT_DURATION_MS - 60_000L
+        )
+        assertEquals("diwali", withinWindow.theme?.id)
+
+        // Once daily few-hour window elapses: effect stops and returns null (no longer continues running)
+        val afterWindow = SeasonalThemeEngine.resolveTheme(
+            date = diwaliDate,
+            hourOfDay = 14,
+            settings = settings,
+            calendarRepository = repo,
+            windowDateIso = diwaliDate.toString(),
+            windowStartEpochMs = startMs,
+            nowEpochMs = startMs + SeasonalThemeEngine.DAILY_EFFECT_DURATION_MS
+        )
+        assertNull(afterWindow.theme)
+
+        // Explicit preview still renders even after today's daily window expired
+        val previewAfterWindow = SeasonalThemeEngine.resolveTheme(
+            date = diwaliDate,
+            hourOfDay = 14,
+            settings = settings,
+            calendarRepository = repo,
+            previewThemeId = "season_winter",
+            windowDateIso = diwaliDate.toString(),
+            windowStartEpochMs = startMs,
+            nowEpochMs = startMs + SeasonalThemeEngine.DAILY_EFFECT_DURATION_MS
+        )
+        assertEquals("season_winter", previewAfterWindow.theme?.id)
+
+        // Next calendar day starts a fresh window automatically
+        val nextDay = SeasonalThemeEngine.resolveTheme(
+            date = nextDayDate,
+            hourOfDay = 9,
+            settings = settings,
+            calendarRepository = repo,
+            windowDateIso = diwaliDate.toString(),
+            windowStartEpochMs = startMs,
+            nowEpochMs = startMs + 24L * 60L * 60L * 1000L
+        )
+        assertNotNull(nextDay.theme)
+    }
+}

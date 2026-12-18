@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppSettings
@@ -52,6 +53,8 @@ class PreferencesRepository(private val context: Context) {
         val RELEASE_CHANGELOGS_CACHE = stringPreferencesKey("release_changelogs_cache")
         val CACHED_AVAILABLE_UPDATE = stringPreferencesKey("cached_available_update")
         val LAST_SEEN_BUBBLE_VERSION_CODE = intPreferencesKey("last_seen_bubble_version_code")
+        val HOME_EFFECT_WINDOW_DATE = stringPreferencesKey("home_effect_window_date")
+        val HOME_EFFECT_WINDOW_START_MS = longPreferencesKey("home_effect_window_start_ms")
     }
 
     companion object {
@@ -117,6 +120,12 @@ class PreferencesRepository(private val context: Context) {
 
     val lastInstalledVersionCodeFlow: Flow<Int> = context.paperlyDataStore.data.map { prefs ->
         prefs[Keys.LAST_INSTALLED_VERSION_CODE] ?: 0
+    }
+
+    val homeEffectWindowFlow: Flow<Pair<String, Long>> = context.paperlyDataStore.data.map { prefs ->
+        val dateIso = prefs[Keys.HOME_EFFECT_WINDOW_DATE].orEmpty()
+        val startMs = prefs[Keys.HOME_EFFECT_WINDOW_START_MS] ?: 0L
+        dateIso to startMs
     }
 
     val cachedReleaseChangelogsFlow: Flow<List<ReleaseChangelogEntry>> = context.paperlyDataStore.data.map { prefs ->
@@ -444,6 +453,21 @@ class PreferencesRepository(private val context: Context) {
     suspend fun clearRecentFiles() {
         context.paperlyDataStore.edit { prefs ->
             prefs.remove(Keys.RECENT_FILES)
+        }
+    }
+
+    suspend fun recordHomeEffectWindowIfNeeded(
+        dateIso: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (dateIso.isBlank() || nowMs <= 0L) return
+        context.paperlyDataStore.edit { prefs ->
+            val currentDate = prefs[Keys.HOME_EFFECT_WINDOW_DATE].orEmpty()
+            val currentStartMs = prefs[Keys.HOME_EFFECT_WINDOW_START_MS] ?: 0L
+            if (currentDate != dateIso || currentStartMs <= 0L || nowMs < currentStartMs) {
+                prefs[Keys.HOME_EFFECT_WINDOW_DATE] = dateIso
+                prefs[Keys.HOME_EFFECT_WINDOW_START_MS] = nowMs
+            }
         }
     }
 }

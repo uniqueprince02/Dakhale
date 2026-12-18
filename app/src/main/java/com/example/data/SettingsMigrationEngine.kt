@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 8
+    const val CURRENT_SCHEMA_VERSION = 9
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -134,7 +134,22 @@ object SettingsMigrationEngine {
             didChange = true
         }
 
-        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 8) { ... })
+        // v8 -> v9: Add automatic seasonal & festival Home card effects settings
+        if (currentVersion < 9) {
+            mutable.putIfAbsent("homeEffectMode", JsonPrimitive("AUTO"))
+            mutable.putIfAbsent("homePinnedThemeId", JsonPrimitive(""))
+            mutable.putIfAbsent("homeEffectSeasonsEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("homeEffectNationalDaysEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("homeEffectFestivalsEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("homeEffectMoreFestivalsEnabled", JsonPrimitive(false))
+            mutable.putIfAbsent("homeEffectGreetingEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("homeEffectQuality", JsonPrimitive("AUTO"))
+            mutable["schemaVersion"] = JsonPrimitive(9)
+            currentVersion = 9
+            didChange = true
+        }
+
+        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 10) { ... })
         val effectiveVersion = maxOf(currentVersion, CURRENT_SCHEMA_VERSION)
         val mergedJsonObj = JsonObject(mutable)
         val decoded = runCatching {

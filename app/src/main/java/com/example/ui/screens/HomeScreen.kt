@@ -174,6 +174,7 @@ import com.example.service.HomeBubbleVisitState
 import com.example.ui.components.DocumentTypeIcon
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FileDeleteConfirmDialog
+import com.example.ui.components.GlassAccessibilityPrefs
 import com.example.ui.components.GlassFadeEdgeDirection
 import com.example.ui.components.GlassHeaderMetrics
 import com.example.ui.components.GradientGlassOverlayBackdrop
@@ -189,9 +190,24 @@ import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.ui.components.rememberUpdatePalette
+import androidx.compose.ui.platform.LocalContext
+import com.example.effects.ClockProvider
+import com.example.effects.EffectPowerProfile
+import com.example.effects.FestivalCalendarRepository
+import com.example.effects.ResolvedHomeTheme
+import com.example.effects.SeasonalEffectBackdropLayer
+import com.example.effects.SeasonalEffectForegroundCanvas
+import com.example.effects.SeasonalThemeEngine
+import com.example.effects.SystemClockProvider
+import com.example.effects.rememberEffectPowerProfile
 import com.example.ui.responsive.HomeHeaderLayoutMode
 import com.example.ui.responsive.ResponsiveLayoutRules
 import com.example.viewmodel.MainViewModel
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -246,8 +262,17 @@ fun HomeScreen(
     onRenameRecentFile: (RecentFileItem) -> Unit = {},
     onShareDeviceDocument: (DeviceDocumentItem) -> Unit = {},
     onShareRecentFile: (RecentFileItem) -> Unit = {},
+    previewHomeThemeId: String? = null,
+    previewHomeSecondsRemaining: Int = 0,
+    debugEffectDateOverrideIso: String? = null,
+    homeEffectWindow: Pair<String, Long> = "" to 0L,
+    clockProvider: ClockProvider = SystemClockProvider,
+    onEnsureHomeEffectWindow: (dateIso: String, nowMs: Long) -> Unit = { _, _ -> },
+    onCancelHomeThemePreview: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -310,6 +335,115 @@ fun HomeScreen(
 
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    val effectPowerProfile = rememberEffectPowerProfile(settings.homeEffectQuality, a11y)
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var calendarRefreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleResumed = true
+                    calendarRefreshTick += 1
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isLifecycleResumed = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(isLifecycleResumed) {
+        while (isLifecycleResumed) {
+            val now = LocalDateTime.now()
+            val nextHour = now.plusHours(1).truncatedTo(ChronoUnit.HOURS)
+            val waitMs = Duration.between(now, nextHour).toMillis().coerceIn(5_000L, 3_600_000L)
+            delay(waitMs + 250L)
+            calendarRefreshTick += 1
+        }
+    }
+    val festivalRepo = remember(context) { FestivalCalendarRepository.fromAssets(context) }
+    val activeDate = remember(debugEffectDateOverrideIso, calendarRefreshTick, clockProvider) {
+        debugEffectDateOverrideIso?.let { iso -> runCatching { LocalDate.parse(iso) }.getOrNull() }
+            ?: clockProvider.today()
+    }
+    val activeHour = remember(calendarRefreshTick, clockProvider) { clockProvider.currentHour() }
+    val activeNowMs = remember(
+        calendarRefreshTick,
+        debugEffectDateOverrideIso,
+        homeEffectWindow,
+        previewHomeThemeId,
+        clockProvider
+    ) {
+        clockProvider.currentTimeMillis()
+    }
+    val resolvedHeroTheme = remember(
+        activeDate,
+        activeHour,
+        activeNowMs,
+        homeEffectWindow,
+        settings.homeEffectMode,
+        settings.homePinnedThemeId,
+        settings.homeEffectSeasonsEnabled,
+        settings.homeEffectNationalDaysEnabled,
+        settings.homeEffectFestivalsEnabled,
+        settings.homeEffectMoreFestivalsEnabled,
+        settings.homeEffectGreetingEnabled,
+        previewHomeThemeId,
+        festivalRepo
+    ) {
+        SeasonalThemeEngine.resolveTheme(
+            date = activeDate,
+            hourOfDay = activeHour,
+            settings = settings,
+            calendarRepository = festivalRepo,
+            previewThemeId = previewHomeThemeId,
+            languageCode = Locale.getDefault().language,
+            windowDateIso = homeEffectWindow.first,
+            windowStartEpochMs = homeEffectWindow.second,
+            nowEpochMs = activeNowMs
+        )
+    }
+    LaunchedEffect(
+        activeDate,
+        settings.homeEffectMode,
+        previewHomeThemeId,
+        resolvedHeroTheme.theme?.id,
+        homeEffectWindow
+    ) {
+        if (settings.homeEffectMode == com.example.model.HomeEffectMode.AUTO &&
+            previewHomeThemeId.isNullOrBlank() &&
+            resolvedHeroTheme.theme != null
+        ) {
+            val activeIso = activeDate.toString()
+            val nowMs = clockProvider.currentTimeMillis()
+            if (homeEffectWindow.first != activeIso || homeEffectWindow.second <= 0L || nowMs < homeEffectWindow.second) {
+                onEnsureHomeEffectWindow(activeIso, nowMs)
+            }
+        }
+    }
+    LaunchedEffect(isLifecycleResumed, homeEffectWindow, activeDate, settings.homeEffectMode) {
+        if (!isLifecycleResumed || settings.homeEffectMode != com.example.model.HomeEffectMode.AUTO) {
+            return@LaunchedEffect
+        }
+        val activeIso = activeDate.toString()
+        val windowStart = homeEffectWindow.second
+        if (homeEffectWindow.first == activeIso && windowStart > 0L) {
+            val nowMs = clockProvider.currentTimeMillis()
+            val remainingMs = SeasonalThemeEngine.DAILY_EFFECT_DURATION_MS - (nowMs - windowStart)
+            if (remainingMs > 0L) {
+                delay(remainingMs + 150L)
+                calendarRefreshTick += 1
+            }
+        }
+    }
+    val isHeroCardVisibleInViewport by remember(listState) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.index == 0 } }
+    }
+    val isHeroEffectVisible = isLifecycleResumed && isHeroCardVisibleInViewport
     val updatePalette = rememberUpdatePalette(
         isDark = isDark,
         reduceTransparency = a11y.reduceTransparency,
@@ -474,7 +608,17 @@ fun HomeScreen(
                             verticalAlignment = Alignment.Top
                         ) {
                             Box(modifier = Modifier.weight(1.25f)) {
-                                OpenFilesHeroCard(isDark, a11y.reduceTransparency, onOpenSingleFile, onOpenMultipleFiles)
+                                OpenFilesHeroCard(
+                                    isDark = isDark,
+                                    a11y = a11y,
+                                    powerProfile = effectPowerProfile,
+                                    resolvedTheme = resolvedHeroTheme,
+                                    isEffectVisible = isHeroEffectVisible,
+                                    previewSecondsRemaining = previewHomeSecondsRemaining,
+                                    onCancelPreview = onCancelHomeThemePreview,
+                                    onOpenSingle = onOpenSingleFile,
+                                    onOpenMultiple = onOpenMultipleFiles
+                                )
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -491,7 +635,17 @@ fun HomeScreen(
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            OpenFilesHeroCard(isDark, a11y.reduceTransparency, onOpenSingleFile, onOpenMultipleFiles)
+                            OpenFilesHeroCard(
+                                isDark = isDark,
+                                a11y = a11y,
+                                powerProfile = effectPowerProfile,
+                                resolvedTheme = resolvedHeroTheme,
+                                isEffectVisible = isHeroEffectVisible,
+                                previewSecondsRemaining = previewHomeSecondsRemaining,
+                                onCancelPreview = onCancelHomeThemePreview,
+                                onOpenSingle = onOpenSingleFile,
+                                onOpenMultiple = onOpenMultipleFiles
+                            )
                             QuickStartButtons(
                                 onNewDocument = onNewDocument,
                                 onNewTextFile = onNewTextFile,
@@ -1599,10 +1753,17 @@ private fun HomeBottomScanBar(
 @Composable
 internal fun OpenFilesHeroCard(
     isDark: Boolean,
-    reduceTransparency: Boolean,
+    a11y: GlassAccessibilityPrefs,
+    powerProfile: EffectPowerProfile,
+    resolvedTheme: ResolvedHomeTheme,
+    isEffectVisible: Boolean,
+    previewSecondsRemaining: Int = 0,
+    onCancelPreview: () -> Unit = {},
     onOpenSingle: () -> Unit,
     onOpenMultiple: () -> Unit
 ) {
+    val reduceTransparency = a11y.reduceTransparency
+    val activeTheme = resolvedTheme.theme
     val cardShape = RoundedCornerShape(28.dp)
     val scheme = MaterialTheme.colorScheme
     val primary = scheme.primary
@@ -1613,27 +1774,35 @@ internal fun OpenFilesHeroCard(
     val surface = scheme.surface
     val titleColor = scheme.onSurface
     val subtitleColor = scheme.onSurfaceVariant
+    val outerGlowColor = if (activeTheme != null) {
+        Color(if (isDark) activeTheme.palette.rimDarkArgb else activeTheme.palette.rimLightArgb)
+    } else {
+        primary
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("home_open_any_document_card")
             .drawBehind {
                 val r = 28.dp.toPx()
                 val cr = CornerRadius(r, r)
-                // Dynamic wallpaper-tinted ambient outer glow
                 drawRoundRect(
-                    color = primary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                    color = outerGlowColor.copy(alpha = if (isDark) 0.24f else 0.14f),
                     cornerRadius = cr,
                     style = Stroke(width = 8.dp.toPx())
                 )
                 drawRoundRect(
-                    color = primaryContainer.copy(alpha = if (isDark) 0.16f else 0.10f),
+                    color = (if (activeTheme != null) outerGlowColor else primaryContainer).copy(
+                        alpha = if (isDark) 0.18f else 0.10f
+                    ),
                     cornerRadius = cr,
                     style = Stroke(width = 16.dp.toPx())
                 )
             }
             .clip(cardShape)
             .drawBehind {
+                if (activeTheme != null) return@drawBehind
                 val r = 28.dp.toPx()
                 val cr = CornerRadius(r, r)
                 if (reduceTransparency) {
@@ -1646,7 +1815,6 @@ internal fun OpenFilesHeroCard(
                         cornerRadius = cr
                     )
                 } else {
-                    // Luminous frosted glass fill tinted dynamically by device wallpaper colorScheme
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = if (isDark) {
@@ -1667,7 +1835,6 @@ internal fun OpenFilesHeroCard(
                         ),
                         cornerRadius = cr
                     )
-                    // Top-center radiant specular glow
                     drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = if (isDark) {
@@ -1688,14 +1855,12 @@ internal fun OpenFilesHeroCard(
                         ),
                         cornerRadius = cr
                     )
-                    // Soft inner edge bloom
                     drawRoundRect(
                         color = if (isDark) primary.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.60f),
                         cornerRadius = cr,
                         style = Stroke(width = 6.dp.toPx())
                     )
                 }
-                // Crisp luminous frosted glass rim border
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = if (isDark) {
@@ -1717,70 +1882,150 @@ internal fun OpenFilesHeroCard(
                 )
             }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .drawBehind {
-                        val cr = CornerRadius(18.dp.toPx(), 18.dp.toPx())
-                        drawRoundRect(
-                            color = primary.copy(alpha = if (isDark) 0.28f else 0.16f),
-                            cornerRadius = cr,
-                            style = Stroke(width = 6.dp.toPx())
-                        )
-                    }
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(primary)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.22f else 0.16f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = if (isDark) 0.56f else 0.45f),
-                        shape = RoundedCornerShape(18.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.FileOpen,
-                    contentDescription = null,
-                    tint = onPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
-            Text(
-                text = "Open any document",
-                style = MaterialTheme.typography.headlineSmall,
-                color = titleColor,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "PDF, DOCX, XLSX, CSV, PPT, PPTX, TXT, MD, JSON, HTML & Images",
-                style = MaterialTheme.typography.bodySmall,
-                color = subtitleColor,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            AdaptiveOpenFileButtons(
+        if (activeTheme != null) {
+            SeasonalEffectBackdropLayer(
+                theme = activeTheme,
                 isDark = isDark,
                 reduceTransparency = reduceTransparency,
-                onOpenSingle = onOpenSingle,
-                onOpenMultiple = onOpenMultiple
+                isLightMode = powerProfile.effectiveLightMode,
+                modifier = Modifier.matchParentSize()
             )
+            SeasonalEffectForegroundCanvas(
+                theme = activeTheme,
+                isDark = isDark,
+                isVisible = isEffectVisible,
+                reduceMotion = a11y.reduceMotion,
+                reduceTransparency = reduceTransparency,
+                powerProfile = powerProfile,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cardInnerWidthDp = maxWidth
+            val fontScale = LocalDensity.current.fontScale
+            val greeting = resolvedTheme.greetingText
+            val canShowGreetingChip = !greeting.isNullOrBlank() &&
+                cardInnerWidthDp >= 230.dp &&
+                fontScale <= 1.55f
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (previewSecondsRemaining > 0 && activeTheme != null) {
+                    Surface(
+                        color = (if (isDark) Color.Black else Color.White).copy(alpha = if (isDark) 0.56f else 0.78f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, outerGlowColor.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onCancelPreview)
+                            .testTag("home_theme_preview_badge")
+                    ) {
+                        Text(
+                            text = "${activeTheme.displayName} · Preview ends in ${previewSecondsRemaining}s",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = titleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .drawBehind {
+                            val cr = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                            drawRoundRect(
+                                color = (if (activeTheme != null) Color(activeTheme.palette.iconGlowArgb) else primary)
+                                    .copy(alpha = if (isDark) 0.34f else 0.18f),
+                                cornerRadius = cr,
+                                style = Stroke(width = 6.dp.toPx())
+                            )
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(primary)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.22f else 0.16f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = if (isDark) 0.56f else 0.45f),
+                            shape = RoundedCornerShape(18.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.FileOpen,
+                        contentDescription = null,
+                        tint = onPrimary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Text(
+                    text = "Open any document",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = titleColor,
+                    textAlign = TextAlign.Center
+                )
+
+                if (canShowGreetingChip && greeting != null) {
+                    val chipAccent = Color(
+                        if (isDark) activeTheme!!.palette.accentDarkArgb else activeTheme!!.palette.accentLightArgb
+                    )
+                    Surface(
+                        color = (if (isDark) Color(0xFF141B26) else Color.White).copy(
+                            alpha = if (reduceTransparency) 0.92f else 0.72f
+                        ),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.38f)),
+                        modifier = Modifier
+                            .testTag("home_seasonal_greeting_chip")
+                            .semantics { contentDescription = greeting }
+                    ) {
+                        Text(
+                            text = greeting,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = chipAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "PDF, DOCX, XLSX, CSV, PPT, PPTX, TXT, MD, JSON, HTML & Images",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                AdaptiveOpenFileButtons(
+                    isDark = isDark,
+                    reduceTransparency = reduceTransparency,
+                    onOpenSingle = onOpenSingle,
+                    onOpenMultiple = onOpenMultiple
+                )
+            }
         }
     }
 }

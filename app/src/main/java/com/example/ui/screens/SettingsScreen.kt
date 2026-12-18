@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -153,12 +155,14 @@ import com.example.viewmodel.AppUpdateUiState
 fun SettingsScreen(
     mainVm: com.example.viewmodel.MainViewModel,
     scrollToUpdates: Boolean = false,
+    onNavigateHomeForPreview: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val savedGithubRepo by mainVm.githubRepo.collectAsStateWithLifecycle()
+    val debugEffectDateOverrideIso by mainVm.debugEffectDateOverrideIso.collectAsStateWithLifecycle()
     val updateState by mainVm.appUpdateState.collectAsStateWithLifecycle()
     val sharedUpdateState by mainVm.updateState.collectAsStateWithLifecycle()
     val showWhatsNewBadge by mainVm.showWhatsNewBadge.collectAsStateWithLifecycle()
@@ -186,6 +190,9 @@ fun SettingsScreen(
     var appUpdatesCardTopPx by remember { mutableStateOf<Int?>(null) }
     var headerBodyHeightPx by remember { mutableIntStateOf(0) }
     var didScrollToUpdates by rememberSaveable(scrollToUpdates) { mutableStateOf(false) }
+    var showHomeCardEffects by remember { mutableStateOf(false) }
+    var themeTapCount by remember { mutableIntStateOf(0) }
+    var lastThemeTapUptimeMs by remember { mutableStateOf(0L) }
     val effectiveGithubRepo = savedGithubRepo.ifBlank { SupportConstants.GITHUB_REPO }
 
     val startInPlaceInstall: (File) -> Unit = { apkFile ->
@@ -290,9 +297,28 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                 // 1. Theme
+                val themeSectionInteractionSource = remember { MutableInteractionSource() }
                 GlassCard(
                     isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency
+                    reduceTransparency = a11y.reduceTransparency,
+                    modifier = Modifier
+                        .testTag("settings_theme_section")
+                        .clickable(
+                            interactionSource = themeSectionInteractionSource,
+                            indication = null
+                        ) {
+                            val nowUptime = SystemClock.uptimeMillis()
+                            themeTapCount = if (nowUptime - lastThemeTapUptimeMs <= 1800L) {
+                                themeTapCount + 1
+                            } else {
+                                1
+                            }
+                            lastThemeTapUptimeMs = nowUptime
+                            if (themeTapCount >= 3) {
+                                themeTapCount = 0
+                                showHomeCardEffects = true
+                            }
+                        }
                 ) {
                     GlassSectionHeader(
                         icon = Icons.Outlined.Palette,
@@ -357,6 +383,30 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("settings_dynamic_color_switch")
                         )
                     }
+                }
+
+                // 1b. Home card seasonal & festival effects (revealed silently on 3 taps on Theme section)
+                if (showHomeCardEffects) {
+                    com.example.ui.components.HomeCardEffectsSettingsCard(
+                        settings = settings,
+                        isDark = isDark,
+                        a11y = a11y,
+                        accent = accent,
+                        debugOverrideDateIso = debugEffectDateOverrideIso,
+                        onSetMode = { mainVm.setHomeEffectMode(it) },
+                        onSetSeasonsEnabled = { mainVm.setHomeEffectSeasonsEnabled(it) },
+                        onSetNationalDaysEnabled = { mainVm.setHomeEffectNationalDaysEnabled(it) },
+                        onSetFestivalsEnabled = { mainVm.setHomeEffectFestivalsEnabled(it) },
+                        onSetMoreFestivalsEnabled = { mainVm.setHomeEffectMoreFestivalsEnabled(it) },
+                        onSetGreetingEnabled = { mainVm.setHomeEffectGreetingEnabled(it) },
+                        onSetQuality = { mainVm.setHomeEffectQuality(it) },
+                        onPinTheme = { mainVm.setHomePinnedTheme(it) },
+                        onPreviewThemeOnHome = { themeId ->
+                            mainVm.startHomeThemePreview(themeId)
+                            onNavigateHomeForPreview()
+                        },
+                        onSetDebugDateOverride = { mainVm.setDebugEffectDateOverride(it) }
+                    )
                 }
 
                 // 2. Default PDF Compression

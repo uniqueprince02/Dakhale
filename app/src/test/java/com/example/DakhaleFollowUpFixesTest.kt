@@ -64,6 +64,7 @@ class DakhaleFollowUpFixesTest {
             R.drawable.paperly_icon_padded,
             R.drawable.ic_launcher_foreground,
             R.drawable.ic_launcher_background,
+            R.drawable.ic_launcher_monochrome,
             R.drawable.ic_widget_logo,
             R.mipmap.ic_launcher,
             R.mipmap.ic_launcher_round
@@ -72,6 +73,38 @@ class DakhaleFollowUpFixesTest {
             val d = ContextCompat.getDrawable(context, resId)
             assertNotNull("Expected drawable resource $resId to resolve", d)
         }
+    }
+
+    @Test
+    fun launcherIconForegroundStaysStrictlyWithinAdaptiveSafeZone() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val fg = requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground))
+        val size = 108
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        fg.setBounds(0, 0, size, size)
+        fg.draw(canvas)
+
+        var minX = size
+        var maxX = -1
+        var minY = size
+        var maxY = -1
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                val alpha = Color.alpha(bmp.getPixel(x, y))
+                if (alpha > 8) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        bmp.recycle()
+
+        // 66dp safe zone in 108dp canvas spans [21..87] on X and Y; maintain >= 21px margin all around
+        assertTrue("Foreground non-transparent bounds [$minX..$maxX, $minY..$maxY] exceeded safe zone",
+            minX >= 21 && maxX <= 86 && minY >= 21 && maxY <= 86)
     }
 
     @Test

@@ -20,6 +20,8 @@ import com.example.model.DocType
 import com.example.model.DocumentFilterCategory
 import com.example.model.DocumentPageCountState
 import com.example.model.HomeDocViewMode
+import com.example.model.HomeEffectMode
+import com.example.model.HomeEffectQuality
 import com.example.model.HomeSortField
 import com.example.model.ImageEditConfig
 import com.example.model.OcrLanguage
@@ -323,6 +325,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var updateDownloadJob: Job? = null
     private var pendingPermissionInstallApk: File? = null
     private var lastUpdateCheckAttempt: AppUpdateUiState.Available? = null
+
+    private val _previewHomeThemeId = MutableStateFlow<String?>(null)
+    val previewHomeThemeId: StateFlow<String?> = _previewHomeThemeId.asStateFlow()
+
+    private val _previewHomeSecondsRemaining = MutableStateFlow(0)
+    val previewHomeSecondsRemaining: StateFlow<Int> = _previewHomeSecondsRemaining.asStateFlow()
+
+    private val _debugEffectDateOverrideIso = MutableStateFlow<String?>(null)
+    val debugEffectDateOverrideIso: StateFlow<String?> = _debugEffectDateOverrideIso.asStateFlow()
+
+    val homeEffectWindow: StateFlow<Pair<String, Long>> = prefsRepo.homeEffectWindowFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "" to 0L)
+
+    private var previewHomeThemeJob: Job? = null
 
     @Volatile
     private var isStartupMigrationCompleted: Boolean = false
@@ -2916,6 +2932,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setScannerAutoCaptureEnabled(enabled: Boolean) = viewModelScope.launch {
         prefsRepo.updateSettings { it.copy(scannerAutoCaptureEnabled = enabled) }
+    }
+
+    fun setHomeEffectMode(mode: HomeEffectMode) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectMode = mode) }
+    }
+
+    fun setHomePinnedTheme(themeId: String) = viewModelScope.launch {
+        prefsRepo.updateSettings {
+            it.copy(
+                homeEffectMode = HomeEffectMode.PINNED,
+                homePinnedThemeId = themeId
+            )
+        }
+    }
+
+    fun setHomeEffectSeasonsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectSeasonsEnabled = enabled) }
+    }
+
+    fun setHomeEffectNationalDaysEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectNationalDaysEnabled = enabled) }
+    }
+
+    fun setHomeEffectFestivalsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectFestivalsEnabled = enabled) }
+    }
+
+    fun setHomeEffectMoreFestivalsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectMoreFestivalsEnabled = enabled) }
+    }
+
+    fun setHomeEffectGreetingEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectGreetingEnabled = enabled) }
+    }
+
+    fun setHomeEffectQuality(quality: HomeEffectQuality) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeEffectQuality = quality) }
+    }
+
+    fun startHomeThemePreview(themeId: String, durationSeconds: Int = 15) {
+        previewHomeThemeJob?.cancel()
+        _previewHomeThemeId.value = themeId
+        _previewHomeSecondsRemaining.value = durationSeconds.coerceAtLeast(1)
+        previewHomeThemeJob = viewModelScope.launch {
+            var remaining = durationSeconds.coerceAtLeast(1)
+            while (remaining > 0) {
+                kotlinx.coroutines.delay(1000L)
+                remaining -= 1
+                _previewHomeSecondsRemaining.value = remaining
+            }
+            _previewHomeThemeId.value = null
+            _previewHomeSecondsRemaining.value = 0
+        }
+    }
+
+    fun cancelHomeThemePreview() {
+        previewHomeThemeJob?.cancel()
+        previewHomeThemeJob = null
+        _previewHomeThemeId.value = null
+        _previewHomeSecondsRemaining.value = 0
+    }
+
+    fun setDebugEffectDateOverride(isoDate: String?) {
+        _debugEffectDateOverrideIso.value = isoDate?.takeIf { it.isNotBlank() }
+    }
+
+    fun ensureHomeEffectDailyWindowStarted(
+        dateIso: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) = viewModelScope.launch {
+        prefsRepo.recordHomeEffectWindowIfNeeded(dateIso = dateIso, nowMs = nowMs)
     }
 
     fun consumePendingScannerImportUris(): List<Uri> {

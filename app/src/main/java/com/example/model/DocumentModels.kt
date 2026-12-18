@@ -67,8 +67,22 @@ enum class HomeSortField(val label: String) {
 }
 
 @Serializable
+enum class HomeEffectMode(val label: String) {
+    AUTO("Auto"),
+    OFF("Off"),
+    PINNED("Always show a chosen theme")
+}
+
+@Serializable
+enum class HomeEffectQuality(val label: String) {
+    AUTO("Auto"),
+    LIGHT("Light"),
+    FULL("Full")
+}
+
+@Serializable
 data class AppSettings(
-    val schemaVersion: Int = 8,
+    val schemaVersion: Int = 9,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val matchWallpaperUpdateColors: Boolean = true,
@@ -95,7 +109,15 @@ data class AppSettings(
     val scannerLastCategoryMode: String = "AUTO",
     val scannerLastFilterType: String = "AUTO_ENHANCE",
     val scannerLastFlashMode: String = "OFF",
-    val scannerAutoCaptureEnabled: Boolean = false
+    val scannerAutoCaptureEnabled: Boolean = false,
+    val homeEffectMode: HomeEffectMode = HomeEffectMode.AUTO,
+    val homePinnedThemeId: String = "",
+    val homeEffectSeasonsEnabled: Boolean = true,
+    val homeEffectNationalDaysEnabled: Boolean = true,
+    val homeEffectFestivalsEnabled: Boolean = true,
+    val homeEffectMoreFestivalsEnabled: Boolean = false,
+    val homeEffectGreetingEnabled: Boolean = true,
+    val homeEffectQuality: HomeEffectQuality = HomeEffectQuality.AUTO
 )
 
 @Serializable

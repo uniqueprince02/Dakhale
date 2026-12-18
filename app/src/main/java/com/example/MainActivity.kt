@@ -235,6 +235,10 @@ fun PaperlyRootApp(
     val isResolvingColdIntent by mainVm.isResolvingColdIntent.collectAsStateWithLifecycle()
     val coldStartRoute by mainVm.coldStartRoute.collectAsStateWithLifecycle()
     val isViewingProtectedPdf by mainVm.isViewingProtectedPdf.collectAsStateWithLifecycle()
+    val previewHomeThemeId by mainVm.previewHomeThemeId.collectAsStateWithLifecycle()
+    val previewHomeSecondsRemaining by mainVm.previewHomeSecondsRemaining.collectAsStateWithLifecycle()
+    val debugEffectDateOverrideIso by mainVm.debugEffectDateOverrideIso.collectAsStateWithLifecycle()
+    val homeEffectWindow by mainVm.homeEffectWindow.collectAsStateWithLifecycle()
 
     val shouldSecureScreen = isViewingProtectedPdf && settings.hideProtectedPdfsInRecentsAndScreenshots
     DisposableEffect(activity, shouldSecureScreen) {
@@ -721,6 +725,14 @@ fun PaperlyRootApp(
                                 mainVm.prepareOpenSettingsFromUpdateIndicator()
                                 navController.navigate(SettingsRoute(scrollToUpdates = true))
                             },
+                            previewHomeThemeId = previewHomeThemeId,
+                            previewHomeSecondsRemaining = previewHomeSecondsRemaining,
+                            debugEffectDateOverrideIso = debugEffectDateOverrideIso,
+                            homeEffectWindow = homeEffectWindow,
+                            onEnsureHomeEffectWindow = { dateIso, nowMs ->
+                                mainVm.ensureHomeEffectDailyWindowStarted(dateIso, nowMs)
+                            },
+                            onCancelHomeThemePreview = { mainVm.cancelHomeThemePreview() },
                             onOpenSettings = {
                                 val hasUpdate = updateState.showNotificationDot
                                 mainVm.prepareOpenSettingsFromUpdateIndicator()
@@ -875,6 +887,7 @@ fun PaperlyRootApp(
                         SettingsScreen(
                             mainVm = mainVm,
                             scrollToUpdates = route.scrollToUpdates,
+                            onNavigateHomeForPreview = { navController.popBackStack() },
                             onNavigateBack = { navController.popBackStack() }
                         )
                     }
