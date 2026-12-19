@@ -60,3 +60,14 @@
 -keep public class * extends android.app.Application { *; }
 -keep public class * extends android.content.BroadcastReceiver { *; }
 
+# AndroidX WorkManager + Room (prevents R8 full mode from stripping WorkDatabase_Impl.<init>() on room-runtime 2.6.1)
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.startup.Initializer {
+    public <init>();
+}
