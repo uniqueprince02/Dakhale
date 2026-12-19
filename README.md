@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Every document, made simple.</strong><br/>
-  <sub><em>Dakhale (ದಾಖಲೆ = "document" in Kannada) • Formerly Paperly</em></sub>
+  <sub><em>Dakhale (ದಾಖಲೆ = "document" in Kannada) • </em></sub>
 </p>
 
 <p align="center">
