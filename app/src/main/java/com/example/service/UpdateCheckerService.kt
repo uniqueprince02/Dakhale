@@ -1474,10 +1474,11 @@ object ReleaseChangelogCatalog {
                 versionName = cleanInstalled,
                 title = "Dakhale v$cleanInstalled",
                 highlights = listOf(
-                    "Paperly is now Dakhale (ದಾಖಲೆ). Your files and settings are unchanged.",
-                    "Double-tap to smart-zoom on PDF paragraphs and columns, with sharp tile rendering and smooth zoom-out.",
-                    "PowerPoint (.ppt / .pptx) clipart (WMF/EMF), transparent illustrations, text shadows, and heavy display fonts render cleanly.",
-                    "Cast PDFs, presentations, Word docs, spreadsheets, text, and images to any TV on your Wi-Fi or mobile hotspot."
+                    "Refined Dakhale launcher and adaptive monochrome icons so the emblem stays crisp, centered, and unclipped on every home screen shape.",
+                    "Pixel-art seasonal and Indian festival celebrations now appear automatically on the Home card for a few hours each day.",
+                    "Google Scan Engine pass-through keeps scanned pages completely untouched without extra cropping, straightening, or enhancement.",
+                    "Double-tap to smart-zoom on PDF paragraphs and columns with sharp tile rendering and smooth zoom-out across all viewer modes.",
+                    "Paperly is now Dakhale (ದಾಖಲೆ). All your files, settings, widgets, and in-place updates remain intact."
                 )
             )
         }

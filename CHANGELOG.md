@@ -10,16 +10,16 @@ Every release in this repository embeds the matching changelog section and previ
 
 ---
 
-## [1.19.0] / [Latest] — Paperly is Now Dakhale (ದಾಖಲೆ) & Double-Tap PDF Smart Zoom
+## [1.19.0] / [Latest] — Pixel-Art Home Card Moments, Crisp Icon & Dakhale (ದಾಖಲೆ)
 
 ![What's New in Dakhale](docs/images/updates/whats-new-latest.jpg)
 
 ### What's New
-- Paperly is now Dakhale (ದಾಖಲೆ). Your files and settings are unchanged.
-- **Dakhale Brand Identity:** Updated app name, Home & Splash wordmarks with folded-corner **D** emblem and Kannada subtitle (`ದಾಖಲೆ`), **Made in Dakhale** scan/collage watermark pill, `Dakhale1, Dakhale2, ...` default file counter (continuing seamlessly past existing `Paperly#` files), and `"Dakhale"` embedded document metadata across PDF, DOCX, XLSX, PPTX, and ZIP exports.
-- **Double-Tap to Smart-Zoom in PDFs:** Double-tap any text block or column in a PDF to zoom cleanly into that area anchored under your finger (250ms ease-out with high-DPI tile sharpening), or double-tap again to zoom back out in Scroll, Single Page, Horizontal, and Edit modes.
-- **Seamless In-Place Updates:** Preserves `applicationId` (`com.aistudio.paperly.k7m2xq`), release signing key, DataStore preferences, widgets, shortcuts, and storage so updates install cleanly over any previous Paperly release, even if the repository is renamed.
-- **Post-Permission Scanner Engine Chooser & DOCX Editor:** Choose between **Dakhale (offline)** and **Google scanner** after granting camera permission, convert PDFs to layout-faithful Word (`.docx`) files, and customize draggable/rotatable floating text boxes.
+- **Refined Dakhale Launcher Icon:** Updated adaptive, monochrome, and legacy icons so the folded-corner **D** emblem stays crisp, centered, and unclipped across circle, squircle, and rounded-square launchers.
+- **Pixel-Art Seasonal & Festival Card Effects:** Automatic on-device pixel-art visuals celebrate Indian seasons, national days, and major festivals on the Home card for a few hours each day before returning to the clean glass card.
+- **Untouched Google Scan Engine Mode:** When using Google's scanner, captured documents stay exactly as scanned with zero extra cropping, straightening, or enhancement.
+- **Double-Tap PDF Smart Zoom:** Double-tap any paragraph or column in a PDF to zoom cleanly into that area anchored under your finger with sharp tile rendering and smooth zoom-out.
+- **Seamless Paperly to Dakhale (ದಾಖಲೆ) Rebrand:** Preserves `applicationId`, release signing key, DataStore preferences, widgets, shortcuts, and storage so updates install cleanly over any previous Paperly release.
 
 ---
 
