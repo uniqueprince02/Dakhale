@@ -85,7 +85,7 @@ class SettingsMigrationEngineTest {
         """.trimIndent()
         val result = SettingsMigrationEngine.migrateRawSettings(v8Json)
         assertTrue(result.didMigrate)
-        assertEquals(9, result.settings.schemaVersion)
+        assertEquals(SettingsMigrationEngine.CURRENT_SCHEMA_VERSION, result.settings.schemaVersion)
         assertEquals(ThemeMode.LIGHT, result.settings.themeMode)
         assertEquals(com.example.model.HomeEffectMode.AUTO, result.settings.homeEffectMode)
         assertTrue(result.settings.homeEffectSeasonsEnabled)
