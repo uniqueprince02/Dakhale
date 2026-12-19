@@ -155,6 +155,7 @@ import com.example.viewmodel.AppUpdateUiState
 fun SettingsScreen(
     mainVm: com.example.viewmodel.MainViewModel,
     scrollToUpdates: Boolean = false,
+    scrollToNotifications: Boolean = false,
     onNavigateHomeForPreview: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
@@ -188,9 +189,16 @@ fun SettingsScreen(
     var showInstallPermissionDialog by remember { mutableStateOf(false) }
     var compatibilityWarningDialog by remember { mutableStateOf<Pair<File, String>?>(null) }
     var appUpdatesCardTopPx by remember { mutableStateOf<Int?>(null) }
+    var notificationsCardTopPx by remember { mutableStateOf<Int?>(null) }
     var headerBodyHeightPx by remember { mutableIntStateOf(0) }
     var didScrollToUpdates by rememberSaveable(scrollToUpdates) { mutableStateOf(false) }
+    var didScrollToNotifications by rememberSaveable(scrollToNotifications) { mutableStateOf(false) }
     var showHomeCardEffects by remember { mutableStateOf(false) }
+    var showNotificationPermSheet by remember { mutableStateOf(false) }
+    var showNotificationDeniedHelper by remember { mutableStateOf(false) }
+    var systemNotificationsAllowed by remember {
+        mutableStateOf(com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(context))
+    }
     var themeTapCount by remember { mutableIntStateOf(0) }
     var lastThemeTapUptimeMs by remember { mutableStateOf(0L) }
     val effectiveGithubRepo = savedGithubRepo.ifBlank { SupportConstants.GITHUB_REPO }
@@ -214,10 +222,69 @@ fun SettingsScreen(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        systemNotificationsAllowed = granted &&
+            com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(context)
+        if (granted) {
+            showNotificationDeniedHelper = false
+            mainVm.setNotificationsEnabled(true)
+        } else {
+            showNotificationDeniedHelper = true
+            mainVm.setNotificationsEnabled(false)
+        }
+    }
+
+    val openNotificationOptInFlow: () -> Unit = {
+        val allowedNow = com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(context)
+        systemNotificationsAllowed = allowedNow
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !com.example.notifications.DakhaleNotificationManager.hasPostPermission(context)
+        ) {
+            showNotificationPermSheet = true
+        } else if (!allowedNow) {
+            showNotificationDeniedHelper = true
+            mainVm.setNotificationsEnabled(false)
+        } else {
+            showNotificationDeniedHelper = false
+            mainVm.setNotificationsEnabled(true)
+        }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val allowed = com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(context)
+                systemNotificationsAllowed = allowed
+                if (allowed) {
+                    showNotificationDeniedHelper = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(scrollToUpdates, appUpdatesCardTopPx, headerBodyHeightPx) {
         val targetY = appUpdatesCardTopPx ?: return@LaunchedEffect
         if (scrollToUpdates && !didScrollToUpdates && targetY > 0 && headerBodyHeightPx > 0) {
             didScrollToUpdates = true
+            val topPaddingPx = headerBodyHeightPx + with(density) { 14.dp.roundToPx() }
+            val scrollTarget = (targetY - topPaddingPx).coerceAtLeast(0)
+            if (a11y.reduceMotion) {
+                scrollState.scrollTo(scrollTarget)
+            } else {
+                scrollState.animateScrollTo(scrollTarget)
+            }
+        }
+    }
+
+    LaunchedEffect(scrollToNotifications, notificationsCardTopPx, headerBodyHeightPx) {
+        val targetY = notificationsCardTopPx ?: return@LaunchedEffect
+        if (scrollToNotifications && !didScrollToNotifications && targetY > 0 && headerBodyHeightPx > 0) {
+            didScrollToNotifications = true
             val topPaddingPx = headerBodyHeightPx + with(density) { 14.dp.roundToPx() }
             val scrollTarget = (targetY - topPaddingPx).coerceAtLeast(0)
             if (a11y.reduceMotion) {
@@ -1264,6 +1331,46 @@ fun SettingsScreen(
                     )
                 }
 
+                // 7c. Notifications Card
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        notificationsCardTopPx = coords.positionInParent().y.toInt()
+                    }
+                ) {
+                    com.example.ui.components.NotificationsSettingsCard(
+                        settings = settings,
+                        systemNotificationsAllowed = systemNotificationsAllowed,
+                        showDeniedHelper = showNotificationDeniedHelper,
+                        isDark = isDark,
+                        a11y = a11y,
+                        accent = accent,
+                        onMasterSwitchChanged = { enabled ->
+                            if (enabled) {
+                                openNotificationOptInFlow()
+                            } else {
+                                showNotificationDeniedHelper = false
+                                mainVm.setNotificationsEnabled(false)
+                            }
+                        },
+                        onNewVersionChanged = { mainVm.setNotificationsNewVersionEnabled(it) },
+                        onWhatsNewChanged = { mainVm.setNotificationsWhatsNewEnabled(it) },
+                        onFeatureTipsChanged = { mainVm.setNotificationsFeatureTipsEnabled(it) },
+                        onQuietHoursChanged = { s, e -> mainVm.setQuietHours(s, e) },
+                        onBackgroundCheckChanged = { mainVm.setBackgroundUpdateCheckEnabled(it) },
+                        onBackgroundIntervalChanged = { mainVm.setBackgroundUpdateIntervalHours(it) },
+                        onBackgroundWifiOnlyChanged = { mainVm.setBackgroundUpdateWifiOnly(it) },
+                        onOpenSystemSettings = {
+                            runCatching {
+                                context.startActivity(
+                                    com.example.notifications.DakhaleNotificationManager
+                                        .createSystemNotificationSettingsIntent(context)
+                                )
+                            }
+                        },
+                        onSendTestNotification = { mainVm.sendDebugTestNotification() }
+                    )
+                }
+
                 // 8. Dedicated App Updates Card (right above About Paperly)
                 Box(
                     modifier = Modifier.onGloballyPositioned { coords ->
@@ -1332,7 +1439,9 @@ fun SettingsScreen(
                         }
                     },
                     onEditGithubRepo = { showGithubRepoDialog = true },
-                    onOpenWhatsNew = { showWhatsNewDialog = true }
+                    onOpenWhatsNew = { showWhatsNewDialog = true },
+                    showTurnOnNotificationsPrompt = !settings.notificationsEnabled || !systemNotificationsAllowed,
+                    onTurnOnNotifications = openNotificationOptInFlow
                 )
                 }
 
@@ -1398,7 +1507,7 @@ fun SettingsScreen(
                         isDark = isDark,
                         reduceMotion = a11y.reduceMotion,
                         reduceTransparency = a11y.reduceTransparency,
-                        onClick = { showWhatsNewDialog = true },
+                        onClick = { mainVm.openWhatsNewSheet() },
                         leadingContent = {
                             GlassIconBadge(isDark = isDark, tint = accent) {
                                 Icon(
@@ -1720,6 +1829,25 @@ fun SettingsScreen(
             onDismiss = {
                 showWhatsNewDialog = false
                 mainVm.markWhatsNewSeen()
+            }
+        )
+    }
+
+    if (showNotificationPermSheet) {
+        com.example.ui.components.NotificationPermissionSheet(
+            isDark = isDark,
+            reduceTransparency = a11y.reduceTransparency,
+            accent = accent,
+            onAllow = {
+                showNotificationPermSheet = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    mainVm.setNotificationsEnabled(true)
+                }
+            },
+            onDismiss = {
+                showNotificationPermSheet = false
             }
         )
     }

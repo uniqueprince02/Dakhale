@@ -1,0 +1,64 @@
+{
+  "tips": [
+    {
+      "id": "tip_scanner_book",
+      "text": {
+        "en": "Scan a book page and let Dakhale straighten it automatically.",
+        "kn": "ಪುಸ್ತಕದ ಪುಟವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ; ದಾಖಲೆ ಅದನ್ನು ತಾನಾಗಿಯೇ ನೇರಗೊಳಿಸುತ್ತದೆ.",
+        "hi": "किताब का पेज स्कैन करें और Dakhale को उसे अपने आप सीधा करने दें।"
+      },
+      "deepLink": "scanner",
+      "featureKey": "scanner"
+    },
+    {
+      "id": "tip_unlock_pdf",
+      "text": {
+        "en": "Unlock a PDF you have the password for — 100% on-device.",
+        "kn": "ನಿಮ್ಮಲ್ಲಿ ಪಾಸ್‌ವರ್ಡ್ ಇರುವ PDF ಅನ್ನು ಸಾಧನದಲ್ಲೇ ಅನ್‌ಲಾಕ್ ಮಾಡಿ.",
+        "hi": "जिस PDF का पासवर्ड आपके पास है उसे फ़ोन पर ही अनलॉक करें।"
+      },
+      "deepLink": "unlock_pdf",
+      "featureKey": "unlock_pdf"
+    },
+    {
+      "id": "tip_home_widget",
+      "text": {
+        "en": "Add a Dakhale widget to your Home screen for one-tap scanning.",
+        "kn": "ಒಂದು ಟ್ಯಾಪ್ ಸ್ಕ್ಯಾನಿಂಗ್‌ಗಾಗಿ ಹೋಮ್ ಸ್ಕ್ರೀನ್‌ಗೆ ದಾಖಲೆ ವಿಜೆಟ್ ಸೇರಿಸಿ.",
+        "hi": "एक-टैप स्कैनिंग के लिए अपनी होम स्क्रीन पर Dakhale विजेट जोड़ें।"
+      },
+      "deepLink": "home",
+      "featureKey": "widget"
+    },
+    {
+      "id": "tip_screenshot_editor",
+      "text": {
+        "en": "Fix typos or hide private info in screenshots with Screenshot Editor.",
+        "kn": "ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಎಡಿಟರ್‌ನಿಂದ ಪಠ್ಯವನ್ನು ಸರಿಪಡಿಸಿ ಅಥವಾ ಗೌಪ್ಯ ಮಾಹಿತಿಯನ್ನು ಮರೆಮಾಡಿ.",
+        "hi": "स्क्रीनशॉट एडिटर से स्क्रीनशॉट का टेक्स्ट सुधारें या निजी जानकारी छुपाएँ।"
+      },
+      "deepLink": "screenshot_editor",
+      "featureKey": "screenshot_editor"
+    },
+    {
+      "id": "tip_merge_pdf",
+      "text": {
+        "en": "Combine multiple PDFs into one clean file without uploading anything.",
+        "kn": "ಯಾವುದೇ ಅಪ್‌ಲೋಡ್ ಇಲ್ಲದೆ ಹಲವು PDF ಗಳನ್ನು ಒಂದೇ ಫೈಲ್‌ನಲ್ಲಿ ವಿಲೀನಗೊಳಿಸಿ.",
+        "hi": "बिना कुछ अपलोड किए कई PDF को एक फ़ाइल में जोड़ें।"
+      },
+      "deepLink": "merge_pdf",
+      "featureKey": "merge_pdf"
+    },
+    {
+      "id": "tip_page_composer",
+      "text": {
+        "en": "Arrange IDs, receipts, or photos onto a printable sheet with Page Composer.",
+        "kn": "ಪೇಜ್ ಕಂಪೋಸರ್‌ನಿಂದ ಐಡಿ, ರಶೀದಿ ಅಥವಾ ಫೋಟೋಗಳನ್ನು ಮುದ್ರಣ ಹಾಳೆಯಲ್ಲಿ ಜೋಡಿಸಿ.",
+        "hi": "पेज कंपोज़र से आईडी, रसीद या फ़ोटो को प्रिंट करने योग्य पेज पर सजाएँ।"
+      },
+      "deepLink": "page_composer",
+      "featureKey": "page_composer"
+    }
+  ]
+}

@@ -1069,5 +1069,141 @@ internal object PixelArtSprites {
             'L' to Color(0xFF94A3B8)
         )
     )
+
+    // --- WINTER ICE HOCKEY: 2-team miniature pixel players (2 skating frames each, holding stick) ---
+    private fun buildHockeyPlayerPair(
+        jersey: Color,
+        jerseyLight: Color,
+        helmet: Color,
+        trim: Color
+    ): Pair<PixelSprite, PixelSprite> {
+        val pal = mapOf(
+            'O' to Color(0xFF142030), // dark outline / gloves / pants
+            'H' to helmet,
+            'W' to Color(0xFFFFFFFF), // jersey stripe / skate blade highlight
+            'S' to Color(0xFFFFD1B3), // face
+            'J' to jersey,
+            'L' to jerseyLight,
+            'T' to trim,
+            'K' to Color(0xFF8D6E63)  // wooden hockey stick
+        )
+        val fA = PixelSprite.compile(
+            listOf(
+                "..HHH.....",
+                ".HHWWH....",
+                "..SSSH....",
+                ".OJLJOK...",
+                ".OJJJTK...",
+                ".OOWO.K...",
+                "..O..O.KK.",
+                ".WO..OW..."
+            ),
+            pal
+        )
+        val fB = PixelSprite.compile(
+            listOf(
+                "..HHH.....",
+                ".HHWWH....",
+                "..SSSH....",
+                ".OJLJOK...",
+                ".OJJJTK...",
+                ".OOWO..K..",
+                "...O.O.KK.",
+                "..W..OW..."
+            ),
+            pal
+        )
+        return fA to fB
+    }
+
+    val hockeyRed = buildHockeyPlayerPair(
+        jersey = Color(0xFFE53935),
+        jerseyLight = Color(0xFFFF8A80),
+        helmet = Color(0xFFB71C1C),
+        trim = Color(0xFFFFCA28)
+    )
+    val hockeyBlue = buildHockeyPlayerPair(
+        jersey = Color(0xFF1E88E5),
+        jerseyLight = Color(0xFF90CAF9),
+        helmet = Color(0xFF0D47A1),
+        trim = Color(0xFFFFFFFF)
+    )
+
+    // --- WINTER: Imposing yet cute pixel Polar Bear (2 walking frames + roaring scare frame) ---
+    private val polarBearPal = mapOf(
+        'O' to Color(0xFF15293E), // crisp icy navy outline
+        'W' to Color(0xFFFFFFFF), // snow-white fur
+        'L' to Color(0xFFD6EAF8), // soft cool ice shading
+        'B' to Color(0xFFA9CCE3), // belly/leg shadow
+        'N' to Color(0xFF111C28), // nose & eye
+        'R' to Color(0xFFE53935), // roaring open mouth
+        'P' to Color(0xFFFFCDD2)  // tongue highlight
+    )
+
+    val polarBearWalkA = PixelSprite.compile(
+        listOf(
+            ".............OO.OO..",
+            "....OOOOOO..OWOWWWO.",
+            "..OOWWWWWWOOWWWWWWO.",
+            ".OWWWWWWWWWWWWWWWNO.",
+            "OWWWWWWWWWLLWWWWWNN.",
+            "OWWWLWWWWLLLLWWWWW..",
+            "OOWBLLWWLLLLLWWBBWO.",
+            ".OWB.OWWLLLBOWB..WO.",
+            ".OWB..OOWWW.OWB..WO.",
+            ".OOO...OOO..OOO..OO."
+        ),
+        polarBearPal
+    )
+
+    val polarBearWalkB = PixelSprite.compile(
+        listOf(
+            ".............OO.OO..",
+            "....OOOOOO..OWOWWWO.",
+            "..OOWWWWWWOOWWWWWWO.",
+            ".OWWWWWWWWWWWWWWWNO.",
+            "OWWWWWWWWWLLWWWWWNN.",
+            "OWWWLWWWWLLLLWWWWW..",
+            "OOWBLLWWLLLLLWWBBWO.",
+            "..OWB.OWWLLLBOWB.WO.",
+            "..OWB.OOWWW..OWB.WO.",
+            "..OOO..OOO...OOO.OO."
+        ),
+        polarBearPal
+    )
+
+    val polarBearRoar = PixelSprite.compile(
+        listOf(
+            ".............OO.OO..",
+            "....OOOOOO..OWOWWWO.",
+            "..OOWWWWWWOOWWWWWWO.",
+            ".OWWWWWWWWWWWWWWWNO.",
+            "OWWWWWWWWWLLWWWWNN..",
+            "OWWWLWWWWLLLLWWRRR..",
+            "OOWBLLWWLLLLLWWPPR..",
+            ".OWB.OWWLLLBOWW..WO.",
+            ".OWB..OOWWW.OWB..WO.",
+            ".OOO...OOO..OOO..OO."
+        ),
+        polarBearPal
+    )
+
+    // --- WINTER: Tiny pixel panic exclamation sign ('!') shown over scared running members ---
+    val panicExclamation = PixelSprite.compile(
+        listOf(
+            "OOO",
+            "OYO",
+            "OYO",
+            "OYO",
+            "ORO",
+            "OOO"
+        ),
+        mapOf(
+            'O' to Color(0xFF1A1026),
+            'Y' to Color(0xFFFFEA00),
+            'R' to Color(0xFFFF1744)
+        )
+    )
 }
+
 

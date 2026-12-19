@@ -1,0 +1,56 @@
+<resources>
+    <!-- Notification Channels (Hindi) -->
+    <string name="notif_channel_app_updates_name">ऐप अपडेट</string>
+    <string name="notif_channel_app_updates_desc">Dakhale के नए वर्ज़न उपलब्ध होने के अलर्ट और अपडेट रिमाइंडर।</string>
+    <string name="notif_channel_whats_new_name">नया क्या है</string>
+    <string name="notif_channel_whats_new_desc">Dakhale अपडेट होने के बाद एक बार दिखाया जाने वाला संक्षिप्त सारांश।</string>
+    <string name="notif_channel_feature_tips_name">फ़ीचर सुझाव</string>
+    <string name="notif_channel_feature_tips_desc">Dakhale के उपयोगी टूल के वैकल्पिक सुझाव। डिफ़ॉल्ट रूप से बंद।</string>
+
+    <!-- Notification Content -->
+    <string name="notif_update_title">Dakhale v%1$s तैयार है</string>
+    <string name="notif_update_fallback_text">नया क्या है देखने के लिए टैप करें</string>
+    <string name="notif_update_size_line">डाउनलोड साइज़: %1$s</string>
+    <string name="notif_update_action_update">अपडेट</string>
+    <string name="notif_update_action_update_cd">Dakhale को अभी अपडेट करें</string>
+    <string name="notif_update_action_later">बाद में</string>
+    <string name="notif_update_action_later_cd">इस अपडेट के बारे में बाद में याद दिलाएँ</string>
+    <string name="notif_whats_new_title">Dakhale v%1$s में अपडेट हो गया</string>
+    <string name="notif_whats_new_text">नया क्या है देखें</string>
+    <string name="notif_tip_title">Dakhale सुझाव</string>
+    <string name="notif_test_title">Dakhale नोटिफ़िकेशन काम कर रहे हैं</string>
+    <string name="notif_test_text">यह एक टेस्ट अलर्ट है। Dakhale कभी विज्ञापन या ट्रैकिंग नहीं भेजता।</string>
+
+    <!-- Notification Permission Sheet & Settings -->
+    <string name="notif_perm_sheet_title">अपडेट से जुड़े रहें</string>
+    <string name="notif_perm_sheet_body">नया वर्ज़न या फ़ीचर तैयार होने पर तुरंत जानकारी पाएँ। Dakhale कभी विज्ञापन नहीं भेजता।</string>
+    <string name="notif_perm_sheet_allow">नोटिफ़िकेशन की अनुमति दें</string>
+    <string name="notif_perm_sheet_not_now">अभी नहीं</string>
+    <string name="notif_settings_title">नोटिफ़िकेशन</string>
+    <string name="notif_settings_master">नोटिफ़िकेशन</string>
+    <string name="notif_settings_master_desc">अपडेट, नया क्या है और वैकल्पिक सुझावों के अलर्ट चालू करें।</string>
+    <string name="notif_settings_new_version">नया वर्ज़न उपलब्ध</string>
+    <string name="notif_settings_new_version_desc">Dakhale का नया रिलीज़ तैयार होने पर आपको बताएगा।</string>
+    <string name="notif_settings_whats_new">अपडेट के बाद नया क्या है</string>
+    <string name="notif_settings_whats_new_desc">अपडेट इंस्टॉल करने के बाद एक बार मुख्य बदलाव दिखाएगा।</string>
+    <string name="notif_settings_feature_tips">फ़ीचर सुझाव</string>
+    <string name="notif_settings_feature_tips_desc">उन टूल के कभी-कभी सुझाव जिन्हें आपने अभी नहीं आज़माया (2 हफ़्तों में अधिकतम एक बार)।</string>
+    <string name="notif_settings_quiet_hours">शांत समय</string>
+    <string name="notif_settings_quiet_hours_desc">ग़ैर-ज़रूरी नोटिफ़िकेशन %1$s से %2$s तक शांत रहेंगे।</string>
+    <string name="notif_settings_bg_check">बैकग्राउंड में अपडेट जाँचें</string>
+    <string name="notif_settings_bg_check_note">नया वर्ज़न मौजूद है या नहीं यह देखने के लिए एक छोटा इंटरनेट अनुरोध उपयोग करता है। कोई व्यक्तिगत डेटा नहीं भेजा जाता।</string>
+    <string name="notif_settings_interval_12h">हर 12 घंटे</string>
+    <string name="notif_settings_interval_daily">रोज़ाना</string>
+    <string name="notif_settings_interval_weekly">साप्ताहिक</string>
+    <string name="notif_settings_wifi_only">केवल Wi-Fi</string>
+    <string name="notif_settings_system_button">नोटिफ़िकेशन सेटिंग्स</string>
+    <string name="notif_settings_open_system">सिस्टम सेटिंग्स खोलें</string>
+    <string name="notif_settings_denied_helper">Android सेटिंग्स में नोटिफ़िकेशन बंद हैं।</string>
+    <string name="notif_settings_turn_on_prompt">नोटिफ़िकेशन चालू करें</string>
+    <string name="notif_settings_send_test">टेस्ट नोटिफ़िकेशन भेजें</string>
+    <string name="notif_settings_send_test_desc">देखें कि Dakhale नोटिफ़िकेशन कैसा दिखता है (केवल डीबग)।</string>
+    <string name="whats_new_try_it">आज़माएँ</string>
+    <string name="whats_new_done">समझ गया</string>
+    <string name="whats_new_sheet_title">v%1$s में नया क्या है</string>
+    <string name="whats_new_sheet_subtitle">Dakhale के इस वर्ज़न में शामिल मुख्य बदलाव।</string>
+</resources>

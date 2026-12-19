@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 9
+    const val CURRENT_SCHEMA_VERSION = 10
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -149,7 +149,23 @@ object SettingsMigrationEngine {
             didChange = true
         }
 
-        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 10) { ... })
+        // v9 -> v10: Add app notification preferences (default Off until user opts in)
+        if (currentVersion < 10) {
+            mutable.putIfAbsent("notificationsEnabled", JsonPrimitive(false))
+            mutable.putIfAbsent("notificationsNewVersionEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("notificationsWhatsNewEnabled", JsonPrimitive(true))
+            mutable.putIfAbsent("notificationsFeatureTipsEnabled", JsonPrimitive(false))
+            mutable.putIfAbsent("quietHoursStartMinute", JsonPrimitive(22 * 60))
+            mutable.putIfAbsent("quietHoursEndMinute", JsonPrimitive(8 * 60))
+            mutable.putIfAbsent("backgroundUpdateCheckEnabled", JsonPrimitive(false))
+            mutable.putIfAbsent("backgroundUpdateIntervalHours", JsonPrimitive(12))
+            mutable.putIfAbsent("backgroundUpdateWifiOnly", JsonPrimitive(true))
+            mutable["schemaVersion"] = JsonPrimitive(10)
+            currentVersion = 10
+            didChange = true
+        }
+
+        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 11) { ... })
         val effectiveVersion = maxOf(currentVersion, CURRENT_SCHEMA_VERSION)
         val mergedJsonObj = JsonObject(mutable)
         val decoded = runCatching {
@@ -159,7 +175,13 @@ object SettingsMigrationEngine {
         // Clamp bounds cleanly without altering user intent
         val normalized = decoded.copy(
             schemaVersion = maxOf(decoded.schemaVersion, CURRENT_SCHEMA_VERSION),
-            composerPositionStepPx = decoded.composerPositionStepPx.coerceIn(1, 30)
+            composerPositionStepPx = decoded.composerPositionStepPx.coerceIn(1, 30),
+            quietHoursStartMinute = decoded.quietHoursStartMinute.coerceIn(0, 24 * 60 - 1),
+            quietHoursEndMinute = decoded.quietHoursEndMinute.coerceIn(0, 24 * 60 - 1),
+            backgroundUpdateIntervalHours = when (decoded.backgroundUpdateIntervalHours) {
+                12, 24, 168 -> decoded.backgroundUpdateIntervalHours
+                else -> decoded.backgroundUpdateIntervalHours.coerceIn(6, 168)
+            }
         )
 
         val finalJson = mergePreservingUnknownKeys(

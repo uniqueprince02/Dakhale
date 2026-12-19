@@ -108,9 +108,17 @@ class MainActivity : ComponentActivity() {
         applyPaperlyTaskDescription()
 
         val isWidgetLaunch = PaperlyWidgetActions.isWidgetIntent(intent)
-        val initialExternalLaunch = !isWidgetLaunch && IncomingIntentParser.isExternalDocumentIntent(intent)
+        val initialDeepLink = com.example.notifications.NotificationDeepLink.fromSafeId(
+            intent?.getStringExtra(com.example.notifications.DakhaleNotificationManager.EXTRA_DEEP_LINK)
+        )
+        val initialExternalLaunch = !isWidgetLaunch && initialDeepLink == null &&
+            IncomingIntentParser.isExternalDocumentIntent(intent)
         if (savedInstanceState == null) {
             when {
+                initialDeepLink != null -> {
+                    mainVm.markLaunchSplashCompleted()
+                    mainVm.handleNotificationDeepLink(initialDeepLink)
+                }
                 initialExternalLaunch -> {
                     mainVm.handleIncomingIntent(intent, isWarmNewIntent = false)
                 }
@@ -154,14 +162,21 @@ class MainActivity : ComponentActivity() {
         if (IncomingIntentParser.shouldIgnoreHistoryLaunch(intent.flags)) return
         setIntent(intent)
         mainVm.markLaunchSplashCompleted()
-        if (PaperlyWidgetActions.isWidgetIntent(intent)) {
-            mainVm.handleWidgetIntent(intent, isWarmNewIntent = true)
-        } else {
-            mainVm.handleIncomingIntent(
-                intent = intent,
-                isWarmNewIntent = true,
-                isCurrentlyOnHome = isCurrentlyOnHome
-            )
+        val deepLink = com.example.notifications.NotificationDeepLink.fromSafeId(
+            intent.getStringExtra(com.example.notifications.DakhaleNotificationManager.EXTRA_DEEP_LINK)
+        )
+        when {
+            deepLink != null -> mainVm.handleNotificationDeepLink(deepLink)
+            PaperlyWidgetActions.isWidgetIntent(intent) -> {
+                mainVm.handleWidgetIntent(intent, isWarmNewIntent = true)
+            }
+            else -> {
+                mainVm.handleIncomingIntent(
+                    intent = intent,
+                    isWarmNewIntent = true,
+                    isCurrentlyOnHome = isCurrentlyOnHome
+                )
+            }
         }
     }
 
@@ -239,6 +254,7 @@ fun PaperlyRootApp(
     val previewHomeSecondsRemaining by mainVm.previewHomeSecondsRemaining.collectAsStateWithLifecycle()
     val debugEffectDateOverrideIso by mainVm.debugEffectDateOverrideIso.collectAsStateWithLifecycle()
     val homeEffectWindow by mainVm.homeEffectWindow.collectAsStateWithLifecycle()
+    val whatsNewSheetContent by mainVm.whatsNewSheetContent.collectAsStateWithLifecycle()
 
     val shouldSecureScreen = isViewingProtectedPdf && settings.hideProtectedPdfsInRecentsAndScreenshots
     DisposableEffect(activity, shouldSecureScreen) {
@@ -317,13 +333,23 @@ fun PaperlyRootApp(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                mainVm.refreshStorageAndScan()
-                mainVm.onAppForegrounded()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    com.example.notifications.NotificationScheduler.isAppInForeground = true
+                    mainVm.refreshStorageAndScan()
+                    mainVm.onAppForegrounded()
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    com.example.notifications.NotificationScheduler.isAppInForeground = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            com.example.notifications.NotificationScheduler.isAppInForeground = false
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -508,6 +534,20 @@ fun PaperlyRootApp(
                     navController.popBackStack(HomeRoute, inclusive = false)
                     openSinglePicker.launch(arrayOf("*/*"))
                 }
+                is MainNavEvent.OpenSettings -> {
+                    activeOptionsTarget = null
+                    activeRenameTarget = null
+                    navController.popBackStack(HomeRoute, inclusive = false)
+                    navController.navigate(
+                        SettingsRoute(
+                            scrollToUpdates = event.scrollToUpdates,
+                            scrollToNotifications = event.scrollToNotifications
+                        )
+                    ) { launchSingleTop = true }
+                }
+                MainNavEvent.OpenWhatsNew -> {
+                    mainVm.openWhatsNewSheet()
+                }
             }
         }
     }
@@ -647,7 +687,10 @@ fun PaperlyRootApp(
                             onNewDocument = { mainVm.createNewDocx() },
                             onNewTextFile = { mainVm.createNewTextFile() },
                             onNewPresentation = { navController.navigate(PptTemplatesRoute(openGalleryImmediately = false)) },
-                            onOpenScreenshotEditor = { navController.navigate(ScreenshotEditorRoute()) },
+                            onOpenScreenshotEditor = {
+                                mainVm.recordFeatureUsed("screenshot_editor")
+                                navController.navigate(ScreenshotEditorRoute())
+                            },
                             onOpenRecent = { item ->
                                 val parsed = runCatching { Uri.parse(item.uriString) }.getOrNull()
                                 if (parsed != null && item.uriString.isNotBlank()) {
@@ -658,7 +701,10 @@ fun PaperlyRootApp(
                                 }
                             },
                             onClearRecents = { mainVm.clearRecentFiles() },
-                            onOpenScanner = { navController.navigate(ScannerRoute()) },
+                            onOpenScanner = {
+                                mainVm.recordFeatureUsed("scanner")
+                                navController.navigate(ScannerRoute())
+                            },
                             onOpenToolsHub = { navController.navigate(ToolsHubRoute("QUICK_TOOLS")) },
                             onCycleTheme = { mainVm.cycleThemeMode() },
                             pinnedQuickToolIds = pinnedQuickToolIds,
@@ -667,9 +713,17 @@ fun PaperlyRootApp(
                                     "NEW_SHEET" -> mainVm.createNewSpreadsheet()
                                     "NEW_PPT" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = false))
                                     "PPT_TEMPLATES" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = true))
-                                    "PAGE_COMPOSER" -> navController.navigate(PageComposerRoute)
-                                    "SCREENSHOT_EDITOR" -> navController.navigate(ScreenshotEditorRoute())
+                                    "PAGE_COMPOSER" -> {
+                                        mainVm.recordFeatureUsed("page_composer")
+                                        navController.navigate(PageComposerRoute)
+                                    }
+                                    "SCREENSHOT_EDITOR" -> {
+                                        mainVm.recordFeatureUsed("screenshot_editor")
+                                        navController.navigate(ScreenshotEditorRoute())
+                                    }
                                     "MERGE", "IMAGES_TO_PDF", "BATCH", "DIFF", "CONVERT", "UNLOCK_PDF", "PROTECT_PDF" -> {
+                                        if (toolId == "MERGE") mainVm.recordFeatureUsed("merge_pdf")
+                                        if (toolId == "UNLOCK_PDF") mainVm.recordFeatureUsed("unlock_pdf")
                                         navController.navigate(ToolsHubRoute(toolId))
                                     }
                                     "OPEN_WORD", "OPEN_EXCEL", "OPEN_PPT" -> {
@@ -887,6 +941,7 @@ fun PaperlyRootApp(
                         SettingsScreen(
                             mainVm = mainVm,
                             scrollToUpdates = route.scrollToUpdates,
+                            scrollToNotifications = route.scrollToNotifications,
                             onNavigateHomeForPreview = { navController.popBackStack() },
                             onNavigateBack = { navController.popBackStack() }
                         )
@@ -962,6 +1017,17 @@ fun PaperlyRootApp(
                         activeRenameTarget = null
                     },
                     onDismiss = { activeRenameTarget = null }
+                )
+            }
+
+            whatsNewSheetContent?.let { sheetContent ->
+                com.example.ui.components.WhatsNewBottomSheet(
+                    content = sheetContent,
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency,
+                    accent = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                    onTryFeature = { link -> mainVm.handleNotificationDeepLink(link) },
+                    onDismiss = { mainVm.dismissWhatsNewSheet() }
                 )
             }
 

@@ -82,7 +82,7 @@ enum class HomeEffectQuality(val label: String) {
 
 @Serializable
 data class AppSettings(
-    val schemaVersion: Int = 9,
+    val schemaVersion: Int = 10,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val matchWallpaperUpdateColors: Boolean = true,
@@ -117,7 +117,16 @@ data class AppSettings(
     val homeEffectFestivalsEnabled: Boolean = true,
     val homeEffectMoreFestivalsEnabled: Boolean = false,
     val homeEffectGreetingEnabled: Boolean = true,
-    val homeEffectQuality: HomeEffectQuality = HomeEffectQuality.AUTO
+    val homeEffectQuality: HomeEffectQuality = HomeEffectQuality.AUTO,
+    val notificationsEnabled: Boolean = false,
+    val notificationsNewVersionEnabled: Boolean = true,
+    val notificationsWhatsNewEnabled: Boolean = true,
+    val notificationsFeatureTipsEnabled: Boolean = false,
+    val quietHoursStartMinute: Int = 22 * 60,
+    val quietHoursEndMinute: Int = 8 * 60,
+    val backgroundUpdateCheckEnabled: Boolean = false,
+    val backgroundUpdateIntervalHours: Int = 12,
+    val backgroundUpdateWifiOnly: Boolean = true
 )
 
 @Serializable

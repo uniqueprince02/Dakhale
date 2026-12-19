@@ -1,0 +1,56 @@
+<resources>
+    <!-- Notification Channels (Kannada) -->
+    <string name="notif_channel_app_updates_name">ಆ್ಯಪ್ ಅಪ್‌ಡೇಟ್‌ಗಳು</string>
+    <string name="notif_channel_app_updates_desc">ದಾಖಲೆಗೆ ಹೊಸ ಆವೃತ್ತಿ ಲಭ್ಯವಾದಾಗ ಮತ್ತು ಅಪ್‌ಡೇಟ್ ನೆನಪಿಸುವಿಕೆಗಳು.</string>
+    <string name="notif_channel_whats_new_name">ಹೊಸತೇನಿದೆ</string>
+    <string name="notif_channel_whats_new_desc">ದಾಖಲೆ ಅಪ್‌ಡೇಟ್ ಆದ ನಂತರ ಒಮ್ಮೆ ತೋರಿಸುವ ಸಂಕ್ಷಿಪ್ತ ಮಾಹಿತಿ.</string>
+    <string name="notif_channel_feature_tips_name">ವೈಶಿಷ್ಟ್ಯದ ಸಲಹೆಗಳು</string>
+    <string name="notif_channel_feature_tips_desc">ಉಪಯುಕ್ತ ದಾಖಲೆ ಪರಿಕರಗಳ ಐಚ್ಛಿಕ ಸಲಹೆಗಳು. ಪೂರ್ವನಿಯೋಜಿತವಾಗಿ ಆಫ್ ಆಗಿದೆ.</string>
+
+    <!-- Notification Content -->
+    <string name="notif_update_title">ದಾಖಲೆ v%1$s ಸಿದ್ಧವಾಗಿದೆ</string>
+    <string name="notif_update_fallback_text">ಹೊಸತೇನಿದೆ ಎಂದು ನೋಡಲು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
+    <string name="notif_update_size_line">ಡೌನ್‌ಲೋಡ್ ಗಾತ್ರ: %1$s</string>
+    <string name="notif_update_action_update">ಅಪ್‌ಡೇಟ್</string>
+    <string name="notif_update_action_update_cd">ದಾಖಲೆಯನ್ನು ಈಗಲೇ ಅಪ್‌ಡೇಟ್ ಮಾಡಿ</string>
+    <string name="notif_update_action_later">ನಂತರ</string>
+    <string name="notif_update_action_later_cd">ಈ ಅಪ್‌ಡೇಟ್ ಬಗ್ಗೆ ನಂತರ ನೆನಪಿಸಿ</string>
+    <string name="notif_whats_new_title">ದಾಖಲೆ v%1$s ಗೆ ಅಪ್‌ಡೇಟ್ ಆಗಿದೆ</string>
+    <string name="notif_whats_new_text">ಹೊಸತೇನಿದೆ ನೋಡಿ</string>
+    <string name="notif_tip_title">ದಾಖಲೆ ಸಲಹೆ</string>
+    <string name="notif_test_title">ದಾಖಲೆ ಅಧಿಸೂಚನೆಗಳು ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತಿವೆ</string>
+    <string name="notif_test_text">ಇದು ಪರೀಕ್ಷಾ ಅಧಿಸೂಚನೆ. ದಾಖಲೆ ಎಂದಿಗೂ ಜಾಹೀರಾತುಗಳನ್ನು ಕಳುಹಿಸುವುದಿಲ್ಲ.</string>
+
+    <!-- Notification Permission Sheet & Settings -->
+    <string name="notif_perm_sheet_title">ಅಪ್‌ಡೇಟ್ ಮಾಹಿತಿ ಪಡೆಯಿರಿ</string>
+    <string name="notif_perm_sheet_body">ಹೊಸ ಆವೃತ್ತಿ ಅಥವಾ ವೈಶಿಷ್ಟ್ಯ ಸಿದ್ಧವಾದಾಗ ತಕ್ಷಣ ತಿಳಿಯಿರಿ. ದಾಖಲೆ ಎಂದಿಗೂ ಜಾಹೀರಾತು ಕಳುಹಿಸುವುದಿಲ್ಲ.</string>
+    <string name="notif_perm_sheet_allow">ಅಧಿಸೂಚನೆಗಳನ್ನು ಅನುಮತಿಸಿ</string>
+    <string name="notif_perm_sheet_not_now">ಈಗ ಬೇಡ</string>
+    <string name="notif_settings_title">ಅಧಿಸೂಚನೆಗಳು</string>
+    <string name="notif_settings_master">ಅಧಿಸೂಚನೆಗಳು</string>
+    <string name="notif_settings_master_desc">ಅಪ್‌ಡೇಟ್‌ಗಳು, ಹೊಸತೇನಿದೆ ಮತ್ತು ಐಚ್ಛಿಕ ಸಲಹೆಗಳನ್ನು ಆನ್ ಮಾಡಿ.</string>
+    <string name="notif_settings_new_version">ಹೊಸ ಆವೃತ್ತಿ ಲಭ್ಯವಿದೆ</string>
+    <string name="notif_settings_new_version_desc">ದಾಖಲೆಯ ಹೊಸ ಆವೃತ್ತಿ ಸಿದ್ಧವಾದಾಗ ನಿಮಗೆ ತಿಳಿಸುತ್ತದೆ.</string>
+    <string name="notif_settings_whats_new">ಅಪ್‌ಡೇಟ್ ನಂತರ ಹೊಸತೇನಿದೆ</string>
+    <string name="notif_settings_whats_new_desc">ಅಪ್‌ಡೇಟ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿದ ನಂತರ ಒಮ್ಮೆ ಸಂಕ್ಷಿಪ್ತ ಮಾಹಿತಿ ತೋರಿಸುತ್ತದೆ.</string>
+    <string name="notif_settings_feature_tips">ವೈಶಿಷ್ಟ್ಯದ ಸಲಹೆಗಳು</string>
+    <string name="notif_settings_feature_tips_desc">ನೀವು ಇನ್ನೂ ಬಳಸದ ಪರಿಕರಗಳ ಸಲಹೆಗಳು (ಎರಡು ವಾರಗಳಿಗೆ ಗರಿಷ್ಠ ಒಮ್ಮೆ).</string>
+    <string name="notif_settings_quiet_hours">ಶಾಂತ ಸಮಯ</string>
+    <string name="notif_settings_quiet_hours_desc">ಸಾಮಾನ್ಯ ಅಧಿಸೂಚನೆಗಳು %1$s ರಿಂದ %2$s ರವರೆಗೆ ಶಾಂತವಾಗಿರುತ್ತವೆ.</string>
+    <string name="notif_settings_bg_check">ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಅಪ್‌ಡೇಟ್ ಪರಿಶೀಲಿಸಿ</string>
+    <string name="notif_settings_bg_check_note">ಹೊಸ ಆವೃತ್ತಿ ಇದೆಯೇ ಎಂದು ನೋಡಲು ಸಣ್ಣ ಇಂಟರ್ನೆಟ್ ವಿನಂತಿಯನ್ನು ಬಳಸುತ್ತದೆ. ಯಾವುದೇ ವೈಯಕ್ತಿಕ ಡೇಟಾ ಕಳುಹಿಸುವುದಿಲ್ಲ.</string>
+    <string name="notif_settings_interval_12h">ಪ್ರತಿ 12 ಗಂಟೆಗೊಮ್ಮೆ</string>
+    <string name="notif_settings_interval_daily">ದಿನನಿತ್ಯ</string>
+    <string name="notif_settings_interval_weekly">ವಾರಕ್ಕೊಮ್ಮೆ</string>
+    <string name="notif_settings_wifi_only">ವೈ-ಫೈ ಮಾತ್ರ</string>
+    <string name="notif_settings_system_button">ಅಧಿಸೂಚನೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
+    <string name="notif_settings_open_system">ಸಿಸ್ಟಮ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ತೆರೆಯಿರಿ</string>
+    <string name="notif_settings_denied_helper">Android ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಅಧಿಸೂಚನೆಗಳನ್ನು ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ.</string>
+    <string name="notif_settings_turn_on_prompt">ಅಧಿಸೂಚನೆಗಳನ್ನು ಆನ್ ಮಾಡಿ</string>
+    <string name="notif_settings_send_test">ಪರೀಕ್ಷಾ ಅಧಿಸೂಚನೆ ಕಳುಹಿಸಿ</string>
+    <string name="notif_settings_send_test_desc">ದಾಖಲೆ ಅಧಿಸೂಚನೆ ಹೇಗೆ ಕಾಣಿಸುತ್ತದೆ ಎಂದು ನೋಡಿ (ಡಿಬಗ್ ಮಾತ್ರ).</string>
+    <string name="whats_new_try_it">ಪ್ರಯತ್ನಿಸಿ</string>
+    <string name="whats_new_done">ಸರಿ</string>
+    <string name="whats_new_sheet_title">v%1$s ನಲ್ಲಿ ಹೊಸತೇನಿದೆ</string>
+    <string name="whats_new_sheet_subtitle">ದಾಖಲೆಯ ಈ ಆವೃತ್ತಿಯಲ್ಲಿರುವ ಪ್ರಮುಖ ಬದಲಾವಣೆಗಳು.</string>
+</resources>

@@ -27,7 +27,10 @@ data object ImageWorkspaceRoute
 data class ToolsHubRoute(val initialTool: String = "CONVERT")
 
 @Serializable
-data class SettingsRoute(val scrollToUpdates: Boolean = false)
+data class SettingsRoute(
+    val scrollToUpdates: Boolean = false,
+    val scrollToNotifications: Boolean = false
+)
 
 @Serializable
 data class ScannerRoute(val returnToImagesToPdf: Boolean = false)

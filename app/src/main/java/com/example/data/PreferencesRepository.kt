@@ -55,6 +55,15 @@ class PreferencesRepository(private val context: Context) {
         val LAST_SEEN_BUBBLE_VERSION_CODE = intPreferencesKey("last_seen_bubble_version_code")
         val HOME_EFFECT_WINDOW_DATE = stringPreferencesKey("home_effect_window_date")
         val HOME_EFFECT_WINDOW_START_MS = longPreferencesKey("home_effect_window_start_ms")
+        val NOTIF_LAST_VERSION_CODE = intPreferencesKey("notif_last_version_code")
+        val NOTIF_UPDATE_REMINDER_COUNT = intPreferencesKey("notif_update_reminder_count")
+        val NOTIF_FIRST_UPDATE_MS = longPreferencesKey("notif_first_update_ms")
+        val NOTIF_LAST_UPDATE_MS = longPreferencesKey("notif_last_update_ms")
+        val NOTIF_UPDATE_SNOOZED_UNTIL_MS = longPreferencesKey("notif_update_snoozed_until_ms")
+        val NOTIF_LAST_WHATS_NEW_VERSION_CODE = intPreferencesKey("notif_last_whats_new_version_code")
+        val NOTIF_LAST_TIP_SHOWN_MS = longPreferencesKey("notif_last_tip_shown_ms")
+        val NOTIF_SHOWN_TIP_IDS = stringPreferencesKey("notif_shown_tip_ids")
+        val NOTIF_USED_FEATURE_KEYS = stringPreferencesKey("notif_used_feature_keys")
     }
 
     companion object {
@@ -467,6 +476,109 @@ class PreferencesRepository(private val context: Context) {
             if (currentDate != dateIso || currentStartMs <= 0L || nowMs < currentStartMs) {
                 prefs[Keys.HOME_EFFECT_WINDOW_DATE] = dateIso
                 prefs[Keys.HOME_EFFECT_WINDOW_START_MS] = nowMs
+            }
+        }
+    }
+
+    data class NotificationTrackingState(
+        val lastNotifiedVersionCode: Int = 0,
+        val updateReminderCount: Int = 0,
+        val firstUpdateNotifiedMs: Long = 0L,
+        val lastUpdateNotifiedMs: Long = 0L,
+        val updateSnoozedUntilMs: Long = 0L,
+        val lastWhatsNewNotifiedVersionCode: Int = 0,
+        val lastTipShownMs: Long = 0L,
+        val shownTipIds: Set<String> = emptySet(),
+        val usedFeatureKeys: Set<String> = emptySet()
+    )
+
+    suspend fun getNotificationTrackingState(): NotificationTrackingState {
+        val prefs = context.paperlyDataStore.data.first()
+        val shownTips = prefs[Keys.NOTIF_SHOWN_TIP_IDS]?.let {
+            runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+        } ?: emptySet()
+        val usedFeatures = prefs[Keys.NOTIF_USED_FEATURE_KEYS]?.let {
+            runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+        } ?: emptySet()
+        return NotificationTrackingState(
+            lastNotifiedVersionCode = prefs[Keys.NOTIF_LAST_VERSION_CODE] ?: 0,
+            updateReminderCount = prefs[Keys.NOTIF_UPDATE_REMINDER_COUNT] ?: 0,
+            firstUpdateNotifiedMs = prefs[Keys.NOTIF_FIRST_UPDATE_MS] ?: 0L,
+            lastUpdateNotifiedMs = prefs[Keys.NOTIF_LAST_UPDATE_MS] ?: 0L,
+            updateSnoozedUntilMs = prefs[Keys.NOTIF_UPDATE_SNOOZED_UNTIL_MS] ?: 0L,
+            lastWhatsNewNotifiedVersionCode = prefs[Keys.NOTIF_LAST_WHATS_NEW_VERSION_CODE] ?: 0,
+            lastTipShownMs = prefs[Keys.NOTIF_LAST_TIP_SHOWN_MS] ?: 0L,
+            shownTipIds = shownTips,
+            usedFeatureKeys = usedFeatures
+        )
+    }
+
+    suspend fun recordUpdateNotificationPosted(
+        versionCode: Int,
+        reminderCount: Int,
+        isFreshVersion: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        context.paperlyDataStore.edit { prefs ->
+            prefs[Keys.NOTIF_LAST_VERSION_CODE] = versionCode
+            prefs[Keys.NOTIF_UPDATE_REMINDER_COUNT] = reminderCount
+            if (isFreshVersion || (prefs[Keys.NOTIF_FIRST_UPDATE_MS] ?: 0L) <= 0L) {
+                prefs[Keys.NOTIF_FIRST_UPDATE_MS] = nowMs
+            }
+            prefs[Keys.NOTIF_LAST_UPDATE_MS] = nowMs
+            prefs[Keys.NOTIF_UPDATE_SNOOZED_UNTIL_MS] = 0L
+        }
+    }
+
+    suspend fun snoozeUpdateNotification(versionCode: Int, snoozedUntilMs: Long, markSeen: Boolean) {
+        context.paperlyDataStore.edit { prefs ->
+            val currentCode = prefs[Keys.NOTIF_LAST_VERSION_CODE] ?: 0
+            if (currentCode == versionCode || currentCode == 0) {
+                prefs[Keys.NOTIF_LAST_VERSION_CODE] = versionCode
+                if (snoozedUntilMs > 0L) {
+                    prefs[Keys.NOTIF_UPDATE_SNOOZED_UNTIL_MS] = snoozedUntilMs
+                }
+                if (markSeen) {
+                    prefs[Keys.NOTIF_LAST_UPDATE_MS] = System.currentTimeMillis()
+                }
+            }
+        }
+    }
+
+    suspend fun clearUpdateNotificationTracking() {
+        context.paperlyDataStore.edit { prefs ->
+            prefs.remove(Keys.NOTIF_LAST_VERSION_CODE)
+            prefs.remove(Keys.NOTIF_UPDATE_REMINDER_COUNT)
+            prefs.remove(Keys.NOTIF_FIRST_UPDATE_MS)
+            prefs.remove(Keys.NOTIF_LAST_UPDATE_MS)
+            prefs.remove(Keys.NOTIF_UPDATE_SNOOZED_UNTIL_MS)
+        }
+    }
+
+    suspend fun recordWhatsNewNotifiedVersionCode(versionCode: Int) {
+        context.paperlyDataStore.edit { prefs ->
+            prefs[Keys.NOTIF_LAST_WHATS_NEW_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun recordTipShown(tipId: String, nowMs: Long = System.currentTimeMillis()) {
+        context.paperlyDataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIF_SHOWN_TIP_IDS]?.let {
+                runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+            } ?: emptySet()
+            prefs[Keys.NOTIF_SHOWN_TIP_IDS] = json.encodeToString(current + tipId)
+            prefs[Keys.NOTIF_LAST_TIP_SHOWN_MS] = nowMs
+        }
+    }
+
+    suspend fun markFeatureUsed(featureKey: String) {
+        if (featureKey.isBlank()) return
+        context.paperlyDataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIF_USED_FEATURE_KEYS]?.let {
+                runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+            } ?: emptySet()
+            if (featureKey !in current) {
+                prefs[Keys.NOTIF_USED_FEATURE_KEYS] = json.encodeToString(current + featureKey)
             }
         }
     }

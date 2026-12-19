@@ -116,6 +116,11 @@ sealed interface MainNavEvent {
     data object OpenScreenshotEditor : MainNavEvent
     data class OpenPptTemplates(val openGalleryImmediately: Boolean = false) : MainNavEvent
     data object LaunchSingleFilePicker : MainNavEvent
+    data class OpenSettings(
+        val scrollToUpdates: Boolean = false,
+        val scrollToNotifications: Boolean = false
+    ) : MainNavEvent
+    data object OpenWhatsNew : MainNavEvent
 }
 
 data class PendingExport(
@@ -250,6 +255,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _showWhatsNewBadge = MutableStateFlow(false)
     val showWhatsNewBadge: StateFlow<Boolean> = _showWhatsNewBadge.asStateFlow()
+
+    private val _whatsNewSheetContent = MutableStateFlow<com.example.notifications.WhatsNewSheetContent?>(null)
+    val whatsNewSheetContent: StateFlow<com.example.notifications.WhatsNewSheetContent?> = _whatsNewSheetContent.asStateFlow()
 
     private val _pendingWifiPrompt = MutableStateFlow<AppUpdateUiState.Available?>(null)
     val pendingWifiPrompt: StateFlow<AppUpdateUiState.Available?> = _pendingWifiPrompt.asStateFlow()
@@ -503,6 +511,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (versionChanged) {
                 prefsRepo.clearUpdateCacheAndPending()
+                prefsRepo.clearUpdateNotificationTracking()
+                com.example.notifications.DakhaleNotificationManager.cancelUpdateNotification(getApplication())
                 withContext(Dispatchers.IO) {
                     UpdateCheckerService.cleanupOldUpdates(
                         context = getApplication(),
@@ -516,6 +526,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Updated to v$installedVersionLabel")
                 if (migration?.upgradedFromOlderVersion == true) {
                     _showWhatsNewBadge.value = true
+                    val tracking = runCatching { prefsRepo.getNotificationTrackingState() }.getOrNull()
+                    if (currentSettings.notificationsEnabled &&
+                        currentSettings.notificationsWhatsNewEnabled &&
+                        tracking != null &&
+                        tracking.lastWhatsNewNotifiedVersionCode != installed.versionCode
+                    ) {
+                        val posted = com.example.notifications.DakhaleNotificationManager.postWhatsNewNotification(
+                            context = getApplication(),
+                            versionName = installedVersionLabel
+                        )
+                        if (posted) {
+                            prefsRepo.recordWhatsNewNotifiedVersionCode(installed.versionCode)
+                        }
+                    }
+                    if (currentSettings.lastSeenChangelogVersionCode < installed.versionCode) {
+                        openWhatsNewSheet(installed.versionCode, installedVersionLabel)
+                    }
                 }
             } else {
                 if (migration != null &&
@@ -583,6 +610,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         lastUpdateCheckAttempt = null
                         prefsRepo.clearUpdateCacheAndPending()
+                        prefsRepo.clearUpdateNotificationTracking()
+                        com.example.notifications.DakhaleNotificationManager.cancelUpdateNotification(getApplication())
                         withContext(Dispatchers.IO) {
                             UpdateCheckerService.cleanupOldUpdates(
                                 context = getApplication(),
@@ -3270,6 +3299,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             prefsRepo.saveCachedUpdateHttpMeta(result.etag, result.rawReleaseJson)
                             prefsRepo.saveCachedAvailableUpdate(null)
                             prefsRepo.savePendingUpdateDownload(null)
+                            prefsRepo.clearUpdateNotificationTracking()
+                            com.example.notifications.DakhaleNotificationManager.cancelUpdateNotification(getApplication())
                             prefsRepo.updateSettings { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
                             withContext(Dispatchers.IO) {
                                 UpdateCheckerService.cleanupOldUpdates(
@@ -3388,6 +3419,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         prefsRepo.saveCachedUpdateHttpMeta(result.etag, result.rawReleaseJson)
                         prefsRepo.saveCachedAvailableUpdate(null)
                         prefsRepo.savePendingUpdateDownload(null)
+                        prefsRepo.clearUpdateNotificationTracking()
+                        com.example.notifications.DakhaleNotificationManager.cancelUpdateNotification(getApplication())
                         prefsRepo.updateSettings { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
                         withContext(Dispatchers.IO) {
                             UpdateCheckerService.cleanupOldUpdates(
@@ -3831,6 +3864,149 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     kind = UpdateErrorKind.PERMISSION_NEEDED,
                     howToFix = errorGuidanceFor(UpdateErrorKind.PERMISSION_NEEDED)
                 )
+            }
+        }
+    }
+
+    // --- App Notifications & What's New Sheet ---
+
+    fun setNotificationsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(notificationsEnabled = enabled) }
+        val updated = settings.value.copy(notificationsEnabled = enabled)
+        if (!enabled) {
+            com.example.notifications.DakhaleNotificationManager.cancelAllNotifications(getApplication())
+            com.example.notifications.NotificationScheduler.cancelAll(getApplication())
+        } else {
+            com.example.notifications.DakhaleNotificationManager.ensureChannels(getApplication())
+            com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+        }
+    }
+
+    fun setNotificationsNewVersionEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(notificationsNewVersionEnabled = enabled) }
+        val updated = settings.value.copy(notificationsNewVersionEnabled = enabled)
+        if (!enabled) {
+            com.example.notifications.DakhaleNotificationManager.cancelUpdateNotification(getApplication())
+        }
+        com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+    }
+
+    fun setNotificationsWhatsNewEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(notificationsWhatsNewEnabled = enabled) }
+    }
+
+    fun setNotificationsFeatureTipsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(notificationsFeatureTipsEnabled = enabled) }
+        val updated = settings.value.copy(notificationsFeatureTipsEnabled = enabled)
+        if (!enabled) {
+            com.example.notifications.DakhaleNotificationManager.cancelFeatureTipNotification(getApplication())
+        }
+        com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+    }
+
+    fun setQuietHours(startMinute: Int, endMinute: Int) = viewModelScope.launch {
+        val safeStart = startMinute.coerceIn(0, 24 * 60 - 1)
+        val safeEnd = endMinute.coerceIn(0, 24 * 60 - 1)
+        prefsRepo.updateSettings {
+            it.copy(quietHoursStartMinute = safeStart, quietHoursEndMinute = safeEnd)
+        }
+    }
+
+    fun setBackgroundUpdateCheckEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(backgroundUpdateCheckEnabled = enabled) }
+        val updated = settings.value.copy(backgroundUpdateCheckEnabled = enabled)
+        com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+    }
+
+    fun setBackgroundUpdateIntervalHours(hours: Int) = viewModelScope.launch {
+        val safeHours = when (hours) {
+            12, 24, 168 -> hours
+            else -> hours.coerceIn(6, 168)
+        }
+        prefsRepo.updateSettings { it.copy(backgroundUpdateIntervalHours = safeHours) }
+        val updated = settings.value.copy(backgroundUpdateIntervalHours = safeHours)
+        com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+    }
+
+    fun setBackgroundUpdateWifiOnly(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(backgroundUpdateWifiOnly = enabled) }
+        val updated = settings.value.copy(backgroundUpdateWifiOnly = enabled)
+        com.example.notifications.NotificationScheduler.syncSchedules(getApplication(), updated)
+    }
+
+    fun sendDebugTestNotification() {
+        if (!com.example.BuildConfig.DEBUG) return
+        com.example.notifications.DakhaleNotificationManager.postTestNotification(getApplication())
+    }
+
+    fun recordFeatureUsed(featureKey: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { prefsRepo.markFeatureUsed(featureKey) }
+        }
+    }
+
+    fun openWhatsNewSheet(
+        versionCodeOverride: Int? = null,
+        versionNameOverride: String? = null
+    ) {
+        val installed = AppUpdaterInstaller.getInstalledVersion(getApplication())
+        val vCode = versionCodeOverride ?: installed.versionCode
+        val vName = versionNameOverride ?: installed.versionName
+        val cleanVName = vName.trim().removePrefix("v").removePrefix("V")
+        val fallbackNotes = releaseChangelogs.value
+            .firstOrNull {
+                it.versionName.trim().removePrefix("v").removePrefix("V").equals(cleanVName, ignoreCase = true)
+            }
+            ?.highlights
+            ?.joinToString("\n")
+            .orEmpty()
+        _whatsNewSheetContent.value = com.example.notifications.NotificationContentCatalog.loadWhatsNewForVersion(
+            context = getApplication(),
+            versionCode = vCode,
+            versionName = vName,
+            fallbackReleaseNotes = fallbackNotes
+        )
+    }
+
+    fun dismissWhatsNewSheet() {
+        _whatsNewSheetContent.value = null
+        markWhatsNewSeen()
+    }
+
+    fun handleNotificationDeepLink(deepLink: com.example.notifications.NotificationDeepLink) {
+        when (deepLink) {
+            com.example.notifications.NotificationDeepLink.HOME -> {
+                _navEvents.trySend(MainNavEvent.OpenHome)
+            }
+            com.example.notifications.NotificationDeepLink.SETTINGS_UPDATES -> {
+                prepareOpenSettingsFromUpdateIndicator()
+                _navEvents.trySend(MainNavEvent.OpenSettings(scrollToUpdates = true))
+            }
+            com.example.notifications.NotificationDeepLink.SETTINGS_NOTIFICATIONS -> {
+                _navEvents.trySend(MainNavEvent.OpenSettings(scrollToNotifications = true))
+            }
+            com.example.notifications.NotificationDeepLink.SCANNER -> {
+                recordFeatureUsed("scanner")
+                _navEvents.trySend(MainNavEvent.OpenScanner)
+            }
+            com.example.notifications.NotificationDeepLink.SCREENSHOT_EDITOR -> {
+                recordFeatureUsed("screenshot_editor")
+                _navEvents.trySend(MainNavEvent.OpenScreenshotEditor)
+            }
+            com.example.notifications.NotificationDeepLink.UNLOCK_PDF -> {
+                recordFeatureUsed("unlock_pdf")
+                _navEvents.trySend(MainNavEvent.OpenTools("UNLOCK_PDF"))
+            }
+            com.example.notifications.NotificationDeepLink.MERGE_PDF -> {
+                recordFeatureUsed("merge_pdf")
+                _navEvents.trySend(MainNavEvent.OpenTools("MERGE"))
+            }
+            com.example.notifications.NotificationDeepLink.PAGE_COMPOSER -> {
+                recordFeatureUsed("page_composer")
+                _navEvents.trySend(MainNavEvent.OpenPageComposer)
+            }
+            com.example.notifications.NotificationDeepLink.WHATS_NEW -> {
+                _navEvents.trySend(MainNavEvent.OpenWhatsNew)
             }
         }
     }

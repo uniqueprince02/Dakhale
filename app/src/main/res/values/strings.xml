@@ -38,4 +38,59 @@
     <string name="widget_screenshot_description">Edit text inside screenshots, redact sensitive info, and mark up images offline.</string>
     <string name="shortcut_edit_screenshot_short">Edit screenshot</string>
     <string name="shortcut_edit_screenshot_long">Edit screenshot text</string>
+
+    <!-- Notification Channels -->
+    <string name="notif_channel_app_updates_name">App updates</string>
+    <string name="notif_channel_app_updates_desc">New version availability alerts and update reminders for Dakhale.</string>
+    <string name="notif_channel_whats_new_name">What\'s new</string>
+    <string name="notif_channel_whats_new_desc">A quick summary shown once after Dakhale is updated.</string>
+    <string name="notif_channel_feature_tips_name">Feature tips</string>
+    <string name="notif_channel_feature_tips_desc">Occasional on-device highlights of useful Dakhale tools. Off by default.</string>
+
+    <!-- Notification Content -->
+    <string name="notif_update_title">Dakhale v%1$s is ready</string>
+    <string name="notif_update_fallback_text">Tap to see what\'s new</string>
+    <string name="notif_update_size_line">Download size: %1$s</string>
+    <string name="notif_update_action_update">Update</string>
+    <string name="notif_update_action_update_cd">Update Dakhale now</string>
+    <string name="notif_update_action_later">Later</string>
+    <string name="notif_update_action_later_cd">Remind me later about this update</string>
+    <string name="notif_whats_new_title">Dakhale updated to v%1$s</string>
+    <string name="notif_whats_new_text">See what\'s new</string>
+    <string name="notif_tip_title">Tip from Dakhale</string>
+    <string name="notif_test_title">Dakhale notifications are working</string>
+    <string name="notif_test_text">This is a test alert. Dakhale never sends ads or tracking.</string>
+
+    <!-- Notification Permission Sheet & Settings -->
+    <string name="notif_perm_sheet_title">Stay up to date</string>
+    <string name="notif_perm_sheet_body">Get a heads-up when a new version or feature is ready. Dakhale never sends ads.</string>
+    <string name="notif_perm_sheet_allow">Allow notifications</string>
+    <string name="notif_perm_sheet_not_now">Not now</string>
+    <string name="notif_settings_title">Notifications</string>
+    <string name="notif_settings_master">Notifications</string>
+    <string name="notif_settings_master_desc">Turn on alerts for updates, What\'s new, and optional feature tips.</string>
+    <string name="notif_settings_new_version">New version available</string>
+    <string name="notif_settings_new_version_desc">Let you know when a newer Dakhale release is ready.</string>
+    <string name="notif_settings_whats_new">What\'s new after an update</string>
+    <string name="notif_settings_whats_new_desc">Show a quick summary once after installing an update.</string>
+    <string name="notif_settings_feature_tips">Feature tips</string>
+    <string name="notif_settings_feature_tips_desc">Occasional tips for tools you haven\'t tried yet (at most once every 2 weeks).</string>
+    <string name="notif_settings_quiet_hours">Quiet hours</string>
+    <string name="notif_settings_quiet_hours_desc">Non-urgent notifications stay silent between %1$s and %2$s.</string>
+    <string name="notif_settings_bg_check">Check for updates in the background</string>
+    <string name="notif_settings_bg_check_note">Uses a small internet request to see if a new version exists. No personal data is sent.</string>
+    <string name="notif_settings_interval_12h">Every 12 hours</string>
+    <string name="notif_settings_interval_daily">Daily</string>
+    <string name="notif_settings_interval_weekly">Weekly</string>
+    <string name="notif_settings_wifi_only">Wi-Fi only</string>
+    <string name="notif_settings_system_button">Notification settings</string>
+    <string name="notif_settings_open_system">Open system settings</string>
+    <string name="notif_settings_denied_helper">Notifications are blocked in Android settings.</string>
+    <string name="notif_settings_turn_on_prompt">Turn on notifications</string>
+    <string name="notif_settings_send_test">Send test notification</string>
+    <string name="notif_settings_send_test_desc">Preview how a Dakhale notification looks (debug only).</string>
+    <string name="whats_new_try_it">Try it</string>
+    <string name="whats_new_done">Got it</string>
+    <string name="whats_new_sheet_title">What\'s new in v%1$s</string>
+    <string name="whats_new_sheet_subtitle">Highlights included in this version of Dakhale.</string>
 </resources>

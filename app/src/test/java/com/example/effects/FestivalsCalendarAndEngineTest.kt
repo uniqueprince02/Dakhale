@@ -250,4 +250,54 @@ class FestivalsCalendarAndEngineTest {
         val dev2037 = SeasonalThemeEngine.resolveTheme(LocalDate.of(2037, 8, 1), 10, AppSettings(), repo)
         assertEquals("developer_birthday", dev2037.theme?.id)
     }
+
+    @Test
+    fun winterSceneController_runs2MinHockeyAndRandomizesAndPolarBearScaresAllMembers() {
+        // 1. Existing 3-hour daily duration limit remains untouched
+        assertEquals(3L * 60L * 60L * 1000L, SeasonalThemeEngine.DAILY_EFFECT_DURATION_MS)
+
+        // 2. Ice Hockey runs continuously for 120 seconds (2 minutes) with 2 teams × 3 members = 6 active players
+        val hockeyCtrl = WinterSceneController(seed = 42L)
+        hockeyCtrl.startScene(WinterSceneType.ICE_HOCKEY)
+        assertEquals(120.0f, WinterSceneType.ICE_HOCKEY.defaultDurationSec, 0.01f)
+        val initialPuckX = hockeyCtrl.puckX
+        val initialRedX = hockeyCtrl.memberX[1]
+        repeat(60) { hockeyCtrl.update(0.05f) } // 3s of live match
+        assertEquals(WinterSceneType.ICE_HOCKEY, hockeyCtrl.currentScene)
+        assertTrue("Puck should move during match", kotlin.math.abs(hockeyCtrl.puckX - initialPuckX) > 0.01f || kotlin.math.abs(hockeyCtrl.puckVx) > 0.01f)
+        assertTrue("Players should actively skate", kotlin.math.abs(hockeyCtrl.memberX[1] - initialRedX) > 0.01f)
+
+        // 3. Polar bear roars and scares ALL 6 hockey players into running away
+        val beforeX = hockeyCtrl.memberX.copyOf()
+        val beforeY = hockeyCtrl.memberY.copyOf()
+        hockeyCtrl.triggerPolarBearNowForTest(fromX = 0.50f, fromY = 0.55f)
+        assertTrue(hockeyCtrl.scareActive)
+        repeat(20) { hockeyCtrl.update(0.05f) } // 1s of fleeing
+        for (i in 0..5) {
+            val moved = kotlin.math.hypot(hockeyCtrl.memberX[i] - beforeX[i], hockeyCtrl.memberY[i] - beforeY[i])
+            assertTrue("Hockey player $i must run away from polar bear", moved > 0.25f)
+        }
+
+        // After polar bear finishes roaring & leaves, hockey resumes smoothly
+        repeat(160) { hockeyCtrl.update(0.05f) } // 8s
+        assertEquals(PolarBearPhase.WAITING, hockeyCtrl.bearPhase)
+        assertEquals(WinterSceneType.ICE_HOCKEY, hockeyCtrl.currentScene)
+
+        // 4. Polar bear scares fisher in ICE_FISHING too
+        val fishCtrl = WinterSceneController(seed = 99L)
+        fishCtrl.startScene(WinterSceneType.ICE_FISHING)
+        repeat(40) { fishCtrl.update(0.05f) }
+        val fisherBefore = fishCtrl.memberX[0]
+        fishCtrl.triggerPolarBearNowForTest(fromX = fishCtrl.fishingHoleX, fromY = fishCtrl.fishingHoleY)
+        assertTrue(fishCtrl.fisherScared)
+        repeat(20) { fishCtrl.update(0.05f) }
+        assertTrue("Fisher must run away from polar bear", kotlin.math.abs(fishCtrl.memberX[0] - fisherBefore) > 0.20f)
+
+        // 5. Different seeds produce different randomized placements (not a fixed video loop)
+        val iglooSeeds = (1L..10L).map { s ->
+            WinterSceneController(seed = s).also { it.startScene(WinterSceneType.IGLOO_BUILDERS) }.iglooX
+        }.toSet()
+        assertTrue("Expected randomized igloo placements across seeds", iglooSeeds.size >= 5)
+    }
 }
+

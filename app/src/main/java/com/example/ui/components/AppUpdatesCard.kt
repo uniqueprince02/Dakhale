@@ -169,7 +169,9 @@ fun AppUpdatesGlassCard(
     onOpenSignatureMismatchDialog: (File, String) -> Unit,
     onOpenReleaseBrowser: (String) -> Unit,
     onEditGithubRepo: () -> Unit,
-    onOpenWhatsNew: () -> Unit
+    onOpenWhatsNew: () -> Unit,
+    showTurnOnNotificationsPrompt: Boolean = false,
+    onTurnOnNotifications: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val updatePalette = rememberUpdatePalette(
@@ -503,6 +505,17 @@ fun AppUpdatesGlassCard(
                                 ) {
                                     Text("Later")
                                 }
+                            }
+                        }
+
+                        if (showTurnOnNotificationsPrompt) {
+                            TextButton(
+                                onClick = onTurnOnNotifications,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_turn_on_notifications_button")
+                            ) {
+                                Text("Turn on notifications")
                             }
                         }
                     }

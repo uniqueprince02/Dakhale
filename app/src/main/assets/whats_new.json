@@ -1,0 +1,89 @@
+{
+  "releases": [
+    {
+      "versionCode": 20,
+      "versionName": "1.19.0",
+      "title": {
+        "en": "App Notifications & Smarter Updates",
+        "kn": "ಆ್ಯಪ್ ಅಧಿಸೂಚನೆಗಳು ಮತ್ತು ಸ್ಮಾರ್ಟ್ ಅಪ್‌ಡೇಟ್‌ಗಳು",
+        "hi": "ऐप नोटिफ़िकेशन और स्मार्ट अपडेट"
+      },
+      "items": [
+        {
+          "icon": "notifications",
+          "text": {
+            "en": "Optional alerts when a new Dakhale version is ready — no ads or tracking.",
+            "kn": "ದಾಖಲೆಯ ಹೊಸ ಆವೃತ್ತಿ ಸಿದ್ಧವಾದಾಗ ಐಚ್ಛಿಕ ಸೂಚನೆ — ಜಾಹೀರಾತುಗಳಿಲ್ಲ.",
+            "hi": "Dakhale का नया वर्ज़न तैयार होने पर वैकल्पिक अलर्ट — बिना विज्ञापन या ट्रैकिंग।"
+          },
+          "deepLink": "settings_notifications"
+        },
+        {
+          "icon": "update",
+          "text": {
+            "en": "Quiet hours and Wi-Fi-only background update checks keep you in control.",
+            "kn": "ಶಾಂತ ಸಮಯ ಮತ್ತು ವೈ-ಫೈ ಮಾತ್ರ ಹಿನ್ನೆಲೆ ಅಪ್‌ಡೇಟ್ ಪರಿಶೀಲನೆ ನಿಮ್ಮ ನಿಯಂತ್ರಣದಲ್ಲಿ.",
+            "hi": "शांत समय और केवल Wi-Fi बैकग्राउंड अपडेट जांच से पूरा नियंत्रण आपके हाथ में।"
+          },
+          "deepLink": "settings_updates"
+        },
+        {
+          "icon": "scanner",
+          "text": {
+            "en": "Fast offline document scanning with perspective straightening.",
+            "kn": "ನೇರಗೊಳಿಸುವಿಕೆಯೊಂದಿಗೆ ವೇಗದ ಆಫ್‌ಲೈನ್ ದಾಖಲೆ ಸ್ಕ್ಯಾನಿಂಗ್.",
+            "hi": "पेज सीधा करने के साथ तेज़ ऑफ़लाइन डॉक्यूमेंट स्कैनिंग।"
+          },
+          "deepLink": "scanner"
+        },
+        {
+          "icon": "screenshot",
+          "text": {
+            "en": "Edit screenshot text, redact sensitive details, and mark up images offline.",
+            "kn": "ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಪಠ್ಯವನ್ನು ತಿದ್ದುಪಡಿ ಮಾಡಿ ಮತ್ತು ಗೌಪ್ಯ ಮಾಹಿತಿಯನ್ನು ಮರೆಮಾಡಿ.",
+            "hi": "स्क्रीनशॉट टेक्स्ट संपादित करें, संवेदनशील जानकारी छुपाएँ और ऑफ़लाइन मार्कअप करें।"
+          },
+          "deepLink": "screenshot_editor"
+        },
+        {
+          "icon": "unlock",
+          "text": {
+            "en": "Unlock password-protected PDFs right on your device.",
+            "kn": "ಪಾಸ್‌ವರ್ಡ್ ರಕ್ಷಿತ PDF ಗಳನ್ನು ನಿಮ್ಮ ಸಾಧನದಲ್ಲೇ ಅನ್‌ಲಾಕ್ ಮಾಡಿ.",
+            "hi": "पासवर्ड-सुरक्षित PDF को अपने फ़ोन पर ही अनलॉक करें।"
+          },
+          "deepLink": "unlock_pdf"
+        }
+      ]
+    },
+    {
+      "versionCode": 19,
+      "versionName": "1.18.2",
+      "title": {
+        "en": "Welcome to Dakhale",
+        "kn": "ದಾಖಲೆಗೆ ಸುಸ್ವಾಗತ",
+        "hi": "Dakhale में आपका स्वागत है"
+      },
+      "items": [
+        {
+          "icon": "sparkle",
+          "text": {
+            "en": "Paperly is now Dakhale — every document, made simple.",
+            "kn": "Paperly ಈಗ ದಾಖಲೆ ಆಗಿದೆ — ಪ್ರತಿಯೊಂದು ದಾಖಲೆಯೂ ಸುಲಭ.",
+            "hi": "Paperly अब Dakhale है — हर दस्तावेज़, आसान।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "merge",
+          "text": {
+            "en": "Merge, compress, sign, and convert documents completely offline.",
+            "kn": "ದಾಖಲೆಗಳನ್ನು ಸಂಪೂರ್ಣ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ವಿಲೀನ, ಸಂಕುಚನ ಮತ್ತು ಸಹಿ ಮಾಡಿ.",
+            "hi": "दस्तावेज़ों को पूरी तरह ऑफ़लाइन मर्ज, कंप्रेस और साइन करें।"
+          },
+          "deepLink": "merge_pdf"
+        }
+      ]
+    }
+  ]
+}
