@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/paperly-logo.png" width="112" alt="Dakhale App Icon" />
+  <img src="docs/images/dakhale-logo.png" width="112" alt="Dakhale App Icon" />
 </p>
 
 <h1 align="center">Dakhale <span style="font-weight:normal;">(ದಾಖಲೆ)</span></h1>
@@ -60,9 +60,11 @@ Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built w
 </p>
 
 ### Latest Highlights
-- **Paperly is now Dakhale (ದಾಖಲೆ):** Refreshed wordmark, splash screen with Kannada subtitle (`ದಾಖಲೆ`), **Made in Dakhale** badge, and `Dakhale#` file naming—while keeping your existing files, Paperly-named files, counters, widgets, shortcuts, and settings completely unchanged.
+- **Refined Dakhale Launcher Icon:** Updated adaptive, monochrome, and legacy icons so the folded-corner **D** emblem stays crisp, centered, and unclipped across circle, squircle, and rounded-square launchers.
+- **Pixel-Art Seasonal & Festival Card Effects:** Automatic on-device pixel-art visuals celebrate Indian seasons, national days, and major festivals on the Home card for a few hours each day before returning to the clean glass card.
+- **Untouched Google Scan Engine Mode:** When using Google's scanner, captured documents stay exactly as scanned with zero extra cropping, straightening, or enhancement.
 - **Double-Tap to Smart-Zoom in PDFs:** Double-tap any paragraph or column to smoothly zoom anchored at your finger (250ms ease-out with crisp tile re-rendering), or double-tap again to zoom back out in Scroll, Single, Horizontal, and Edit modes.
-- **Post-Permission Scanner Engine Chooser:** New users pick between **Dakhale (offline)** and **Google scanner** right after granting camera permission.
+- **Paperly is now Dakhale (ದಾಖಲೆ):** Refreshed wordmark, splash screen with Kannada subtitle (`ದಾಖಲೆ`), **Made in Dakhale** badge, and `Dakhale#` file naming—while keeping your existing files, Paperly-named files, counters, widgets, shortcuts, and settings completely unchanged.
 - **High-Fidelity PDF to Word (`.docx`) & Floating Text Boxes:** Preserves colors, font weights, headers, rules, and layout, plus draggable, resizable, rotatable (`-180°` to `180°`) floating text boxes saved cleanly into OOXML.
 - **More Apps by `@uniqueprince02` in Settings:** Quick links to **Snapwisp**, **Dhaari**, and `@uniqueprince02` projects on GitHub.
 
@@ -73,9 +75,9 @@ Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built w
 
 ## Feature Checklist
 
-- **Branding & UI**: Dakhale (`ದಾಖಲೆ`) folded-corner wordmark, burnt-orange (`#C4501B`) icon (the launcher icon remains the burnt-orange folded-corner page with sparkle and will be refreshed later), Fraunces serif display typography + Noto Sans Kannada + Plus Jakarta Sans body + JetBrains Mono code font, Light/Dark/System theme toggle, edge-to-edge safe areas, adaptive tablet layouts.
+- **Branding & UI**: Dakhale (`ದಾಖಲೆ`) folded-corner wordmark, burnt-orange (`#C4501B`) folded-corner **D** adaptive, monochrome, and legacy launcher icons, Fraunces serif display typography + Noto Sans Kannada + Plus Jakarta Sans body + JetBrains Mono code font, Light/Dark/System theme toggle, automatic pixel-art seasonal & festival Home card moments, edge-to-edge safe areas, adaptive tablet layouts.
 - **Home & Tools**: Open single or multiple files via Storage Access Framework, New Document (DOCX), New Text File (MD), Images to PDF via Android Photo Picker, Recent Files metadata list (names & sizes only, zero file content storage), Tool shortcuts grid.
-- **Document Scanner**: On-device perspective detection, auto-capture ring, Sauvola B&W & illumination enhancement, Document/Book/ID Card/Receipt modes, Page Composer, plus optional Google scanner chooser.
+- **Document Scanner**: On-device perspective detection, auto-capture ring, Sauvola B&W & illumination enhancement, Document/Book/ID Card/Receipt modes, Page Composer, plus optional Google scanner chooser (keeps Google-scanned pages completely untouched).
 - **PDF Studio**:
   - View: Lazy page rendering (`PdfRenderer`) with high-DPI tile sharpening, continuous scroll, single-page, and horizontal modes, double-tap smart zoom & zoom out, pinch-to-zoom (2–4x), fit width/page, dark reading mode, page jump, thumbnail strip, text search with match counts.
   - Pages: Reorder, rotate, delete, duplicate, insert blank page, extract selected pages, split by range or every N pages into `.zip`, merge multiple PDFs.
