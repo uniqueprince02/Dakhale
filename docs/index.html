@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="DMur0IL6LAhDQeSceAMRw-HsFtKDSPZtub0jxC8yddc" />
+  <meta name="description" content="Dakhale (ದಾಖಲೆ) — 100% on-device Android document viewer, scanner, PDF/DOCX editor, converter, and OCR studio." />
+  <title>Dakhale (ದಾಖಲೆ) — Every document, made simple.</title>
+  <link rel="icon" type="image/png" href="images/dakhale-logo.png" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --accent: #C4501B;
+      --bg: #FAF6F3;
+      --surface: #FFFFFF;
+      --text: #1F1A17;
+      --muted: #655952;
+      --border: #E8DCD5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141110;
+        --surface: #1F1A17;
+        --text: #F8F3EF;
+        --muted: #C2B4AC;
+        --border: #332B27;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    main {
+      width: 100%;
+      max-width: 560px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 36px 28px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.06);
+    }
+    img.logo {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    .kannada {
+      color: var(--accent);
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 4px 0 8px;
+    }
+    .tagline {
+      margin: 0 0 18px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    p.desc {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+    .actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    a.btn {
+      display: inline-block;
+      padding: 12px 20px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    a.primary {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    a.secondary {
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: transparent;
+    }
+    footer {
+      margin-top: 24px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="logo" src="images/dakhale-logo.png" alt="Dakhale app logo" />
+    <h1>Dakhale</h1>
+    <div class="kannada">ದಾಖಲೆ</div>
+    <p class="tagline">Every document, made simple.</p>
+    <p class="desc">
+      A 100% on-device Android document viewer, scanner, PDF &amp; Word editor, spreadsheet and slide viewer,
+      converter, and OCR studio. Built with Kotlin, Jetpack Compose, and Material Design 3 — no cloud uploads,
+      no ads, and no accounts required.
+    </p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/uniqueprince02/Paperly/releases/latest">Download Latest Release</a>
+      <a class="btn secondary" href="https://github.com/uniqueprince02/Paperly">View on GitHub</a>
+    </div>
+    <footer>Made in Karnataka • Formerly Paperly</footer>
+  </main>
+</body>
+</html>
