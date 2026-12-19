@@ -17,6 +17,7 @@ class PaperlyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { android.webkit.WebView.enableSlowWholeDocumentDraw() }
         com.example.notifications.DakhaleNotificationManager.ensureChannels(applicationContext)
         com.example.service.SlideFontRegistry.init(applicationContext)
         if (BuildConfig.DEBUG) {

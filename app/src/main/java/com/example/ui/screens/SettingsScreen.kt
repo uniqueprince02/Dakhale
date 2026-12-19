@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import com.example.model.CompressionMode
+import com.example.model.HomeEffectMode
 import com.example.model.OcrLanguage
 import com.example.model.PdfPageSize
 import com.example.model.ThemeMode
@@ -448,6 +449,47 @@ fun SettingsScreen(
                             onCheckedChange = { if (dynamicSupported) mainVm.setUseDynamicColor(it) },
                             enabled = dynamicSupported,
                             modifier = Modifier.testTag("settings_dynamic_color_switch")
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    val homeCardEffectEnabled = settings.homeEffectMode != HomeEffectMode.OFF
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                val nextMode = if (homeCardEffectEnabled) HomeEffectMode.OFF else HomeEffectMode.AUTO
+                                mainVm.setHomeEffectMode(nextMode)
+                            }
+                            .padding(vertical = 4.dp)
+                            .testTag("settings_home_effect_toggle_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Home card effect",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Show seasonal animations on the Home card",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = homeCardEffectEnabled,
+                            onCheckedChange = { enabled ->
+                                mainVm.setHomeEffectMode(if (enabled) HomeEffectMode.AUTO else HomeEffectMode.OFF)
+                            },
+                            modifier = Modifier.testTag("settings_home_effect_toggle_switch")
                         )
                     }
                 }

@@ -299,5 +299,26 @@ class FestivalsCalendarAndEngineTest {
         }.toSet()
         assertTrue("Expected randomized igloo placements across seeds", iglooSeeds.size >= 5)
     }
+
+    @Test
+    fun polarBear_spawnsOccasionallyNotEveryScene() {
+        var scenesWithBear = 0
+        val totalShortScenes = 40
+        for (i in 0 until totalShortScenes) {
+            val ctrl = WinterSceneController(seed = 1000L + i)
+            ctrl.startScene(WinterSceneType.SKATERS)
+            var sawBear = false
+            // Simulate full scene duration (12.5s + small buffer)
+            repeat(280) {
+                ctrl.update(0.05f)
+                if (ctrl.currentScene == WinterSceneType.SKATERS && ctrl.bearPhase != PolarBearPhase.WAITING) {
+                    sawBear = true
+                }
+            }
+            if (sawBear) scenesWithBear++
+        }
+        assertTrue("Polar bear should still appear sometimes (saw $scenesWithBear/$totalShortScenes)", scenesWithBear > 0)
+        assertTrue("Polar bear should NOT appear in every scene (saw $scenesWithBear/$totalShortScenes)", scenesWithBear < totalShortScenes / 2)
+    }
 }
 

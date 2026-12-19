@@ -976,7 +976,8 @@ class DocxService {
         file: File,
         mediaDir: File,
         fitLandscape: Boolean = false,
-        editable: Boolean = false
+        editable: Boolean = false,
+        printMode: Boolean = false
     ): DocxRenderedHtml = withContext(Dispatchers.IO) {
         val entries = loadZipEntries(file)
         val docXml = findEntry(entries, "word/document.xml")
@@ -1008,7 +1009,7 @@ class DocxService {
 
         val doc = parseDom(docXml)
         val body = findFirstChild(doc.documentElement, "w:body")
-            ?: return@withContext renderBlocksToHtmlDocument(readDocx(file, mediaDir), fitLandscape, editable)
+            ?: return@withContext renderBlocksToHtmlDocument(readDocx(file, mediaDir), fitLandscape, editable, printMode)
 
         val firstSectPr = findLastChild(body, "w:sectPr")
         val initGeom = DocxPageLayoutEngine.parseSectionGeometry(firstSectPr)
@@ -1065,7 +1066,8 @@ class DocxService {
             bundledAndEmbeddedFontCss = bundledAndEmbeddedCss,
             fitLandscape = fitLandscape,
             editable = editable,
-            editorScriptProvider = ::buildWysiwygEditorScript
+            editorScriptProvider = ::buildWysiwygEditorScript,
+            printMode = printMode
         )
 
         val firstPageGeom = pages.firstOrNull()?.geometry ?: initGeom
@@ -1083,7 +1085,8 @@ class DocxService {
     fun renderBlocksToHtmlDocument(
         blocks: List<RichBlock>,
         fitLandscape: Boolean = false,
-        editable: Boolean = false
+        editable: Boolean = false,
+        printMode: Boolean = false
     ): DocxRenderedHtml {
         var hasLocalImages = false
         val bodyHtml = buildString {
@@ -1169,7 +1172,8 @@ class DocxService {
             bundledAndEmbeddedFontCss = DocxThemeAndStyleResolver.buildBundledAndEmbeddedFontCss(emptyList()),
             fitLandscape = fitLandscape,
             editable = editable,
-            editorScriptProvider = ::buildWysiwygEditorScript
+            editorScriptProvider = ::buildWysiwygEditorScript,
+            printMode = printMode
         )
         val pageWidthPx = (595f * 96f / 72f).roundToInt().coerceAtLeast(480)
         return DocxRenderedHtml(

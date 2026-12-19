@@ -2775,11 +2775,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw IllegalArgumentException("Please select a valid Word (.docx) file.")
             }
             val src = fileHelper.copyUriToTempFile(uri, info.name)
-            update("Formatting paragraphs & tables...", 0.45f)
-            val blocks = docxService.readDocx(src)
-            update("Rendering PDF...", 0.8f)
             val out = fileHelper.createTempFile("word_pdf", "pdf")
-            docxService.exportToPdf(blocks, out)
+            val renderedWithWebView = try {
+                com.example.service.docx.DocxPdfExporter.exportDocxFileToPdf(
+                    context = getApplication(),
+                    docxService = docxService,
+                    sourceDocx = src,
+                    outputPdf = out,
+                    onProgress = { msg, prog -> update(msg, prog) }
+                )
+                true
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                false
+            }
+            if (!renderedWithWebView || !out.exists() || out.length() == 0L) {
+                update("Formatting paragraphs & tables...", 0.55f)
+                val blocks = docxService.readDocx(src)
+                update("Rendering PDF...", 0.85f)
+                docxService.exportToPdf(blocks, out)
+            }
             val outName = reservePaperlyName("pdf").fullFileName
             onReady(out, outName, "application/pdf", DocType.PDF)
         }

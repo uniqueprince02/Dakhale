@@ -128,6 +128,7 @@ internal class WinterSceneController(
     private var bearWaitTimer: Float = 0f
     private var bearPhaseTimer: Float = 0f
     private var bearVisitCountThisScene: Int = 0
+    private var bearVisitedLastScene: Boolean = false
 
     // Scare broadcast flags
     var scareActive: Boolean = false
@@ -200,23 +201,19 @@ internal class WinterSceneController(
                     skaterFreq[i] = randRange(1.0f, 2.2f)
                     skaterPhase[i] = randRange(0f, PI.toFloat() * 2f)
                 }
-                bearWaitTimer = randRange(3.2f, 7.2f)
             }
             WinterSceneType.KITE_KIDS -> {
                 kiteEnterFromRight = rng.nextBoolean()
                 kiteBaseY = randRange(0.56f, 0.76f)
-                bearWaitTimer = randRange(3.4f, 7.4f)
             }
             WinterSceneType.IGLOO_BUILDERS -> {
                 iglooX = randRange(0.32f, 0.68f)
                 iglooY = randRange(0.68f, 0.84f)
-                bearWaitTimer = randRange(4.8f, 9.2f)
             }
             WinterSceneType.ICE_FISHING -> {
                 fishingHoleX = randRange(0.34f, 0.70f)
                 fishingHoleY = randRange(0.58f, 0.78f)
                 fishingSideSign = if (fishingHoleX > 0.52f) 1f else -1f
-                bearWaitTimer = randRange(4.6f, 9.0f)
             }
             WinterSceneType.ICE_HOCKEY -> {
                 redScore = 0
@@ -226,8 +223,41 @@ internal class WinterSceneController(
                 kickoffResetTimer = 0f
                 hockeyStuckTimer = 0f
                 resetHockeyPositions(randomizeSides = true)
-                bearWaitTimer = randRange(10.0f, 22.0f)
             }
+        }
+        bearWaitTimer = scheduleNextPolarBear(scene, afterVisit = false)
+    }
+
+    private fun scheduleNextPolarBear(scene: WinterSceneType, afterVisit: Boolean): Float {
+        if (scene == WinterSceneType.ICE_HOCKEY) {
+            if (!afterVisit) {
+                // During a 2-minute match, surprise the players once in ~55% of matches after a long build-up.
+                return if (!bearVisitedLastScene && rng.nextFloat() < 0.55f) {
+                    randRange(38.0f, 68.0f)
+                } else if (rng.nextFloat() < 0.35f) {
+                    randRange(46.0f, 78.0f)
+                } else {
+                    Float.MAX_VALUE
+                }
+            }
+            // Rare second visit at most once more during the same 2-minute match.
+            return if (bearVisitCountThisScene < 2 && rng.nextFloat() < 0.25f) {
+                randRange(42.0f, 62.0f)
+            } else {
+                Float.MAX_VALUE
+            }
+        }
+
+        // Short scenes: occasional surprise only (~28% chance on eligible scenes, never back-to-back).
+        if (afterVisit || bearVisitedLastScene || rng.nextFloat() >= 0.28f) {
+            return Float.MAX_VALUE
+        }
+        return when (scene) {
+            WinterSceneType.SKATERS -> randRange(3.6f, 7.6f)
+            WinterSceneType.KITE_KIDS -> randRange(3.8f, 7.8f)
+            WinterSceneType.IGLOO_BUILDERS -> randRange(5.0f, 9.2f)
+            WinterSceneType.ICE_FISHING -> randRange(4.8f, 9.0f)
+            WinterSceneType.ICE_HOCKEY -> Float.MAX_VALUE
         }
     }
 
@@ -341,8 +371,10 @@ internal class WinterSceneController(
         // Scene transition check (never cuts off polar bear mid-visit)
         val allowAutoAdvance = bearPhase == PolarBearPhase.WAITING && scareCooldownAfterBear <= 0f
         if (sceneEndAfterBear && allowAutoAdvance) {
+            bearVisitedLastScene = bearVisitCountThisScene > 0
             startScene(drawNextScene())
         } else if (allowAutoAdvance && sceneElapsedSec >= currentScene.defaultDurationSec) {
+            bearVisitedLastScene = bearVisitCountThisScene > 0
             startScene(drawNextScene())
         }
     }
@@ -607,9 +639,11 @@ internal class WinterSceneController(
     private fun updatePolarBear(dt: Float) {
         when (bearPhase) {
             PolarBearPhase.WAITING -> {
-                bearWaitTimer -= dt
-                if (bearWaitTimer <= 0f) {
-                    spawnPolarBearRandomly()
+                if (bearWaitTimer < Float.MAX_VALUE * 0.5f) {
+                    bearWaitTimer -= dt
+                    if (bearWaitTimer <= 0f) {
+                        spawnPolarBearRandomly()
+                    }
                 }
             }
             PolarBearPhase.ENTERING -> {
@@ -651,12 +685,12 @@ internal class WinterSceneController(
                     scareCooldownAfterBear = 2.0f
                     if (currentScene == WinterSceneType.ICE_HOCKEY) {
                         // In 2-minute hockey, players skate back in and continue playing!
-                        bearWaitTimer = randRange(12.0f, 26.0f)
+                        bearWaitTimer = scheduleNextPolarBear(currentScene, afterVisit = true)
                         resetHockeyPositions(randomizeSides = true)
                     } else {
                         // Short scenes move to a fresh random scene after everyone runs off!
                         sceneEndAfterBear = true
-                        bearWaitTimer = 999f
+                        bearWaitTimer = Float.MAX_VALUE
                     }
                 } else {
                     bearX += (dx / dist) * speed * dt

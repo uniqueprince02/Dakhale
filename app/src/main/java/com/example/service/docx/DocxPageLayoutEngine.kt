@@ -578,15 +578,16 @@ internal object DocxPageLayoutEngine {
         bundledAndEmbeddedFontCss: String,
         fitLandscape: Boolean,
         editable: Boolean,
-        editorScriptProvider: (Float, String) -> String
+        editorScriptProvider: (Float, String) -> String,
+        printMode: Boolean = false
     ): String {
         val firstGeom = pages.firstOrNull()?.geometry ?: DocxSectionGeometry()
         val pageWidthPx = (firstGeom.pageWidthPt * 96f / 72f).roundToInt().coerceAtLeast(480)
         val viewportWidthPx = pageWidthPx + 24
-        val viewportMeta = if (fitLandscape) {
+        val viewportMeta = if (fitLandscape && !printMode) {
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes\"/>"
         } else {
-            "<meta name=\"viewport\" content=\"width=$viewportWidthPx, minimum-scale=0.2, maximum-scale=5.0, user-scalable=yes\"/>"
+            "<meta name=\"viewport\" content=\"width=${if (printMode) pageWidthPx else viewportWidthPx}, minimum-scale=0.2, maximum-scale=5.0, user-scalable=yes\"/>"
         }
 
         return buildString {
@@ -594,10 +595,17 @@ internal object DocxPageLayoutEngine {
             append(viewportMeta)
             append("<style>")
             append(bundledAndEmbeddedFontCss)
-            append("*{box-sizing:border-box;}")
-            append("html,body{margin:0;padding:0;background:transparent;font-family:$defaultFontFamilyCss;-webkit-text-size-adjust:100%;}")
-            append(".page-wrap{padding:14px 12px 24px 12px;display:flex;flex-direction:column;align-items:center;gap:16px;}")
-            append(".docx-page{position:relative;background:#FFFFFF;color:#1F1A17;border:1px solid #BDBDBD;border-radius:2px;box-shadow:0 6px 24px rgba(0,0,0,0.24);overflow-wrap:break-word;}")
+            if (printMode) {
+                append("*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact;}")
+                append("html,body{margin:0;padding:0;background:#FFFFFF;font-family:$defaultFontFamilyCss;-webkit-text-size-adjust:100%;}")
+                append(".page-wrap{padding:0;margin:0;display:block;}")
+                append(".docx-page{position:relative;background:#FFFFFF;color:#1F1A17;border:none;border-radius:0;box-shadow:none;overflow-wrap:break-word;margin:0;}")
+            } else {
+                append("*{box-sizing:border-box;}")
+                append("html,body{margin:0;padding:0;background:transparent;font-family:$defaultFontFamilyCss;-webkit-text-size-adjust:100%;}")
+                append(".page-wrap{padding:14px 12px 24px 12px;display:flex;flex-direction:column;align-items:center;gap:16px;}")
+                append(".docx-page{position:relative;background:#FFFFFF;color:#1F1A17;border:1px solid #BDBDBD;border-radius:2px;box-shadow:0 6px 24px rgba(0,0,0,0.24);overflow-wrap:break-word;}")
+            }
             append(".crop-mark{position:absolute;width:18.0pt;height:18.0pt;pointer-events:none;}")
             append(".docx-header{position:absolute;pointer-events:none;font-size:9.5pt;color:#444;}")
             append(".docx-footer{position:absolute;pointer-events:none;font-size:9.5pt;color:#444;}")
@@ -613,7 +621,7 @@ internal object DocxPageLayoutEngine {
             append("img{max-width:100%;height:auto;vertical-align:middle;}")
             append(DocxOmmlRenderer.buildCss())
             append("sup,sub{font-size:0.74em;line-height:0;}")
-            if (editable) {
+            if (editable && !printMode) {
                 append("[data-p-id]{cursor:text;min-height:1.2em;outline:none;transition:background-color 120ms ease;}")
                 append("[data-p-id]:focus{box-shadow:inset 2.5px 0 0 #C4501B;background-color:rgba(196,80,27,0.03);border-radius:2px;}")
                 append("[data-floating-box-id]{outline:1px dashed rgba(196,80,27,0.42);outline-offset:1pt;}")
@@ -627,14 +635,14 @@ internal object DocxPageLayoutEngine {
                 val g = pg.geometry
                 val pwPx = (g.pageWidthPt * 96f / 72f).roundToInt().coerceAtLeast(480)
                 val phPx = (g.pageHeightPt * 96f / 72f).roundToInt().coerceAtLeast(640)
-                val sizeCss = if (fitLandscape) {
+                val sizeCss = if (fitLandscape && !printMode) {
                     "width:100%;max-width:100%;min-height:auto;padding:16pt 14pt;"
                 } else {
                     "width:${pwPx}px;min-height:${phPx}px;padding:${g.marginTopPt}pt ${g.marginRightPt}pt ${g.marginBottomPt}pt ${(g.marginLeftPt + g.gutterPt)}pt;"
                 }
-                append("<div class=\"docx-page\" data-page-index=\"$idx\" data-page-width-pt=\"${g.pageWidthPt}\" style=\"$sizeCss\">")
+                append("<div class=\"docx-page\" data-page-index=\"$idx\" data-page-width-pt=\"${g.pageWidthPt}\" data-page-height-pt=\"${g.pageHeightPt}\" style=\"$sizeCss\">")
 
-                val showCrop = !fitLandscape &&
+                val showCrop = !printMode && !fitLandscape &&
                     g.marginTopPt >= 14f && g.marginRightPt >= 14f && g.marginBottomPt >= 14f && g.marginLeftPt >= 14f
                 if (showCrop) {
                     val armPt = 18f
