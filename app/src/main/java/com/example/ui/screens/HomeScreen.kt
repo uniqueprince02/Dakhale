@@ -199,7 +199,9 @@ import com.example.effects.SeasonalEffectBackdropLayer
 import com.example.effects.SeasonalEffectForegroundCanvas
 import com.example.effects.SeasonalThemeEngine
 import com.example.effects.SystemClockProvider
+import com.example.effects.WinterFrozenGlassOverlay
 import com.example.effects.rememberEffectPowerProfile
+import com.example.effects.winterFrostedContentModifier
 import com.example.ui.responsive.HomeHeaderLayoutMode
 import com.example.ui.responsive.ResponsiveLayoutRules
 import com.example.viewmodel.MainViewModel
@@ -1780,6 +1782,15 @@ internal fun OpenFilesHeroCard(
         primary
     }
 
+    val isFullCardWinter = activeTheme?.id == "season_winter"
+    var winterFrozenDismissed by remember(activeTheme?.id, resolvedTheme.isPreview) { mutableStateOf(false) }
+    var winterFreezeProgress by remember(activeTheme?.id, resolvedTheme.isPreview) {
+        androidx.compose.runtime.mutableFloatStateOf(if (a11y.reduceMotion && isFullCardWinter) 1f else 0f)
+    }
+    val showFullCardWinterOverlay = isFullCardWinter && !winterFrozenDismissed
+    val cardTheme = if (isFullCardWinter && winterFrozenDismissed) null else activeTheme
+    val cardOuterGlowColor = if (cardTheme != null) outerGlowColor else primary
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1788,12 +1799,12 @@ internal fun OpenFilesHeroCard(
                 val r = 28.dp.toPx()
                 val cr = CornerRadius(r, r)
                 drawRoundRect(
-                    color = outerGlowColor.copy(alpha = if (isDark) 0.24f else 0.14f),
+                    color = cardOuterGlowColor.copy(alpha = if (isDark) 0.24f else 0.14f),
                     cornerRadius = cr,
                     style = Stroke(width = 8.dp.toPx())
                 )
                 drawRoundRect(
-                    color = (if (activeTheme != null) outerGlowColor else primaryContainer).copy(
+                    color = (if (cardTheme != null) cardOuterGlowColor else primaryContainer).copy(
                         alpha = if (isDark) 0.18f else 0.10f
                     ),
                     cornerRadius = cr,
@@ -1802,7 +1813,7 @@ internal fun OpenFilesHeroCard(
             }
             .clip(cardShape)
             .drawBehind {
-                if (activeTheme != null) return@drawBehind
+                if (cardTheme != null) return@drawBehind
                 val r = 28.dp.toPx()
                 val cr = CornerRadius(r, r)
                 if (reduceTransparency) {
@@ -1882,26 +1893,42 @@ internal fun OpenFilesHeroCard(
                 )
             }
     ) {
-        if (activeTheme != null) {
+        if (cardTheme != null) {
             SeasonalEffectBackdropLayer(
-                theme = activeTheme,
+                theme = cardTheme,
                 isDark = isDark,
                 reduceTransparency = reduceTransparency,
                 isLightMode = powerProfile.effectiveLightMode,
                 modifier = Modifier.matchParentSize()
             )
-            SeasonalEffectForegroundCanvas(
-                theme = activeTheme,
-                isDark = isDark,
-                isVisible = isEffectVisible,
-                reduceMotion = a11y.reduceMotion,
-                reduceTransparency = reduceTransparency,
-                powerProfile = powerProfile,
-                modifier = Modifier.matchParentSize()
-            )
+            if (!showFullCardWinterOverlay) {
+                SeasonalEffectForegroundCanvas(
+                    theme = cardTheme,
+                    isDark = isDark,
+                    isVisible = isEffectVisible,
+                    reduceMotion = a11y.reduceMotion,
+                    reduceTransparency = reduceTransparency,
+                    powerProfile = powerProfile,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (showFullCardWinterOverlay) {
+                        winterFrostedContentModifier(
+                            freezeProgress = winterFreezeProgress,
+                            reduceTransparency = reduceTransparency,
+                            isLightMode = powerProfile.effectiveLightMode
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             val cardInnerWidthDp = maxWidth
             val fontScale = LocalDensity.current.fontScale
             val greeting = resolvedTheme.greetingText
@@ -2026,6 +2053,19 @@ internal fun OpenFilesHeroCard(
                     onOpenMultiple = onOpenMultiple
                 )
             }
+        }
+
+        if (showFullCardWinterOverlay) {
+            WinterFrozenGlassOverlay(
+                isDark = isDark,
+                isVisible = isEffectVisible,
+                reduceMotion = a11y.reduceMotion,
+                reduceTransparency = reduceTransparency,
+                powerProfile = powerProfile,
+                onFreezeProgressChanged = { winterFreezeProgress = it },
+                onDismiss = { winterFrozenDismissed = true },
+                modifier = Modifier.matchParentSize()
+            )
         }
     }
 }

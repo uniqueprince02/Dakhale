@@ -6,6 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -216,5 +219,128 @@ class HomeSeasonalEffectsUiTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Home card effects").assertIsDisplayed()
+    }
+
+    @Test
+    fun heroCard_rendersGaneshShivaChristmasAndWinterPixelArtScenesCleanly() {
+        val themes = listOf("ganesh_chaturthi", "shivaratri", "christmas", "season_winter")
+            .map { requireNotNull(SeasonalThemeCatalog.findById(it)) }
+        var activeTheme by androidx.compose.runtime.mutableStateOf(themes.first())
+        var clicks = 0
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                OpenFilesHeroCard(
+                    isDark = true,
+                    a11y = GlassAccessibilityPrefs(
+                        reduceMotion = false,
+                        reduceTransparency = false,
+                        isPowerSaveMode = false
+                    ),
+                    powerProfile = EffectPowerProfile(
+                        isThermallyThrottled = false,
+                        isPowerSave = false,
+                        effectiveLightMode = false
+                    ),
+                    resolvedTheme = ResolvedHomeTheme(
+                        theme = activeTheme,
+                        greetingText = activeTheme.greetingEn.ifBlank { null }
+                    ),
+                    isEffectVisible = true,
+                    onOpenSingle = { clicks++ },
+                    onOpenMultiple = {}
+                )
+            }
+        }
+
+        themes.forEach { theme ->
+            activeTheme = theme
+            composeRule.mainClock.advanceTimeBy(1200L)
+            composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_open_single_button").assertIsDisplayed().performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+        }
+        assertEquals(themes.size, clicks)
+    }
+
+    @Test
+    fun winterFrozenGlassOverlay_cyclesThroughSkatersKitesFishingAndDismissesCleanly() {
+        val winterTheme = requireNotNull(SeasonalThemeCatalog.findById("season_winter"))
+        var openSingleClicks = 0
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                OpenFilesHeroCard(
+                    isDark = true,
+                    a11y = GlassAccessibilityPrefs(
+                        reduceMotion = false,
+                        reduceTransparency = false,
+                        isPowerSaveMode = false
+                    ),
+                    powerProfile = EffectPowerProfile(
+                        isThermallyThrottled = false,
+                        isPowerSave = false,
+                        effectiveLightMode = false
+                    ),
+                    resolvedTheme = ResolvedHomeTheme(theme = winterTheme),
+                    isEffectVisible = true,
+                    onOpenSingle = { openSingleClicks++ },
+                    onOpenMultiple = {}
+                )
+            }
+        }
+
+        // Advance through freeze-in intro (2.4s) + Act 1 skaters + Act 2 kite kids + Act 3 igloo builders + Act 4 ice fishing
+        composeRule.mainClock.advanceTimeBy(4_000L)
+        composeRule.onNodeWithTag("winter_frozen_dismiss_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_open_single_button").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(7_500L) // Act 2: kite kids
+        composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(7_500L) // Act 3: 3 ice igloo builders
+        composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(7_500L) // Act 4: cut glass circle ice fishing
+        composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+        assertEquals(1, openSingleClicks)
+
+        // Tap × to melt overlay cleanly (and old winter border must NOT return)
+        composeRule.onNodeWithTag("winter_frozen_dismiss_button").performClick()
+        composeRule.mainClock.advanceTimeBy(700L)
+        assertTrue(composeRule.onAllNodesWithTag("winter_frozen_dismiss_button").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun heroCard_rendersDeveloperBirthdayCelebrationCleanly() {
+        val devBirthday = requireNotNull(SeasonalThemeCatalog.findById("developer_birthday"))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                OpenFilesHeroCard(
+                    isDark = true,
+                    a11y = GlassAccessibilityPrefs(
+                        reduceMotion = false,
+                        reduceTransparency = false,
+                        isPowerSaveMode = false
+                    ),
+                    powerProfile = EffectPowerProfile(
+                        isThermallyThrottled = false,
+                        isPowerSave = false,
+                        effectiveLightMode = false
+                    ),
+                    resolvedTheme = ResolvedHomeTheme(
+                        theme = devBirthday,
+                        greetingText = devBirthday.greetingEn
+                    ),
+                    isEffectVisible = true,
+                    onOpenSingle = {},
+                    onOpenMultiple = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_200L)
+        composeRule.onNodeWithTag("home_open_any_document_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_seasonal_greeting_chip").assertIsDisplayed()
     }
 }

@@ -28,7 +28,8 @@ enum class BorderStyle {
     SPARKLE_GOLD,
     KITE_BORDER,
     RUDRAKSHA_LOTUS,
-    THREAD_GARLAND
+    THREAD_GARLAND,
+    BIRTHDAY_BUNTING
 }
 
 enum class ParticleStyle {
@@ -61,6 +62,10 @@ enum class SpriteType {
     ELEPHANT_PARADE,
     CRESCENT_LANTERN,
     BOAT_ROW,
+    GANESH_IDOL,
+    SHIVA_IDOL,
+    SANTA_SLEIGH,
+    DEVELOPER_BIRTHDAY,
     NONE
 }
 
@@ -598,7 +603,7 @@ object SeasonalThemeCatalog {
             borderStyle = BorderStyle.FAIRY_LIGHTS,
             particleStyle = ParticleStyle.SNOW,
             maxParticles = 48,
-            spriteType = SpriteType.LANTERN_GLOW,
+            spriteType = SpriteType.SANTA_SLEIGH,
             greetingEn = "Merry Christmas",
             greetingKn = "ಕ್ರಿಸ್ಮಸ್ ಹಬ್ಬದ ಶುಭಾಶಯಗಳು",
             greetingHi = "मैरी क्रिसमस"
@@ -628,6 +633,31 @@ object SeasonalThemeCatalog {
             greetingKn = "ಹೊಸ ವರ್ಷದ ಶುಭಾಶಯಗಳು",
             greetingHi = "नव वर्ष की शुभकामनाएँ"
         ),
+        SeasonalTheme(
+            id = "developer_birthday",
+            displayName = "Developer's Birthday",
+            category = ThemeCategory.FESTIVAL,
+            palette = SeasonalPalette(
+                lightTintArgb = 0x33EDE7F6,
+                darkTintArgb = 0x4D1E173B,
+                lightGradTopArgb = 0xEAF8F4FF,
+                lightGradBottomArgb = 0xEAFFF5F8,
+                darkGradTopArgb = 0xEB1B1533,
+                darkGradBottomArgb = 0xEB261428,
+                rimLightArgb = 0xFF7C4DFF,
+                rimDarkArgb = 0xFFFFD54F,
+                accentLightArgb = 0xFF512DA8,
+                accentDarkArgb = 0xFFFFE082,
+                iconGlowArgb = 0xFFFFCA28
+            ),
+            borderStyle = BorderStyle.BIRTHDAY_BUNTING,
+            particleStyle = ParticleStyle.CONFETTI,
+            maxParticles = 48,
+            spriteType = SpriteType.DEVELOPER_BIRTHDAY,
+            greetingEn = "Happy Birthday, Developer!",
+            greetingKn = "ಡೆವಲಪರ್ ಹುಟ್ಟುಹಬ್ಬದ ಶುಭಾಶಯಗಳು",
+            greetingHi = "डेवलपर जन्मदिन की शुभकामनाएँ"
+        ),
 
         // --- MORE FESTIVALS (Optional, default OFF; symbols only) ---
         SeasonalTheme(
@@ -650,7 +680,7 @@ object SeasonalThemeCatalog {
             borderStyle = BorderStyle.RUDRAKSHA_LOTUS,
             particleStyle = ParticleStyle.STARS,
             maxParticles = 32,
-            spriteType = SpriteType.CRESCENT_LANTERN,
+            spriteType = SpriteType.SHIVA_IDOL,
             greetingEn = "Maha Shivaratri",
             greetingKn = "ಮಹಾ ಶಿವರಾತ್ರಿ ಹಬ್ಬದ ಶುಭಾಶಯಗಳು",
             greetingHi = "महा शिवरात्रि की शुभकामनाएँ",
@@ -754,7 +784,7 @@ object SeasonalThemeCatalog {
             borderStyle = BorderStyle.MARIGOLD_TORAN,
             particleStyle = ParticleStyle.MARIGOLD,
             maxParticles = 36,
-            spriteType = SpriteType.LANTERN_GLOW,
+            spriteType = SpriteType.GANESH_IDOL,
             greetingEn = "Happy Ganesh Chaturthi",
             greetingKn = "ಗಣೇಶ ಚತುರ್ಥಿಯ ಶುಭಾಶಯಗಳು",
             greetingHi = "गणेश चतुर्थी की शुभकामनाएँ",

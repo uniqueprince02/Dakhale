@@ -24,11 +24,12 @@ internal class PixelSprite(
         pixelSize: Float,
         alpha: Float = 1f,
         flipX: Boolean = false,
-        colorOverride: Color? = null
+        colorOverride: Color? = null,
+        snapToGrid: Boolean = false
     ) {
         if (alpha <= 0.01f || pixelSize <= 0f) return
-        val baseX = floor(originX / pixelSize) * pixelSize
-        val baseY = floor(originY / pixelSize) * pixelSize
+        val baseX = if (snapToGrid) floor(originX / pixelSize) * pixelSize else originX
+        val baseY = if (snapToGrid) floor(originY / pixelSize) * pixelSize else originY
         val drawH = pixelSize + 0.35f // tiny overlap eliminates sub-pixel hairlines between rows
         var i = 0
         val n = runs.size
@@ -542,4 +543,531 @@ internal object PixelArtSprites {
             'W' to Color(0xFFFFFFFF)
         )
     )
+
+    // --- WINTER: Cozy pixel ice fisher on wooden crate (2 frames: calm & tug!) ---
+    private val fisherPal = mapOf(
+        'O' to Color(0xFF17263B), // dark outline / boots / pants
+        'H' to Color(0xFFD32F2F), // warm knit hat
+        'W' to Color(0xFFFFFFFF), // hat pom-pom / fur trim
+        'S' to Color(0xFFFFCBA4), // face
+        'P' to Color(0xFF1E88E5), // winter parka
+        'L' to Color(0xFF90CAF9), // parka highlight
+        'B' to Color(0xFF795548), // wooden crate / rod handle
+        'C' to Color(0xFF4E342E)  // crate shadow
+    )
+
+    val iceFisherFrameA = PixelSprite.compile(
+        listOf(
+            "...W.......",
+            "..HHH......",
+            ".HHHHH.....",
+            ".WSSSW.....",
+            ".OOPLPO....",
+            ".OPPPPOB...",
+            "..OPO..BB..",
+            ".BBBOO..BB.",
+            ".BCCBO...B.",
+            ".BBBB.OO...",
+            "..OO..OO..."
+        ),
+        fisherPal
+    )
+
+    val iceFisherFrameB = PixelSprite.compile(
+        listOf(
+            "...W.......",
+            "..HHH......",
+            ".HHHHH.....",
+            ".WSSSW...B.",
+            ".OOPLPO.BB.",
+            ".OPPPPOBB..",
+            "..OPO.BB...",
+            ".BBBOO.....",
+            ".BCCBO.....",
+            ".BBBB.OO...",
+            "..OO..OO..."
+        ),
+        fisherPal
+    )
+
+    // --- WINTER: Cute leaping pixel fish ---
+    val pixelFish = PixelSprite.compile(
+        listOf(
+            "..BBB..",
+            "B.BLLWB",
+            "BBLLWWB",
+            "B.BLLBB",
+            "..BBB.."
+        ),
+        mapOf(
+            'B' to Color(0xFF0288D1),
+            'L' to Color(0xFF81D4FA),
+            'W' to Color(0xFFFFFFFF)
+        )
+    )
+
+    // --- WINTER / CHRISTMAS: Snow-capped pixel evergreen pine tree ---
+    val pineTreeSnowy = PixelSprite.compile(
+        listOf(
+            "....W....",
+            "...WWW...",
+            "...GGG...",
+            "..WGGGW..",
+            "..DGGGD..",
+            ".WGGGGGW.",
+            ".DGGDGGD.",
+            "WGGGGGGGW",
+            "DDDDDDDDD",
+            "...TTT...",
+            "...TTT..."
+        ),
+        mapOf(
+            'W' to Color(0xFFE3F2FD),
+            'G' to Color(0xFF2E7D32),
+            'D' to Color(0xFF1B5E20),
+            'T' to Color(0xFF5D4037)
+        )
+    )
+
+    // --- CHRISTMAS: Tiny cozy snowy cottage with glowing window ---
+    val cozyCabin = PixelSprite.compile(
+        listOf(
+            "......S..",
+            "....WWWW.",
+            "..WWWWWWW",
+            ".WWWRRRWW",
+            "WRRRRRRRW",
+            ".BBBBBBB.",
+            ".BYYBBDB.",
+            ".BYYBBDB.",
+            ".BBBBBBB."
+        ),
+        mapOf(
+            'W' to Color(0xFFFFFFFF),
+            'R' to Color(0xFFB71C1C),
+            'B' to Color(0xFF6D4C41),
+            'D' to Color(0xFF4E342E),
+            'Y' to Color(0xFFFFE082),
+            'S' to Color(0xFFCFD8DC)
+        )
+    )
+
+    // --- CHRISTMAS: Crisp pixel full moon ---
+    val fullMoonPixel = PixelSprite.compile(
+        listOf(
+            "...WWWW...",
+            ".WWWWWWWW.",
+            ".WWCWWCWW.",
+            "WWWWWWWWWW",
+            "WWWWCWWWWW",
+            "WWWWWWWWWW",
+            "WWCWWWWCWW",
+            ".WWWWWWWW.",
+            ".WWWWWWWW.",
+            "...WWWW..."
+        ),
+        mapOf(
+            'W' to Color(0xFFFFFDE7),
+            'C' to Color(0xFFE6DCA8)
+        )
+    )
+
+    // --- CHRISTMAS: Handcrafted pixel Santa Claus in red & gold sleigh with gifts ---
+    val santaSleigh = PixelSprite.compile(
+        listOf(
+            ".......WWW......",
+            "......RRRRW.....",
+            "..BB..RWWWR.....",
+            ".BGG..SSSSW.....",
+            ".BGGB.WWWWW.....",
+            ".RRRRRROOORRR...",
+            "ORRRRRRRRRRRGR..",
+            "ORRRGGRRRRRRGRR.",
+            ".OGGGGGGGGGGGR..",
+            "..G..G....G..G..",
+            ".GGGGGGGGGGGGGG."
+        ),
+        mapOf(
+            'O' to Color(0xFF4A0E0E), // deep outline
+            'R' to Color(0xFFD32F2F), // Santa suit & sleigh body
+            'G' to Color(0xFFFFCA28), // gold runners & trim
+            'W' to Color(0xFFFFFFFF), // white beard & hat trim
+            'S' to Color(0xFFFFCBA4), // Santa face
+            'B' to Color(0xFF2E7D32)  // green gift box in sack
+        )
+    )
+
+    // --- CHRISTMAS: 2-frame galloping pixel reindeer (lead Rudolph uses 'N' = glowing red nose) ---
+    private val reindeerPal = mapOf(
+        'A' to Color(0xFFD7CCC8), // antlers
+        'B' to Color(0xFF8D6E63), // coat
+        'D' to Color(0xFF5D4037), // shaded legs/belly
+        'R' to Color(0xFFD32F2F), // festive collar
+        'E' to Color(0xFF212121), // eye
+        'N' to Color(0xFF3E2723)  // normal dark nose
+    )
+    private val rudolphPal = reindeerPal + ('N' to Color(0xFFFF1744))
+
+    private val reindeerRowsA = listOf(
+        ".......A.A..",
+        "........A...",
+        "........BBN.",
+        "B..BBBBBBBE.",
+        ".BBBBBBBRBB.",
+        "..BBDDDBBB..",
+        ".DD.....DD..",
+        "D.........D."
+    )
+    private val reindeerRowsB = listOf(
+        ".......A.A..",
+        "........A...",
+        "........BBN.",
+        "B..BBBBBBBE.",
+        ".BBBBBBBRBB.",
+        "..BBDDDBBB..",
+        "..D.D..D.D..",
+        "...D....D..."
+    )
+
+    val reindeerFrameA = PixelSprite.compile(reindeerRowsA, reindeerPal)
+    val reindeerFrameB = PixelSprite.compile(reindeerRowsB, reindeerPal)
+    val rudolphFrameA = PixelSprite.compile(reindeerRowsA, rudolphPal)
+    val rudolphFrameB = PixelSprite.compile(reindeerRowsB, rudolphPal)
+
+    // --- GANESH CHATURTHI: Respectful pixel-art Lord Ganesha idol seated on lotus pedestal ---
+    private val ganeshPal = mapOf(
+        'O' to Color(0xFF4A1A08), // warm deep outline
+        'G' to Color(0xFFFFCA28), // golden crown & ornaments
+        'Y' to Color(0xFFFFF59D), // bright gold highlight
+        'R' to Color(0xFFD84315), // vermilion tilak / jewel / dhoti
+        'C' to Color(0xFFE91E63), // lotus crimson-pink
+        'S' to Color(0xFFFFB74D), // sacred warm saffron skin
+        'L' to Color(0xFFFFE0B2), // soft highlight skin
+        'W' to Color(0xFFFFFFFF), // tusk & modak white
+        'M' to Color(0xFFFF8F00)  // marigold / orange drape
+    )
+
+    val ganeshIdol = PixelSprite.compile(
+        listOf(
+            "........GGYGG........",
+            ".......GRGGGRG.......",
+            ".......GGGGGGG.......",
+            "......OYYYYYYYO......",
+            ".....OOSSSRSSSOO.....",
+            "...OOMOSLLLLLSOMOO...",
+            "..OSSSSSOWWWOSISSSO..".replace('I', 'S'),
+            "..OSSSSOSSSSSOSSSSO..",
+            "...OOOSSSLSLSSSOOO...",
+            ".....OO.OSLS.OO......",
+            "....O...OWSO....O....",
+            "...OG..OSSSL..GGGO...",
+            "..OGG.OSSSSS..GWWG...",
+            "..O..OGGGGGGGO.OO....",
+            "...OOMSSSSSSSMOO.....",
+            "...OMSSLLSSLLSMO.....",
+            "...OMSSLLLLSSSMO.....",
+            "...ORRRGGGGGGRRO.....",
+            "..ORRRMMRRRRMMRRRO...",
+            ".OCCCCGGGGGGGGCCCCO..",
+            "OCCCCOYYYYYYYYOCCCCO.",
+            ".OOOOOOOOOOOOOOOOOO.."
+        ),
+        ganeshPal
+    )
+
+    // --- MAHA SHIVARATRI: Respectful pixel-art Lord Shiva meditative idol with Trishul & crescent ---
+    private val shivaPal = mapOf(
+        'O' to Color(0xFF121833), // cosmic midnight outline
+        'H' to Color(0xFF283593), // dark indigo matted locks (jata)
+        'B' to Color(0xFF5C6BC0), // sacred blue-indigo form
+        'L' to Color(0xFF9FA8DA), // serene light indigo highlight
+        'W' to Color(0xFFFFFFFF), // crescent moon & tripundra vibhuti
+        'G' to Color(0xFFFFCA28), // golden trishul & ornaments
+        'Y' to Color(0xFFFFF59D), // trishul glint
+        'R' to Color(0xFF8D6E63), // rudraksha mala
+        'T' to Color(0xFFFF8A65), // damaru / tiger drape accent
+        'C' to Color(0xFF7986CB)  // lotus base
+    )
+
+    val shivaIdol = PixelSprite.compile(
+        listOf(
+            ".G.Y.G...............",
+            ".G.G.G...OOO.........",
+            "..GGG...OHWWO........",
+            "...G...OHHWWHO.......",
+            "...G...OHHHHHHO......",
+            "..TGT...OBWWBO.......",
+            "...G...OBBLLBBO......",
+            "...G...OBBWWBBO......",
+            "...G....OBBBBO.......",
+            "...G....OGRRGO.......",
+            "...G...OBBBLBBO......",
+            "...G..OBBLLLLBBO.....",
+            "...G..OBBLLLLBBO.....",
+            "...G..OBBLRRLBBO.....",
+            "...G..OTTTTTTTTO.....",
+            "...G.OBBTTTTTTBBO....",
+            "...G.OOBBBBBBBOO.....",
+            "..OCCCCGGGGGGGGCCCCO.",
+            ".OCCCCOLLLLLLLLOCCCO.",
+            "..OOOOOOOOOOOOOOOOO.."
+        ),
+        shivaPal
+    )
+
+    // --- FULL-CARD FROZEN GLASS WINTER: Tiny 3/4-view video-style sprites ---
+    fun buildMiniKid(hat: Color, coat: Color, trim: Color): PixelSprite = PixelSprite.compile(
+        listOf(
+            "..HHHH..",
+            ".HHTTHH.",
+            "..SSSS..",
+            ".OCCCCO.",
+            ".OCLLCO.",
+            ".OCCCCO.",
+            "..O..O..",
+            ".OO..OO."
+        ),
+        mapOf(
+            'O' to Color(0xFF1A2536),
+            'H' to hat,
+            'T' to trim,
+            'S' to Color(0xFFFFD1B3),
+            'C' to coat,
+            'L' to Color(0xFFFFFFFF)
+        )
+    )
+
+    val miniKidCreamRed = buildMiniKid(Color(0xFFF5E6C8), Color(0xFFE65100), Color(0xFFFFFFFF))
+    val miniKidCreamBlue = buildMiniKid(Color(0xFFD7CCC8), Color(0xFF1E88E5), Color(0xFFFFE0B2))
+    val miniKidBrownGreen = buildMiniKid(Color(0xFF6D4C41), Color(0xFF2E7D32), Color(0xFFFFF8E1))
+
+    fun buildMiniSkaterPair(hat: Color, coat: Color, scarf: Color): Pair<PixelSprite, PixelSprite> {
+        val pal = mapOf(
+            'O' to Color(0xFF162133),
+            'H' to hat,
+            'W' to Color(0xFFFFFFFF),
+            'S' to Color(0xFFFFD1B3),
+            'C' to coat,
+            'R' to scarf
+        )
+        val fA = PixelSprite.compile(
+            listOf(
+                "...HHW..",
+                "..HHHH..",
+                "..SSSS..",
+                ".RRCCCO.",
+                "R.OCCCO.",
+                "..O..O..",
+                ".WO...W."
+            ),
+            pal
+        )
+        val fB = PixelSprite.compile(
+            listOf(
+                "...HHW..",
+                "..HHHH..",
+                "..SSSS..",
+                "R.RCCCO.",
+                "..OCCCO.",
+                "...OO...",
+                "..W..OW."
+            ),
+            pal
+        )
+        return fA to fB
+    }
+
+    val miniSkaterCream = buildMiniSkaterPair(Color(0xFFEFEBE9), Color(0xFF8D6E63), Color(0xFFEF5350))
+    val miniSkaterBlue = buildMiniSkaterPair(Color(0xFFBBDEFB), Color(0xFF3949AB), Color(0xFFFFCA28))
+    val miniSkaterBrown = buildMiniSkaterPair(Color(0xFF6D4C41), Color(0xFF37474F), Color(0xFF4DD0E1))
+
+    fun buildMiniKite(main: Color, light: Color): PixelSprite = PixelSprite.compile(
+        listOf(
+            "...K...",
+            "..KMK..",
+            ".KMLMK.",
+            "KMLLLMK",
+            ".KMSMK.",
+            "..KMK..",
+            "...K...",
+            "..L.M..",
+            "...L..."
+        ),
+        mapOf(
+            'K' to Color(0xFF263238),
+            'M' to main,
+            'L' to light,
+            'S' to Color(0xFFFFFFFF)
+        )
+    )
+
+    val miniKiteRed = buildMiniKite(Color(0xFFE53935), Color(0xFFFFCDD2))
+    val miniKiteAmber = buildMiniKite(Color(0xFFFF8F00), Color(0xFFFFECB3))
+    val miniKiteTeal = buildMiniKite(Color(0xFF00ACC1), Color(0xFFB2EBF2))
+
+    // --- WINTER IGLOO: Translucent pixel ice block carried by builders ---
+    val iceBlockCarry = PixelSprite.compile(
+        listOf(
+            "WWWWWW",
+            "WLLLLW",
+            "WBBBLW",
+            "BBBBBB"
+        ),
+        mapOf(
+            'W' to Color(0xFFFFFFFF),
+            'L' to Color(0xFFB3E5FC),
+            'B' to Color(0xFF4FC3F7)
+        )
+    )
+
+    // --- CHRISTMAS: 3-stage pixel snowman (⛄) built & played around by 3 kids ---
+    private val snowmanPal = mapOf(
+        'O' to Color(0xFF263238), // top hat / coal eyes / buttons
+        'R' to Color(0xFFD32F2F), // red scarf & hat band
+        'W' to Color(0xFFFFFFFF), // snow white
+        'L' to Color(0xFFE1F5FE), // cool snow shadow
+        'C' to Color(0xFFFF8F00), // carrot nose
+        'B' to Color(0xFF6D4C41)  // stick arms
+    )
+
+    val snowmanStage1 = PixelSprite.compile(
+        listOf(
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "...WWWW...",
+            "..WWLWWW..",
+            "..WLLWWW..",
+            "...WWWW..."
+        ),
+        snowmanPal
+    )
+
+    val snowmanStage2 = PixelSprite.compile(
+        listOf(
+            "..........",
+            "..........",
+            "..........",
+            "...WWWW...",
+            "..WWOWWW..",
+            "..WLLWWW..",
+            "..WWOWWW..",
+            ".BWWWWWWB.",
+            "..WLLWWW..",
+            "...WWWW..."
+        ),
+        snowmanPal
+    )
+
+    val snowmanFull = PixelSprite.compile(
+        listOf(
+            "...OOOO...",
+            "...ORRO...",
+            "..OOOOOO..",
+            "...WWWW...",
+            "..WOWOWW..",
+            "..WWCCWW..",
+            "..RRRRRR..",
+            ".BWOWWWB..",
+            "..WLLOWW..",
+            "..WLLWWW..",
+            "...WWWW..."
+        ),
+        snowmanPal
+    )
+
+    // --- DEVELOPER BIRTHDAY (Aug 1): Pixel cake with 2-frame flickering candles ---
+    private val cakePal = mapOf(
+        'O' to Color(0xFF3E1F47),
+        'F' to Color(0xFFFFCA28), // flame outer
+        'Y' to Color(0xFFFFF59D), // flame core
+        'C' to Color(0xFF42A5F5), // candle blue
+        'P' to Color(0xFFF48FB1), // pink candle
+        'W' to Color(0xFFFFFFFF), // frosting white
+        'K' to Color(0xFFFFD180), // sponge cake
+        'B' to Color(0xFF8D6E63), // chocolate layer
+        'R' to Color(0xFFE91E63)  // berry frosting trim
+    )
+
+    val birthdayCakeFrameA = PixelSprite.compile(
+        listOf(
+            "...F...Y...F...",
+            "...Y...F...Y...",
+            "...C...P...C...",
+            "..WWWWWWWWWWW..",
+            ".WWRWWRWWRWWRW.",
+            ".OKKKKKKKKKKKO.",
+            ".OBBBBBBBBBBBO.",
+            ".OYYYYYYYYYYYO.",
+            ".OKKKKKKKKKKKO.",
+            "OOOOOOOOOOOOOOO"
+        ),
+        cakePal
+    )
+
+    val birthdayCakeFrameB = PixelSprite.compile(
+        listOf(
+            "....F..Y..F....",
+            "...Y...F...Y...",
+            "...C...P...C...",
+            "..WWWWWWWWWWW..",
+            ".WWRWWRWWRWWRW.",
+            ".OKKKKKKKKKKKO.",
+            ".OBBBBBBBBBBBO.",
+            ".OYYYYYYYYYYYO.",
+            ".OKKKKKKKKKKKO.",
+            "OOOOOOOOOOOOOOO"
+        ),
+        cakePal
+    )
+
+    // --- DEVELOPER BIRTHDAY: Floating pixel party balloons ---
+    fun buildBalloon(main: Color, shine: Color): PixelSprite = PixelSprite.compile(
+        listOf(
+            "..MMM..",
+            ".MSMMM.",
+            "MSMMMMM",
+            "MMMMMMM",
+            ".MMMMM.",
+            "..MMM..",
+            "...M...",
+            "...T...",
+            "...T..."
+        ),
+        mapOf(
+            'M' to main,
+            'S' to shine,
+            'T' to Color(0xFFFFFFFF)
+        )
+    )
+
+    val balloonRed = buildBalloon(Color(0xFFEF5350), Color(0xFFFFCDD2))
+    val balloonGold = buildBalloon(Color(0xFFFFCA28), Color(0xFFFFF9C4))
+    val balloonCyan = buildBalloon(Color(0xFF26C6DA), Color(0xFFE0F7FA))
+    val balloonPink = buildBalloon(Color(0xFFEC407A), Color(0xFFF8BBD0))
+
+    // --- DEVELOPER BIRTHDAY: Crisp pixel developer laptop badge ---
+    val codeLaptopBadge = PixelSprite.compile(
+        listOf(
+            ".OOOOOOOOOOO.",
+            "OBBBBBBBBBBBO",
+            "OBBGGBBGGGBBO",
+            "OBGGBBBBGGBBO",
+            "OBBGGBBGGGBBO",
+            "OBBBBBBBBBBBO",
+            "OOOOOOOOOOOOO",
+            "OLLLLLLLLLLLO",
+            ".OOOOOOOOOOO."
+        ),
+        mapOf(
+            'O' to Color(0xFF1E293B),
+            'B' to Color(0xFF0F172A),
+            'G' to Color(0xFF4ADE80),
+            'L' to Color(0xFF94A3B8)
+        )
+    )
 }
+

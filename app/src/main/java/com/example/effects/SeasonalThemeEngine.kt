@@ -223,6 +223,19 @@ object SeasonalThemeEngine {
             }
         }
 
+        // Annual August 1st Developer Birthday celebration (works every year including beyond 2035)
+        if (settings.homeEffectFestivalsEnabled && date.monthValue == 8 && date.dayOfMonth == 1) {
+            val devBday = SeasonalThemeCatalog.findById("developer_birthday")
+            if (devBday != null) {
+                return ResolvedHomeTheme(
+                    theme = devBday,
+                    calendarEntry = null,
+                    greetingText = buildGreeting(devBday, settings, null, languageCode),
+                    isPreview = false
+                )
+            }
+        }
+
         if (!settings.homeEffectSeasonsEnabled) {
             return ResolvedHomeTheme(theme = null)
         }

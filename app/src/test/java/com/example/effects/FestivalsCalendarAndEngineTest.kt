@@ -34,7 +34,8 @@ class FestivalsCalendarAndEngineTest {
             "holi", "ugadi", "eid_al_fitr", "ram_navami", "eid_al_adha",
             "independence_day", "raksha_bandhan", "onam", "janmashtami",
             "teachers_day", "ganesh_chaturthi", "gandhi_jayanti", "dasara",
-            "kannada_rajyotsava", "diwali", "childrens_day", "christmas"
+            "kannada_rajyotsava", "diwali", "childrens_day", "christmas",
+            "developer_birthday"
         )
 
         for (entry in entries) {
@@ -229,5 +230,24 @@ class FestivalsCalendarAndEngineTest {
             nowEpochMs = startMs + 24L * 60L * 60L * 1000L
         )
         assertNotNull(nextDay.theme)
+    }
+
+    @Test
+    fun specialPixelArtThemes_assignDedicatedIdolSantaAndWinterSprites() {
+        assertEquals(SpriteType.GANESH_IDOL, SeasonalThemeCatalog.findById("ganesh_chaturthi")?.spriteType)
+        assertEquals(SpriteType.SHIVA_IDOL, SeasonalThemeCatalog.findById("shivaratri")?.spriteType)
+        assertEquals(SpriteType.SANTA_SLEIGH, SeasonalThemeCatalog.findById("christmas")?.spriteType)
+        assertEquals(SpriteType.SKATER_AND_KITE, SeasonalThemeCatalog.findById("season_winter")?.spriteType)
+        assertEquals(SpriteType.DEVELOPER_BIRTHDAY, SeasonalThemeCatalog.findById("developer_birthday")?.spriteType)
+        assertEquals(BorderStyle.BIRTHDAY_BUNTING, SeasonalThemeCatalog.findById("developer_birthday")?.borderStyle)
+
+        val repo = loadRepo()
+        val dev2026 = SeasonalThemeEngine.resolveTheme(LocalDate.of(2026, 8, 1), 10, AppSettings(), repo)
+        assertEquals("developer_birthday", dev2026.theme?.id)
+        assertEquals("Happy Birthday, Developer!", dev2026.greetingText)
+
+        // Post-2035 fallback still celebrates August 1st Developer Birthday every year
+        val dev2037 = SeasonalThemeEngine.resolveTheme(LocalDate.of(2037, 8, 1), 10, AppSettings(), repo)
+        assertEquals("developer_birthday", dev2037.theme?.id)
     }
 }

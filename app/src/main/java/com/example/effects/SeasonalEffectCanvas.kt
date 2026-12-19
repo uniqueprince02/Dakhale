@@ -371,6 +371,13 @@ internal fun SeasonalEffectForegroundCanvas(
             isDark = isDark
         )
 
+        // Layer A2: Theme-specific scenic backgrounds (Christmas starry night sky, Winter frozen sea horizon)
+        if (theme.spriteType == SpriteType.SANTA_SLEIGH) {
+            drawChristmasNightSkyBackground(w = w, h = h, px = px, intro = intro, animFrame = animFrame, isDark = isDark)
+        } else if (theme.spriteType == SpriteType.SKATER_AND_KITE) {
+            drawWinterFrozenSeaBackground(w = w, h = h, px = px, intro = intro, elapsedSec = elapsedSec, isDark = isDark)
+        }
+
         // Layer B: Crisp pixel-art corner & border scenes
         drawPixelBorderArt(
             borderStyle = theme.borderStyle,
@@ -399,7 +406,7 @@ internal fun SeasonalEffectForegroundCanvas(
             accentColor = accentColor
         )
 
-        // Layer D: Handcrafted 2-frame pixel-art sprites gliding along top/bottom margins
+        // Layer D: Handcrafted pixel-art scenes, centered idols & animated sprites
         if (!isLightQuality && theme.spriteType != SpriteType.NONE) {
             drawPixelThemeSprites(
                 spriteType = theme.spriteType,
@@ -409,6 +416,7 @@ internal fun SeasonalEffectForegroundCanvas(
                 intro = intro,
                 elapsedSec = elapsedSec,
                 animFrame = animFrame,
+                reduceMotion = reduceMotion,
                 isDark = isDark,
                 rimColor = rimColor
             )
@@ -934,6 +942,30 @@ private fun DrawScope.drawPixelBorderArt(
             drawPixelLine(w * 0.68f, 4 * px, w - 2 * px, 11 * px, px, gold, stepEvery = 2)
             PixelArtSprites.rakhiMedallion.draw(this, w - 14 * px, 4 * px, px, alpha = 0.96f * intro)
         }
+
+        BorderStyle.BIRTHDAY_BUNTING -> {
+            val flagColors = arrayOf(
+                Color(0xFFEF5350),
+                Color(0xFFFFCA28),
+                Color(0xFF26C6DA),
+                Color(0xFFAB47BC),
+                Color(0xFF66BB6A)
+            )
+            val startC = 4
+            val endC = cols - 4
+            var idx = 0
+            var c = startC
+            while (c <= endC - 2) {
+                val sag = (sin((c - startC).toFloat() / (endC - startC).coerceAtLeast(1) * PI.toFloat()) * 2.0f).roundToInt()
+                val baseR = 1 + sag
+                val flagCol = flagColors[idx % flagColors.size].copy(alpha = 0.92f * intro)
+                drawRect(Color(0xFFFFFFFF).copy(alpha = 0.72f * intro), Offset(c * px, baseR * px), Size(4 * px, px * 0.65f))
+                drawRect(flagCol, Offset(c * px, (baseR + 1) * px), Size(3 * px, px))
+                drawRect(flagCol, Offset((c + 1) * px, (baseR + 2) * px), Size(px, px))
+                c += 5
+                idx++
+            }
+        }
     }
 }
 
@@ -952,8 +984,8 @@ private fun DrawScope.drawPixelParticles(
     if (style == ParticleStyle.NONE || pool.activeCount <= 0) return
 
     for (i in 0 until pool.activeCount) {
-        val sx = floor((pool.x[i] * w) / px) * px
-        val sy = floor((pool.y[i] * h) / px) * px
+        val sx = pool.x[i] * w
+        val sy = pool.y[i] * h
         val a = pool.alpha[i] * intro
         val slot = pool.colorSlot[i]
 
@@ -1056,6 +1088,152 @@ private fun DrawScope.drawPixelParticles(
     }
 }
 
+private fun DrawScope.drawChristmasNightSkyBackground(
+    w: Float,
+    h: Float,
+    px: Float,
+    intro: Float,
+    animFrame: Int,
+    isDark: Boolean
+) {
+    val cols = (w / px).toInt()
+    val rows = (h / px).toInt()
+    // Checkerboard twilight sky wash across upper 38% so Santa & moon pop cleanly in both Light & Dark
+    val skyDeep = if (isDark) Color(0xFF0A142E) else Color(0xFF1F3B68)
+    val skyMid = if (isDark) Color(0xFF132245) else Color(0xFF395D94)
+    val skyRows = (rows * 0.40f).roundToInt().coerceAtLeast(10)
+    for (r in 0..skyRows) {
+        val ratio = r.toFloat() / skyRows
+        val alpha = (if (isDark) 0.62f else 0.30f) * (1f - ratio * 0.85f) * intro
+        if (alpha <= 0.02f) continue
+        for (c in 0..cols) {
+            val dither = ratio < 0.45f || (c + r) % 2 == 0
+            if (dither) {
+                val col = if (ratio < 0.38f) skyDeep else skyMid
+                drawRect(col.copy(alpha = alpha), Offset(c * px, r * px), Size(px + 0.3f, px + 0.3f))
+            }
+        }
+    }
+
+    // Crisp pixel full moon in upper-right sky with subtle stepped halo
+    val moonX = w - 21 * px
+    val moonY = 5 * px
+    drawPix(moonX - 1 * px, moonY - 1 * px, px, Color(0xFFFFF8E1).copy(alpha = (if (isDark) 0.16f else 0.22f) * intro), wCells = 12, hCells = 12)
+    PixelArtSprites.fullMoonPixel.draw(this, moonX, moonY, px, alpha = (if (isDark) 0.92f else 0.85f) * intro)
+
+    // Twinkling pixel stars in upper sky band
+    val starPositions = arrayOf(
+        0.10f to 0.10f, 0.22f to 0.07f, 0.34f to 0.14f, 0.48f to 0.08f,
+        0.61f to 0.12f, 0.72f to 0.07f, 0.15f to 0.21f, 0.56f to 0.20f
+    )
+    starPositions.forEachIndexed { idx, (fx, fy) ->
+        val twinkle = if ((idx + animFrame) % 2 == 0) 0.90f else 0.42f
+        val starCol = if (idx % 3 == 0) Color(0xFFFFE082) else Color(0xFFFFFFFF)
+        drawPix(w * fx, h * fy, px, starCol.copy(alpha = twinkle * intro))
+    }
+
+    // Snowy horizon drift + pine silhouettes + cozy cabin with glowing window along bottom
+    val snowCol = if (isDark) Color(0xFFDCEEFF) else Color(0xFFFFFFFF)
+    val snowShade = Color(0xFF90CAF9)
+    for (c in 0..cols) {
+        val hill = 2 + (if (((c / 7) % 2 == 0)) 1 else 0)
+        for (k in 0 until hill) {
+            val col = if (k == hill - 1) snowCol else snowShade
+            drawRect(col.copy(alpha = (if (isDark) 0.44f else 0.68f) * intro), Offset(c * px, (rows - k) * px), Size(px + 0.3f, px + 0.3f))
+        }
+    }
+    PixelArtSprites.pineTreeSnowy.draw(this, 3 * px, h - 13 * px, px * 0.95f, alpha = (if (isDark) 0.76f else 0.68f) * intro)
+    PixelArtSprites.pineTreeSnowy.draw(this, 12 * px, h - 11 * px, px * 0.8f, alpha = (if (isDark) 0.66f else 0.58f) * intro)
+    PixelArtSprites.cozyCabin.draw(this, w - 25 * px, h - 11 * px, px * 0.95f, alpha = (if (isDark) 0.88f else 0.80f) * intro)
+    PixelArtSprites.pineTreeSnowy.draw(this, w - 12 * px, h - 13 * px, px * 0.95f, alpha = (if (isDark) 0.78f else 0.70f) * intro)
+}
+
+private fun DrawScope.drawWinterFrozenSeaBackground(
+    w: Float,
+    h: Float,
+    px: Float,
+    intro: Float,
+    elapsedSec: Float,
+    isDark: Boolean
+) {
+    val cols = (w / px).toInt()
+    val rows = (h / px).toInt()
+    // Frozen sea ice sheet spanning bottom ~11 pixel rows
+    val iceRows = 11
+    val deepSea = if (isDark) Color(0xFF0A223D) else Color(0xFF0277BD)
+    val iceMid = if (isDark) Color(0xFF285C84) else Color(0xFF81D4FA)
+    val iceLight = if (isDark) Color(0xFF64B5F6) else Color(0xFFB3E5FC)
+    val iceGlint = if (isDark) Color(0xFFE1F5FE) else Color(0xFFFFFFFF)
+
+    for (r in 0..iceRows) {
+        val ry = rows - r
+        if (ry < 0) continue
+        val col = when {
+            r <= 1 -> deepSea.copy(alpha = (if (isDark) 0.58f else 0.34f) * intro)
+            r == iceRows -> iceGlint.copy(alpha = (if (isDark) 0.54f else 0.76f) * intro)
+            r >= iceRows - 3 -> iceLight.copy(alpha = (if (isDark) 0.36f else 0.48f) * intro)
+            else -> iceMid.copy(alpha = (if (isDark) 0.34f else 0.40f) * intro)
+        }
+        for (c in 0..cols) {
+            if (r > 1 && r < iceRows - 1 && (c + r) % 7 == 0) {
+                drawRect(iceGlint.copy(alpha = 0.25f * intro), Offset(c * px, ry * px), Size(px + 0.3f, px + 0.3f))
+            } else {
+                drawRect(col, Offset(c * px, ry * px), Size(px + 0.3f, px + 0.3f))
+            }
+        }
+    }
+
+    // Stepped pixel cracks spreading across the frozen sea surface
+    val crackCol = iceGlint.copy(alpha = (if (isDark) 0.60f else 0.80f) * intro)
+    val iceTopY = h - iceRows * px
+    drawPixelLine(w * 0.22f, iceTopY + 2 * px, w * 0.34f, iceTopY + 6 * px, px, crackCol)
+    drawPixelLine(w * 0.34f, iceTopY + 6 * px, w * 0.42f, iceTopY + 4 * px, px, crackCol)
+    drawPixelLine(w * 0.52f, iceTopY + 3 * px, w * 0.61f, iceTopY + 7 * px, px, crackCol)
+
+    // Cut frozen glass circle (ice-fishing hole) carved in the right frozen sea surface
+    val holeCx = w * 0.74f
+    val holeCy = h - 5 * px
+    val waterDark = if (isDark) Color(0xFF041A2E) else Color(0xFF01579B)
+    val waterShimmer = Color(0xFF4FC3F7)
+    val rippleShift = (elapsedSec * 2.5f).toInt() % 3
+    for (dy in -3..3) {
+        for (dx in -6..6) {
+            val nd = (dx * dx) / 36f + (dy * dy) / 9f
+            if (nd <= 0.76f) {
+                val isRipple = (kotlin.math.abs(dx) + rippleShift) % 4 == 0 && dy == 0
+                drawPix(
+                    holeCx + dx * px,
+                    holeCy + dy * px,
+                    px,
+                    if (isRipple) waterShimmer.copy(alpha = 0.78f * intro) else waterDark.copy(alpha = 0.86f * intro)
+                )
+            } else if (nd <= 1.15f) {
+                // Crisp white/cyan cut-glass ice rim
+                drawPix(
+                    holeCx + dx * px,
+                    holeCy + dy * px,
+                    px,
+                    (if (dy < 0) iceGlint else iceLight).copy(alpha = 0.92f * intro)
+                )
+            }
+        }
+    }
+    // Cut circular ice slab resting cleanly beside the fishing hole
+    val slabCx = holeCx - 11 * px
+    val slabCy = h - 3 * px
+    for (dy in -1..1) {
+        for (dx in -3..3) {
+            val nd = (dx * dx) / 9f + (dy * dy) / 2.2f
+            if (nd <= 1f) {
+                drawPix(slabCx + dx * px, slabCy + dy * px, px, (if (dy < 0) iceGlint else iceLight).copy(alpha = 0.88f * intro))
+            }
+        }
+    }
+
+    // Small snow-dusted evergreen pine framing far-left bank
+    PixelArtSprites.pineTreeSnowy.draw(this, 2 * px, iceTopY - 9 * px, px * 0.85f, alpha = (if (isDark) 0.68f else 0.60f) * intro)
+}
+
 private fun DrawScope.drawPixelThemeSprites(
     spriteType: SpriteType,
     w: Float,
@@ -1064,6 +1242,7 @@ private fun DrawScope.drawPixelThemeSprites(
     intro: Float,
     elapsedSec: Float,
     animFrame: Int,
+    reduceMotion: Boolean,
     isDark: Boolean,
     rimColor: Color
 ) {
@@ -1077,26 +1256,67 @@ private fun DrawScope.drawPixelThemeSprites(
 
     when (spriteType) {
         SpriteType.SKATER_AND_KITE -> {
-            // Cute pixel ice skater gliding across bottom snow strip with sparkling dashed pixel trail
-            val sx = w * t
-            val sy = h - 13 * px
-            if (edgeAlpha > 0.02f) {
-                val trailCol = Color(0xFFB3E5FC).copy(alpha = 0.72f * edgeAlpha)
-                for (d in 1..9) {
-                    if (d % 2 == 0) {
-                        drawPix(sx - d * 2 * px, sy + 11 * px, px, trailCol)
-                    }
+            val iceTopY = h - 11 * px
+            // Animated skater gliding smoothly back & forth on the left/center frozen sea surface
+            val skateLoop = if (reduceMotion) 0.25f else (elapsedSec * 0.08f) % 2f
+            val goingRight = skateLoop <= 1f
+            val progress = if (goingRight) skateLoop else (2f - skateLoop)
+            val minX = w * 0.08f
+            val maxX = w * 0.50f
+            val sx = minX + (maxX - minX) * progress
+            val sy = iceTopY - 8 * px
+            val trailDir = if (goingRight) -1f else 1f
+            val trailCol = Color(0xFFE1F5FE).copy(alpha = 0.78f * intro)
+            for (d in 1..8) {
+                if (d % 2 == 0) {
+                    drawPix(sx + trailDir * d * 2 * px, sy + 11 * px, px, trailCol)
                 }
-                val skater = if (animFrame == 0) PixelArtSprites.skaterFrameA else PixelArtSprites.skaterFrameB
-                skater.draw(this, sx, sy, px, alpha = 0.95f * edgeAlpha)
             }
-            // Pixel kite bobbing on stepped pixel string in upper-right
-            val anchorX = w * 0.80f
+            val skater = if (animFrame == 0) PixelArtSprites.skaterFrameA else PixelArtSprites.skaterFrameB
+            skater.draw(this, sx, sy, px, alpha = 0.96f * intro, flipX = !goingRight)
+
+            // Cozy pixel ice fisher seated right beside the cut frozen glass circle with leaping fish animation
+            val holeCx = w * 0.74f
+            val holeCy = h - 5 * px
+            val fisherX = holeCx - 16 * px
+            val fisherY = iceTopY - 8 * px
+            val fishCycle = if (reduceMotion) 0.15f else (elapsedSec * 0.22f) % 1f
+            val fishJumping = fishCycle > 0.72f
+            val fisher = if (fishJumping && animFrame == 1) PixelArtSprites.iceFisherFrameB else PixelArtSprites.iceFisherFrameA
+            fisher.draw(this, fisherX, fisherY, px, alpha = 0.96f * intro)
+
+            // Crisp fishing line dipping from rod tip down into the cut glass ice hole
+            val rodTipX = fisherX + (if (fishJumping && animFrame == 1) 10 else 11) * px
+            val rodTipY = fisherY + (if (fishJumping && animFrame == 1) 3 else 7) * px
+            drawPixelLine(
+                rodTipX,
+                rodTipY,
+                holeCx,
+                holeCy,
+                px,
+                Color(0xFFFFFFFF).copy(alpha = 0.75f * intro),
+                stepEvery = 2
+            )
+
+            // Leaping pixel fish & icy splash droplets emerging from the cut frozen glass circle
+            if (fishJumping) {
+                val jumpP = ((fishCycle - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                val arc = sin(jumpP * PI.toFloat())
+                val fishX = holeCx - 3 * px
+                val fishY = holeCy - (4 + arc * 9) * px
+                PixelArtSprites.pixelFish.draw(this, fishX, fishY, px * 0.85f, alpha = 0.98f * intro)
+                val dropCol = Color(0xFF81D4FA).copy(alpha = (1f - jumpP) * 0.9f * intro)
+                drawPix(holeCx - 4 * px, holeCy - (2 + arc * 5) * px, px, dropCol)
+                drawPix(holeCx + 4 * px, holeCy - (3 + arc * 4) * px, px, dropCol)
+            }
+
+            // Pixel kite gently bobbing in upper-right sky
+            val anchorX = w * 0.82f
             val anchorY = 14 * px
-            val kiteX = w * 0.87f + sin(elapsedSec * 2.0f) * 3 * px
-            val kiteY = 3 * px + cos(elapsedSec * 1.6f) * 1.5f * px
-            drawPixelLine(anchorX, anchorY, kiteX + 4 * px, kiteY + 5 * px, px, (if (isDark) Color.White else Color(0xFF37474F)).copy(alpha = 0.45f * intro), stepEvery = 2)
-            PixelArtSprites.kiteBlue.draw(this, kiteX, kiteY, px * 0.9f, alpha = 0.95f * intro)
+            val kiteX = w * 0.88f + sin(elapsedSec * 2.0f) * 2.5f * px
+            val kiteY = 3 * px + cos(elapsedSec * 1.6f) * 1.2f * px
+            drawPixelLine(anchorX, anchorY, kiteX + 4 * px, kiteY + 5 * px, px, (if (isDark) Color.White else Color(0xFF37474F)).copy(alpha = 0.40f * intro), stepEvery = 2)
+            PixelArtSprites.kiteBlue.draw(this, kiteX, kiteY, px * 0.85f, alpha = 0.90f * intro)
         }
 
         SpriteType.BUTTERFLY_BIRD -> {
@@ -1198,6 +1418,199 @@ private fun DrawScope.drawPixelThemeSprites(
             val swingX = sin(elapsedSec * 1.9f) * 1.5f * px
             drawPixelLine(w * 0.13f, 0f, w * 0.13f + swingX, 5 * px, px, rimColor.copy(alpha = 0.65f * intro))
             PixelArtSprites.fanousLantern.draw(this, w * 0.13f - 3 * px + swingX, 4 * px, px, alpha = 0.96f * intro)
+        }
+
+        SpriteType.GANESH_IDOL -> {
+            // Centered sacred pixel-art Lord Ganesha idol with golden prabhavali halo & flanking diyas
+            val idolPx = px * 1.45f
+            val idolW = PixelArtSprites.ganeshIdol.widthPx * idolPx
+            val idolH = PixelArtSprites.ganeshIdol.heightPx * idolPx
+            val cx = w * 0.5f
+            val cy = h * 0.48f
+            val glowPulse = if (reduceMotion) 0.24f else 0.20f + 0.06f * sin(elapsedSec * 2.2f)
+            // Stepped golden pixel prabhavali halo ring behind idol
+            val haloR = 14
+            val haloBase = Color(0xFFFFCA28).copy(alpha = glowPulse * intro)
+            for (dy in -haloR..haloR) {
+                for (dx in -haloR..haloR) {
+                    val d2 = dx * dx + dy * dy
+                    if (d2 in 105..196 && (dx + dy) % 2 == 0) {
+                        drawPix(cx + dx * px, cy + dy * px, px, haloBase)
+                    } else if (d2 < 105 && (dx + dy) % 3 == 0) {
+                        drawPix(cx + dx * px, cy + dy * px, px, Color(0xFFFFE082).copy(alpha = glowPulse * 0.45f * intro))
+                    }
+                }
+            }
+            val idolAlpha = (if (isDark) 0.54f else 0.44f) * intro
+            PixelArtSprites.ganeshIdol.draw(this, cx - idolW * 0.5f, cy - idolH * 0.5f, idolPx, alpha = idolAlpha)
+
+            // Flanking flickering pixel diyas grounding the scene on left & right bottom
+            val leftDiya = if (animFrame == 0) PixelArtSprites.diyaFrameA else PixelArtSprites.diyaFrameB
+            val rightDiya = if (animFrame == 1) PixelArtSprites.diyaFrameA else PixelArtSprites.diyaFrameB
+            leftDiya.draw(this, w * 0.10f, h - 10 * px, px, alpha = 0.94f * intro)
+            rightDiya.draw(this, w * 0.80f, h - 10 * px, px, alpha = 0.94f * intro)
+        }
+
+        SpriteType.SHIVA_IDOL -> {
+            // Centered serene pixel-art Lord Shiva idol with indigo-silver cosmic halo & Trishul
+            val idolPx = px * 1.48f
+            val idolW = PixelArtSprites.shivaIdol.widthPx * idolPx
+            val idolH = PixelArtSprites.shivaIdol.heightPx * idolPx
+            val cx = w * 0.5f
+            val cy = h * 0.48f
+            val glowPulse = if (reduceMotion) 0.24f else 0.20f + 0.07f * sin(elapsedSec * 1.8f)
+            val haloR = 14
+            val auraCol = Color(0xFF7986CB).copy(alpha = glowPulse * intro)
+            val silverCol = Color(0xFFE8EAF6).copy(alpha = glowPulse * 0.65f * intro)
+            for (dy in -haloR..haloR) {
+                for (dx in -haloR..haloR) {
+                    val d2 = dx * dx + dy * dy
+                    if (d2 in 120..196 && (dx + dy) % 2 == 0) {
+                        drawPix(cx + dx * px, cy + dy * px, px, silverCol)
+                    } else if (d2 < 120 && (dx + dy) % 3 == 0) {
+                        drawPix(cx + dx * px, cy + dy * px, px, auraCol)
+                    }
+                }
+            }
+            val idolAlpha = (if (isDark) 0.56f else 0.46f) * intro
+            PixelArtSprites.shivaIdol.draw(this, cx - idolW * 0.5f, cy - idolH * 0.5f, idolPx, alpha = idolAlpha)
+
+            // Flanking golden sacred stars & lotus flowers
+            val starA = if (animFrame == 0) 0.90f else 0.50f
+            PixelArtSprites.starGold.draw(this, w * 0.14f, h * 0.22f, px * 0.85f, alpha = starA * intro)
+            PixelArtSprites.blossomPink.draw(this, w * 0.80f, h - 9 * px, px, alpha = 0.78f * intro, colorOverride = Color(0xFF9FA8DA).copy(alpha = 0.82f * intro))
+        }
+
+        SpriteType.SANTA_SLEIGH -> {
+            // Flying pixel-art Santa Claus sleigh pulled by 2 animated galloping reindeer (lead Rudolph!)
+            val sp = px * 0.95f
+            val sleighX = if (reduceMotion) w * 0.18f else (w * t) - 10 * sp
+            val bob = if (reduceMotion) 0f else sin(elapsedSec * 2.6f) * 1.4f * px
+            val sleighY = 7 * px + bob
+            val alpha = if (reduceMotion) 0.96f * intro else edgeAlpha
+
+            if (alpha > 0.02f) {
+                // Magic golden & white pixel stardust trail behind Santa's sleigh
+                val goldCol = Color(0xFFFFE082).copy(alpha = 0.82f * alpha)
+                val whiteCol = Color(0xFFFFFFFF).copy(alpha = 0.72f * alpha)
+                for (d in 1..8) {
+                    val tx = sleighX - d * 2.4f * sp
+                    val ty = sleighY + 7 * sp + (if (d % 2 == 0) -sp else sp)
+                    drawPix(tx, ty, px, if (d % 2 == 0) goldCol else whiteCol)
+                }
+
+                // Santa in red-and-gold sleigh packed with gifts
+                PixelArtSprites.santaSleigh.draw(this, sleighX, sleighY, sp, alpha = alpha)
+
+                // Golden pixel reins connecting sleigh to reindeer team
+                val deer1X = sleighX + 18 * sp
+                val deer1Y = sleighY + 2 * sp + (if (animFrame == 0) 0f else -0.6f * sp)
+                val deer2X = deer1X + 13 * sp
+                val deer2Y = sleighY + 1 * sp + (if (animFrame == 1) 0f else -0.6f * sp)
+                val reinCol = Color(0xFFFFCA28).copy(alpha = 0.80f * alpha)
+                drawPixelLine(sleighX + 15 * sp, sleighY + 6 * sp, deer1X + 7 * sp, deer1Y + 4 * sp, px, reinCol, stepEvery = 2)
+                drawPixelLine(deer1X + 9 * sp, deer1Y + 4 * sp, deer2X + 7 * sp, deer2Y + 4 * sp, px, reinCol, stepEvery = 2)
+
+                // Galloping reindeer + lead Rudolph with glowing red nose!
+                val deer1 = if (animFrame == 0) PixelArtSprites.reindeerFrameA else PixelArtSprites.reindeerFrameB
+                val rudolph = if (animFrame == 1) PixelArtSprites.rudolphFrameA else PixelArtSprites.rudolphFrameB
+                deer1.draw(this, deer1X, deer1Y, sp, alpha = alpha)
+                rudolph.draw(this, deer2X, deer2Y, sp, alpha = alpha)
+
+                // Subtle red pixel nose glow around Rudolph
+                drawPix(deer2X + 11 * sp, deer2Y + 2 * sp, px, Color(0xFFFF5252).copy(alpha = 0.45f * alpha))
+            }
+
+            // Bottom snowy yard: 3 adorable pixel members building a pixel snowman (⛄) & playing!
+            val groundY = h - 3 * px
+            val buildCycle = if (reduceMotion) 0.9f else (elapsedSec * 0.11f) % 1f
+            val snowmanSprite = when {
+                buildCycle < 0.30f -> PixelArtSprites.snowmanStage1
+                buildCycle < 0.62f -> PixelArtSprites.snowmanStage2
+                else -> PixelArtSprites.snowmanFull
+            }
+            val smPx = px * 0.96f
+            val smX = w * 0.46f
+            val smY = groundY - snowmanSprite.heightPx * smPx
+            drawOval(
+                color = Color(0xFF0A1E33).copy(alpha = 0.25f * intro),
+                topLeft = Offset(smX - 1 * px, groundY - 1 * px),
+                size = Size(12 * px, 2.5f * px)
+            )
+            snowmanSprite.draw(this, smX, smY, smPx, alpha = 0.96f * intro)
+
+            // 3 tiny pixel kids building & playing playfully around the snowman
+            val kidPx = px * 0.95f
+            val hop0 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.2f)) * 2.2f * kidPx
+            val hop1 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.8f + 1.4f)) * 2.0f * kidPx
+            val hop2 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.3f + 2.7f)) * 2.4f * kidPx
+            val pushSway = if (reduceMotion) 0f else sin(elapsedSec * 2.0f) * 3.5f * px
+
+            val k1x = w * 0.30f + pushSway
+            val k2x = w * 0.39f
+            val k3x = w * 0.59f
+            PixelArtSprites.miniKidCreamRed.draw(this, k1x, groundY - 8 * kidPx - hop0, kidPx, alpha = 0.95f * intro)
+            PixelArtSprites.miniKidCreamBlue.draw(this, k2x, groundY - 8 * kidPx - hop1, kidPx, alpha = 0.95f * intro)
+            PixelArtSprites.miniKidBrownGreen.draw(this, k3x, groundY - 8 * kidPx - hop2, kidPx, alpha = 0.95f * intro, flipX = true)
+
+            // Playful tossed snowball arc between left & right kids once snowman is built!
+            if (buildCycle >= 0.58f && !reduceMotion) {
+                val tossP = (elapsedSec * 1.1f) % 1f
+                val ballX = k1x + (k3x - k1x) * tossP + 4 * kidPx
+                val ballY = groundY - 6 * kidPx - sin(tossP * PI.toFloat()) * 11 * kidPx
+                drawCircle(Color.White.copy(alpha = 0.92f * intro), radius = px * 0.95f, center = Offset(ballX, ballY))
+            }
+        }
+
+        SpriteType.DEVELOPER_BIRTHDAY -> {
+            // Festive August 1st Developer Birthday celebration: cake, balloons, laptop badge, fireworks & 3 cheering kids!
+            val cakePx = px * 1.18f
+            val cake = if (animFrame == 0) PixelArtSprites.birthdayCakeFrameA else PixelArtSprites.birthdayCakeFrameB
+            val cakeX = w * 0.5f - (cake.widthPx * cakePx) * 0.5f
+            val cakeY = h - 12 * px
+            drawCircle(
+                color = Color(0xFFFFCA28).copy(alpha = (if (reduceMotion) 0.22f else 0.16f + 0.08f * sin(elapsedSec * 4.5f)) * intro),
+                radius = 9 * px,
+                center = Offset(w * 0.5f, cakeY + 2 * px)
+            )
+            cake.draw(this, cakeX, cakeY, cakePx, alpha = 0.96f * intro)
+
+            // 4 floating bobbing colorful pixel party balloons flanking left & right
+            val bob1 = if (reduceMotion) 0f else sin(elapsedSec * 2.1f) * 2.2f * px
+            val bob2 = if (reduceMotion) 0f else cos(elapsedSec * 1.9f + 1f) * 2.2f * px
+            val bob3 = if (reduceMotion) 0f else sin(elapsedSec * 2.3f + 2f) * 2.0f * px
+            val bob4 = if (reduceMotion) 0f else cos(elapsedSec * 2.0f + 0.5f) * 2.0f * px
+            PixelArtSprites.balloonRed.draw(this, w * 0.06f, h * 0.20f + bob1, px * 0.95f, alpha = 0.92f * intro)
+            PixelArtSprites.balloonGold.draw(this, w * 0.14f, h * 0.12f + bob2, px * 0.90f, alpha = 0.90f * intro)
+            PixelArtSprites.balloonCyan.draw(this, w * 0.84f, h * 0.14f + bob3, px * 0.92f, alpha = 0.92f * intro)
+            PixelArtSprites.balloonPink.draw(this, w * 0.90f, h * 0.28f + bob4, px * 0.88f, alpha = 0.90f * intro)
+
+            // Crisp developer laptop code badge bobbing softly in upper-left near balloons
+            val lapBob = if (reduceMotion) 0f else sin(elapsedSec * 2.4f) * 1.3f * px
+            PixelArtSprites.codeLaptopBadge.draw(this, w * 0.20f, 6 * px + lapBob, px * 0.92f, alpha = 0.94f * intro)
+
+            // 3 joyful pixel kids hopping playfully around the birthday cake
+            val kp = px * 0.98f
+            val h0 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.0f)) * 2.5f * kp
+            val h1 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.4f + 1.2f)) * 2.5f * kp
+            val h2 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.8f + 2.4f)) * 2.5f * kp
+            PixelArtSprites.miniKidCreamRed.draw(this, w * 0.28f, h - 10 * kp - h0, kp, alpha = 0.95f * intro)
+            PixelArtSprites.miniKidCreamBlue.draw(this, w * 0.65f, h - 10 * kp - h1, kp, alpha = 0.95f * intro, flipX = true)
+            PixelArtSprites.miniKidBrownGreen.draw(this, w * 0.74f, h - 9 * kp - h2, kp, alpha = 0.95f * intro, flipX = true)
+
+            // Upper-right golden sparkle firework burst
+            val fwCycle = if (reduceMotion) 0.45f else (elapsedSec * 0.58f) % 1f
+            val fwAlpha = (1f - fwCycle * 0.8f) * intro
+            val fwR = (1.5f + fwCycle * 6.5f) * px
+            val fwCx = w * 0.78f
+            val fwCy = 9 * px
+            for (k in 0 until 8) {
+                val a = k * (PI.toFloat() / 4f)
+                val fx = fwCx + cos(a) * fwR
+                val fy = fwCy + sin(a) * fwR
+                val fc = if (k % 2 == 0) Color(0xFFFFCA28) else Color(0xFFF48FB1)
+                drawRect(fc.copy(alpha = fwAlpha), Offset(fx, fy), Size(px * 0.95f, px * 0.95f))
+            }
         }
 
         SpriteType.NONE -> Unit
