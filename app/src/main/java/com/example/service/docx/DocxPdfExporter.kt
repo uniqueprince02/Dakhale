@@ -132,17 +132,23 @@ object DocxPdfExporter {
                         isolatePageAndMeasureHeight(wv, spec.index, nominalCssW, nominalCssH)
                     }
 
-                    val sliceCount = if (actualCssH <= nominalCssH + 6f) {
+                    val shouldFitToSinglePage = actualCssH > nominalCssH + 2f && actualCssH <= nominalCssH * 1.65f
+                    val fitScale = if (shouldFitToSinglePage) {
+                        (nominalCssH / actualCssH).coerceIn(0.60f, 0.999f)
+                    } else {
+                        1f
+                    }
+                    val sliceCount = if (actualCssH <= nominalCssH + 6f || shouldFitToSinglePage) {
                         1
                     } else {
                         ceil(actualCssH / nominalCssH).toInt().coerceIn(1, 30)
                     }
 
                     for (sliceIdx in 0 until sliceCount) {
-                        val sliceTopCss = sliceIdx * nominalCssH
+                        val sliceTopCss = if (shouldFitToSinglePage) 0f else sliceIdx * nominalCssH
                         val bmp = withContext(Dispatchers.Main.immediate) {
                             val wv = checkNotNull(webView)
-                            applySliceOffsetAndWaitForFrame(wv, sliceTopCss)
+                            applySliceOffsetAndWaitForFrame(wv, sliceTopCss, fitScale)
                             val targetBmp = Bitmap.createBitmap(viewW, viewH, Bitmap.Config.ARGB_8888)
                             val bmpCanvas = Canvas(targetBmp)
                             bmpCanvas.drawColor(Color.WHITE)
@@ -403,11 +409,14 @@ object DocxPdfExporter {
                         }
                         var wrap = document.querySelector('.page-wrap');
                         if (wrap) {
-                            wrap.style.transform = 'translateY(0px)';
+                            wrap.style.transformOrigin = 'top center';
+                            wrap.style.transform = 'translateY(0px) scale(1)';
                             wrap.style.width = Math.round($nominalCssW) + 'px';
                         }
                         window.scrollTo(0, 0);
                         if (!target) return String($nominalCssH);
+                        // Force synchronous reflow so scrollHeight matches this page's true rendered height
+                        void target.offsetHeight;
                         var h = Math.max(target.scrollHeight || 0, target.getBoundingClientRect().height || 0, $nominalCssH);
                         return String(h);
                     })();
@@ -421,7 +430,8 @@ object DocxPdfExporter {
 
     private suspend fun applySliceOffsetAndWaitForFrame(
         webView: WebView,
-        sliceTopCss: Float
+        sliceTopCss: Float,
+        fitScale: Float = 1f
     ) {
         runCatching {
             withTimeout(JS_TIMEOUT_MS) {
@@ -429,18 +439,35 @@ object DocxPdfExporter {
                     webView,
                     """
                     (function(){
+                        window.__dakhaleFrameReady = false;
                         var wrap = document.querySelector('.page-wrap');
                         if (wrap) {
-                            wrap.style.transform = 'translateY(' + (-$sliceTopCss) + 'px)';
+                            wrap.style.transformOrigin = 'top center';
+                            if ($fitScale < 0.999) {
+                                wrap.style.transform = 'scale($fitScale)';
+                            } else {
+                                wrap.style.transform = 'translateY(' + (-$sliceTopCss) + 'px)';
+                            }
                         }
                         window.scrollTo(0, 0);
+                        requestAnimationFrame(function(){
+                            requestAnimationFrame(function(){
+                                window.__dakhaleFrameReady = true;
+                            });
+                        });
                         return 'ok';
                     })();
                     """.trimIndent()
                 )
+                val deadline = System.currentTimeMillis() + 600L
+                while (System.currentTimeMillis() < deadline) {
+                    val ready = evalJsString(webView, "String(window.__dakhaleFrameReady === true)")
+                    if (ready.trim('"', ' ') == "true") break
+                    awaitMainDelay(24L)
+                }
             }
         }
-        awaitVisualCommit(webView, 75L)
+        awaitVisualCommit(webView, 70L)
     }
 
     private suspend fun evalJsString(webView: WebView, script: String): String =

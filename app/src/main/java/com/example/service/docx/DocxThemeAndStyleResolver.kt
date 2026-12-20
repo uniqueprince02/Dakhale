@@ -388,7 +388,11 @@ internal object DocxThemeAndStyleResolver {
         val italic = attrBool(rPr?.let { findFirstChild(it, "w:i") })
         val uEl = rPr?.let { findFirstChild(it, "w:u") }
         val uVal = uEl?.getAttribute("w:val")?.trim()
-        val underline = uVal?.let { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val underline = when {
+            uEl == null -> null
+            uVal.isNullOrEmpty() -> true
+            else -> !uVal.equals("none", ignoreCase = true)
+        }
         val underlineColor = uEl?.let { resolveColorElement(it, theme) }
         val strike = attrBool(rPr?.let { findFirstChild(it, "w:strike") })
         val dstrike = attrBool(rPr?.let { findFirstChild(it, "w:dstrike") })

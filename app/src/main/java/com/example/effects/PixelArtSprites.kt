@@ -846,31 +846,36 @@ internal object PixelArtSprites {
             'O' to Color(0xFF162133),
             'H' to hat,
             'W' to Color(0xFFFFFFFF),
+            'I' to Color(0xFF90CAF9),
             'S' to Color(0xFFFFD1B3),
             'C' to coat,
             'R' to scarf
         )
+        // Frame A: graceful forward-leaning glide with back leg extended in push-off arc + gleaming skate blades
         val fA = PixelSprite.compile(
             listOf(
-                "...HHW..",
-                "..HHHH..",
-                "..SSSS..",
-                ".RRCCCO.",
-                "R.OCCCO.",
-                "..O..O..",
-                ".WO...W."
+                ".....HHW..",
+                "....HHHH..",
+                "....SSSH..",
+                "RRRRCCCCO.",
+                ".R.OCCCC..",
+                "..OO..O...",
+                ".O...O....",
+                "WWW.IWWW.."
             ),
             pal
         )
+        // Frame B: low crouched speed-glide pose with tucked knees, flowing scarf & dual parallel blades
         val fB = PixelSprite.compile(
             listOf(
-                "...HHW..",
-                "..HHHH..",
-                "..SSSS..",
-                "R.RCCCO.",
-                "..OCCCO.",
-                "...OO...",
-                "..W..OW."
+                "..........",
+                ".....HHW..",
+                "....HHHH..",
+                ".RR.SSSH..",
+                "R.RRCCCCO.",
+                "...OCCC...",
+                "..OO..OO..",
+                ".IWWW.IWW."
             ),
             pal
         )
@@ -1089,27 +1094,27 @@ internal object PixelArtSprites {
         )
         val fA = PixelSprite.compile(
             listOf(
-                "..HHH.....",
-                ".HHWWH....",
-                "..SSSH....",
-                ".OJLJOK...",
-                ".OJJJTK...",
-                ".OOWO.K...",
-                "..O..O.KK.",
-                ".WO..OW..."
+                "...HHH.....",
+                "..HHWWH....",
+                "...SSSH....",
+                ".OJLJJOK...",
+                ".OJJJTTK...",
+                "..OOWO..K..",
+                ".O...O..KK.",
+                "WWW.WWW...."
             ),
             pal
         )
         val fB = PixelSprite.compile(
             listOf(
-                "..HHH.....",
-                ".HHWWH....",
-                "..SSSH....",
-                ".OJLJOK...",
-                ".OJJJTK...",
-                ".OOWO..K..",
-                "...O.O.KK.",
-                "..W..OW..."
+                "...........",
+                "...HHH.....",
+                "..HHWWH....",
+                "..OSSSH....",
+                ".OJLJJOK...",
+                "..OJJJTKK..",
+                "..O..OO.KK.",
+                ".WWW.WWW..."
             ),
             pal
         )

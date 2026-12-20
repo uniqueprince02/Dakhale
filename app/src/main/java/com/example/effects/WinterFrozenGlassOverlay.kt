@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,6 +54,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -414,13 +416,21 @@ private fun DrawScope.drawMemberTrail(
     w: Float,
     h: Float,
     alpha: Float,
-    tint: Color = Color(0xFFE1F5FE)
+    tint: Color = Color(0xFFE1F5FE),
+    bladeSeparationDp: Float = 2.1f
 ) {
     val count = ctrl.trailCount[memberIdx]
     if (count < 2) return
     val cap = ctrl.trailCapacity
     val base = memberIdx * cap
     val oldest = (ctrl.trailHead[memberIdx] - count + cap) % cap
+    val halfSep = bladeSeparationDp.dp.toPx() * 0.5f
+    val outerW = 1.45.dp.toPx()
+    val coreW = 0.8.dp.toPx()
+    var lastPx = 0f
+    var lastPy = 0f
+    var hasLast = false
+
     for (k in 0 until count - 1) {
         val i0 = (oldest + k) % cap
         val i1 = (oldest + k + 1) % cap
@@ -428,21 +438,51 @@ private fun DrawScope.drawMemberTrail(
         val y0 = ctrl.trailY[base + i0] * h
         val x1 = ctrl.trailX[base + i1] * w
         val y1 = ctrl.trailY[base + i1] * h
-        // Skip wrap-around jumps between scenes
-        if (abs(x1 - x0) > w * 0.22f || abs(y1 - y0) > h * 0.22f) continue
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val segLen = hypot(dx, dy)
+        // Skip wrap-around jumps between scenes or stationary duplicates
+        if (segLen < 0.35f || abs(dx) > w * 0.22f || abs(dy) > h * 0.22f) continue
+
+        // Normal perpendicular vector creates 2 parallel skate-blade carve lines moving behind each member
+        val nx = -dy / segLen
+        val ny = dx / segLen
         val frac = (k + 1).toFloat() / count
         val segAlpha = frac * frac * alpha
-        drawLine(
-            color = tint.copy(alpha = 0.52f * segAlpha),
-            start = Offset(x0, y0),
-            end = Offset(x1, y1),
-            strokeWidth = 2.0.dp.toPx()
+        val shimmerWobble = sin(k * 0.9f + memberIdx * 1.4f) * (halfSep * 0.14f)
+        val sep = halfSep + shimmerWobble
+
+        val l0 = Offset(x0 + nx * sep, y0 + ny * sep)
+        val l1 = Offset(x1 + nx * sep, y1 + ny * sep)
+        val r0 = Offset(x0 - nx * sep, y0 - ny * sep)
+        val r1 = Offset(x1 - nx * sep, y1 - ny * sep)
+
+        // Outer frosty etched groove (both parallel blades)
+        drawLine(color = tint.copy(alpha = 0.52f * segAlpha), start = l0, end = l1, strokeWidth = outerW)
+        drawLine(color = tint.copy(alpha = 0.52f * segAlpha), start = r0, end = r1, strokeWidth = outerW)
+        // Crisp bright ice blade core highlight (both parallel blades)
+        drawLine(color = Color.White.copy(alpha = 0.86f * segAlpha), start = l0, end = l1, strokeWidth = coreW)
+        drawLine(color = Color.White.copy(alpha = 0.86f * segAlpha), start = r0, end = r1, strokeWidth = coreW)
+
+        lastPx = x1
+        lastPy = y1
+        hasLast = true
+    }
+
+    // Tiny glittering ice-shaving spray right behind the moving blades
+    if (hasLast && hypot(ctrl.memberVx[memberIdx], ctrl.memberVy[memberIdx]) > 0.04f) {
+        val spSize = 1.2.dp.toPx()
+        val dirSign = if (ctrl.memberFacingLeft[memberIdx]) 1f else -1f
+        val shimmer = 0.55f + 0.45f * sin(ctrl.totalElapsedSec * 16f + memberIdx * 2.2f)
+        drawRect(
+            color = Color.White.copy(alpha = 0.78f * shimmer * alpha),
+            topLeft = Offset(lastPx + dirSign * 3.dp.toPx(), lastPy - 1.5.dp.toPx()),
+            size = Size(spSize, spSize)
         )
-        drawLine(
-            color = Color.White.copy(alpha = 0.78f * segAlpha),
-            start = Offset(x0, y0),
-            end = Offset(x1, y1),
-            strokeWidth = 0.9.dp.toPx()
+        drawRect(
+            color = tint.copy(alpha = 0.65f * (1f - shimmer * 0.4f) * alpha),
+            topLeft = Offset(lastPx + dirSign * 5.dp.toPx(), lastPy + 0.6.dp.toPx()),
+            size = Size(spSize * 0.9f, spSize * 0.9f)
         )
     }
 }
@@ -476,26 +516,38 @@ private fun DrawScope.drawControlledSkaters(
     elapsedSec: Float,
     alpha: Float
 ) {
-    val sp = px * 1.15f
+    val sp = px * 1.18f
     for (idx in 0..2) {
-        drawMemberTrail(idx, ctrl, w, h, alpha)
+        // 2 crisp parallel ice-blade carve lines moving behind every skater
+        drawMemberTrail(idx, ctrl, w, h, alpha, bladeSeparationDp = 2.6f)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
         if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
         drawOval(
-            color = Color(0xFF0A1E33).copy(alpha = 0.34f * alpha),
-            topLeft = Offset(cx - 4.5f * sp, cy - 1.2f * sp),
-            size = Size(9f * sp, 2.8f * sp)
+            color = Color(0xFF0A1E33).copy(alpha = 0.32f * alpha),
+            topLeft = Offset(cx - 5.2f * sp, cy - 1.0f * sp),
+            size = Size(10.4f * sp, 2.5f * sp)
         )
         val pair = when (idx) {
             0 -> PixelArtSprites.miniSkaterCream
             1 -> PixelArtSprites.miniSkaterBlue
             else -> PixelArtSprites.miniSkaterBrown
         }
-        val stride = if (ctrl.scareActive) ((elapsedSec * 14f).toInt() + idx) and 1 else (animFrame + idx) and 1
-        val sprite = if (stride == 0) pair.first else pair.second
-        sprite.draw(this, cx - 4 * sp, cy - 7 * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
-        drawPanicMarkerIfScared(cx, cy - 7 * sp, px, elapsedSec, idx, ctrl.scareActive, alpha)
+        // Long graceful glide hold instead of rapid walking leg flipping
+        val glidePose = if (ctrl.scareActive) {
+            ((elapsedSec * 13f).toInt() + idx) and 1
+        } else {
+            ((elapsedSec * 1.45f).toInt() + idx) and 1
+        }
+        val sprite = if (glidePose == 0) pair.first else pair.second
+        val baseLean = if (ctrl.memberFacingLeft[idx]) -10f else 10f
+        val carveSway = sin(elapsedSec * 2.3f + idx * 1.7f) * 3.5f
+        val skateTilt = (baseLean + carveSway).coerceIn(-16f, 16f)
+        val glideBob = sin(elapsedSec * 2.8f + idx * 1.4f) * 0.55f * sp
+        rotate(degrees = skateTilt, pivot = Offset(cx, cy)) {
+            sprite.draw(this, cx - 5 * sp, cy - 8 * sp + glideBob, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
+        }
+        drawPanicMarkerIfScared(cx, cy - 8 * sp, px, elapsedSec, idx, ctrl.scareActive, alpha)
     }
 }
 
@@ -520,17 +572,22 @@ private fun DrawScope.drawControlledKiteKids(
     )
     val stringCol = Color.White.copy(alpha = 0.78f * alpha)
     for (i in 0..2) {
+        // Every moving member glides on 2 parallel skate lines across the frozen card
+        drawMemberTrail(i, ctrl, w, h, alpha * 0.85f, bladeSeparationDp = 2.2f)
         val kx = ctrl.memberX[i] * w
         val baseY = ctrl.memberY[i] * h
         if (kx < -20 * sp || kx > w + 20 * sp || baseY < -20 * sp || baseY > h + 20 * sp) continue
-        val hopSpeed = if (ctrl.scareActive) 16f else 6.5f
-        val hop = abs(sin(elapsedSec * hopSpeed + i * 1.7f)) * (if (ctrl.scareActive) 2.5f else 1.6f) * sp
-        val ky = baseY - hop
+        val glideBob = if (ctrl.scareActive) {
+            abs(sin(elapsedSec * 14f + i * 1.7f)) * 1.8f * sp
+        } else {
+            sin(elapsedSec * 2.5f + i * 1.6f) * 0.55f * sp
+        }
+        val ky = baseY - glideBob
 
         drawOval(
-            color = Color(0xFF0A1E33).copy(alpha = 0.32f * alpha),
-            topLeft = Offset(kx - 4 * sp, baseY + 1 * sp),
-            size = Size(9f * sp, 2.8f * sp)
+            color = Color(0xFF0A1E33).copy(alpha = 0.30f * alpha),
+            topLeft = Offset(kx - 4.5f * sp, baseY + 0.6f * sp),
+            size = Size(9.4f * sp, 2.4f * sp)
         )
         // Kites stream behind while fleeing or soar calmly overhead!
         if (!ctrl.scareActive) {
@@ -544,7 +601,10 @@ private fun DrawScope.drawControlledKiteKids(
             )
             kites[i].draw(this, kiteX, kiteY, sp * 0.92f, alpha = alpha)
         }
-        sprites[i].draw(this, kx - 4 * sp, ky - 7 * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
+        val leanDeg = (ctrl.memberVx[i] * 55f).coerceIn(-12f, 12f)
+        rotate(degrees = leanDeg, pivot = Offset(kx, baseY)) {
+            sprites[i].draw(this, kx - 4 * sp, ky - 7 * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
+        }
         drawPanicMarkerIfScared(kx, ky - 7 * sp, px, elapsedSec, i, ctrl.scareActive, alpha)
     }
 }
@@ -619,24 +679,28 @@ private fun DrawScope.drawControlledIglooBuilders(
         PixelArtSprites.miniKidBrownGreen
     )
     for (idx in 0..2) {
+        drawMemberTrail(idx, ctrl, w, h, alpha * 0.78f, bladeSeparationDp = 2.0f)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
         if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
         val scared = ctrl.shortSceneScared[idx]
-        val carryCycle = (elapsedSec * 0.62f + idx * 0.37f) % 1f
+        val carryCycle = (elapsedSec * 0.56f + idx * 0.37f) % 1f
         val celebrate = buildFrac >= 0.95f && !scared
-        val hop = when {
-            scared -> abs(sin(elapsedSec * 15f + idx)) * 2.4f * sp
-            celebrate -> abs(sin(elapsedSec * 7.5f + idx * 1.4f)) * 2.6f * sp
-            else -> abs(sin(elapsedSec * 8f + idx)) * 0.8f * sp
+        val glideBob = when {
+            scared -> abs(sin(elapsedSec * 14f + idx)) * 1.8f * sp
+            celebrate -> sin(elapsedSec * 3.8f + idx * 1.4f) * 1.0f * sp
+            else -> sin(elapsedSec * 2.6f + idx) * 0.45f * sp
         }
-        val by = cy - 8 * sp - hop
+        val by = cy - 8 * sp - glideBob
         val carryingBlock = !celebrate && !scared && carryCycle >= 0.5f
 
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.32f * alpha), Offset(cx - 4 * sp, cy - 1.2f * sp), Size(8.5f * sp, 2.5f * sp))
-        sprites[idx].draw(this, cx - 4 * sp, by, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
-        if (carryingBlock) {
-            PixelArtSprites.iceBlockCarry.draw(this, cx - 3 * sp, by - 3.6f * sp, sp * 0.92f, alpha = alpha)
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.30f * alpha), Offset(cx - 4.4f * sp, cy - 1.1f * sp), Size(9.0f * sp, 2.4f * sp))
+        val leanDeg = (ctrl.memberVx[idx] * 55f).coerceIn(-12f, 12f)
+        rotate(degrees = leanDeg, pivot = Offset(cx, cy)) {
+            sprites[idx].draw(this, cx - 4 * sp, by, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
+            if (carryingBlock) {
+                PixelArtSprites.iceBlockCarry.draw(this, cx - 3 * sp, by - 3.6f * sp, sp * 0.92f, alpha = alpha)
+            }
         }
         drawPanicMarkerIfScared(cx, by, px, elapsedSec, idx, scared, alpha)
     }
@@ -714,8 +778,10 @@ private fun DrawScope.drawControlledIceFishing(
     val fishCycle = ((p - 0.36f) / 0.46f).coerceIn(0f, 1f)
     val fishJumping = !scared && p in 0.48f..0.82f
 
+    drawMemberTrail(0, ctrl, w, h, alpha * 0.80f, bladeSeparationDp = 2.0f)
+
     if (fisherCx > -20 * sp && fisherCx < w + 20 * sp && fisherCy > -20 * sp && fisherCy < h + 20 * sp) {
-        val hop = if (scared) abs(sin(elapsedSec * 16f)) * 2.5f * sp else 0f
+        val hop = if (scared) abs(sin(elapsedSec * 14f)) * 1.8f * sp else 0f
         val drawX = fisherCx - 5.5f * sp
         val drawY = fisherCy - 9f * sp - hop
         drawOval(Color(0xFF0A1E33).copy(alpha = 0.34f * alpha), Offset(drawX, fisherCy + 1.5f * sp), Size(11f * sp, 2.8f * sp))
@@ -726,7 +792,12 @@ private fun DrawScope.drawControlledIceFishing(
         } else {
             PixelArtSprites.iceFisherFrameA
         }
-        sprite.draw(this, drawX, drawY, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[0])
+        val leanDeg = if (scared || abs(ctrl.memberVx[0]) > 0.03f) {
+            (ctrl.memberVx[0] * 48f).coerceIn(-12f, 12f)
+        } else 0f
+        rotate(degrees = leanDeg, pivot = Offset(fisherCx, fisherCy)) {
+            sprite.draw(this, drawX, drawY, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[0])
+        }
         if (!scared && p in 0.22f..0.88f) {
             val rodTipX = if (side > 0f) drawX + 10.5f * sp else drawX + 0.5f * sp
             val rodTipY = drawY + (if (fishJumping && animFrame == 1) 3 else 7) * sp
@@ -791,10 +862,10 @@ private fun DrawScope.drawControlledIceHockey(
         drawRect(Color(0xFF42A5F5).copy(alpha = 0.95f * alpha), Offset(rinkMidX + 2.5f * px + b * pipGap, h * 0.12f), Size(pipSize, pipSize * 1.4f))
     }
 
-    // Fading skate trails behind all 6 players
+    // 2-line parallel fading skate tracks behind all 6 hockey players
     for (i in 0..5) {
         val tint = if (i < 3) Color(0xFFFFCDD2) else Color(0xFFBBDEFB)
-        drawMemberTrail(i, ctrl, w, h, alpha * 0.72f, tint = tint)
+        drawMemberTrail(i, ctrl, w, h, alpha * 0.80f, tint = tint, bladeSeparationDp = 2.1f)
     }
 
     // Sliding black hockey puck with soft halo so it stays crisp against frosted glass
@@ -803,24 +874,34 @@ private fun DrawScope.drawControlledIceHockey(
     drawCircle(Color.White.copy(alpha = 0.45f * alpha), radius = px * 2.0f, center = Offset(puckPxX, puckPxY))
     drawOval(Color(0xFF101820).copy(alpha = 0.96f * alpha), Offset(puckPxX - 1.5f * px, puckPxY - px), Size(3.0f * px, 2.0f * px))
 
-    // Draw all 6 hockey players (0..2 = Team Red, 3..5 = Team Blue)
+    // Draw all 6 hockey players (0..2 = Team Red, 3..5 = Team Blue) with gliding skate lean
     for (i in 0..5) {
         val cx = ctrl.memberX[i] * w
         val cy = ctrl.memberY[i] * h
         if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.34f * alpha), Offset(cx - 4.8f * sp, cy - 1.0f * sp), Size(9.6f * sp, 2.6f * sp))
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.32f * alpha), Offset(cx - 5.0f * sp, cy - 1.0f * sp), Size(10.0f * sp, 2.5f * sp))
         val pair = if (i < 3) PixelArtSprites.hockeyRed else PixelArtSprites.hockeyBlue
-        val stride = if (ctrl.scareActive) ((elapsedSec * 14f).toInt() + i) and 1 else (animFrame + i) and 1
-        val sprite = if (stride == 0) pair.first else pair.second
-        sprite.draw(this, cx - 5 * sp, cy - 7.5f * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
-        drawPanicMarkerIfScared(cx, cy - 7.5f * sp, px, elapsedSec, i, ctrl.scareActive, alpha)
+        val glidePose = if (ctrl.scareActive) {
+            ((elapsedSec * 14f).toInt() + i) and 1
+        } else {
+            ((elapsedSec * 1.9f).toInt() + i) and 1
+        }
+        val sprite = if (glidePose == 0) pair.first else pair.second
+        val leanDeg = (ctrl.memberVx[i] * 48f).coerceIn(-14f, 14f)
+        rotate(degrees = leanDeg, pivot = Offset(cx, cy)) {
+            sprite.draw(this, cx - 5.2f * sp, cy - 8f * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
+        }
+        drawPanicMarkerIfScared(cx, cy - 8f * sp, px, elapsedSec, i, ctrl.scareActive, alpha)
     }
 
-    // Goal celebration sparkle burst!
+    // Goal celebration sparkle burst (matches randomized attacking ends!)
     if (ctrl.goalFlashTimer > 0f) {
         val flashFrac = (ctrl.goalFlashTimer / 1.6f).coerceIn(0f, 1f)
         val goalColor = if (ctrl.lastGoalTeam == 0) Color(0xFFFF8A80) else Color(0xFF81D4FA)
-        val burstX = if (ctrl.lastGoalTeam == 0) rightGoalX + goalDepth * 0.5f else leftGoalX + goalDepth * 0.5f
+        val redScoredRight = ctrl.redAttacksRight && ctrl.lastGoalTeam == 0
+        val blueScoredRight = !ctrl.redAttacksRight && ctrl.lastGoalTeam == 1
+        val burstAtRightNet = redScoredRight || blueScoredRight
+        val burstX = if (burstAtRightNet) rightGoalX + goalDepth * 0.5f else leftGoalX + goalDepth * 0.5f
         val burstY = rinkMidY
         for (k in 0..11) {
             val a = k * (PI.toFloat() / 6f) + elapsedSec * 4f

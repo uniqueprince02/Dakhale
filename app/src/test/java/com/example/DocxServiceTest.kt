@@ -680,4 +680,66 @@ class DocxServiceTest {
         assertEquals(0x00.toByte(), restored[2])
         assertEquals(0x00.toByte(), restored[3])
     }
+
+    @Test
+    fun renderDocxToHtmlDocument_preservesTwoPagesAndBareUnderlineInPrintMode() = runBlocking {
+        val tempDir = File(System.getProperty("java.io.tmpdir") ?: ".", "docx_print_test_${System.nanoTime()}").apply { mkdirs() }
+        val docxFile = File(tempDir, "two_page.docx")
+        val mediaOutDir = File(tempDir, "media")
+        val docXml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p>
+                  <w:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Georgia"/>
+                      <w:sz w:val="28"/>
+                      <w:color w:val="C4501B"/>
+                      <w:u/>
+                    </w:rPr>
+                    <w:t>Underlined Heading Page 1</w:t>
+                  </w:r>
+                </w:p>
+                <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+                <w:p>
+                  <w:r>
+                    <w:rPr>
+                      <w:sz w:val="24"/>
+                      <w:color w:val="1D4ED8"/>
+                      <w:u w:val="single"/>
+                    </w:rPr>
+                    <w:t>Page 2 Content</w:t>
+                  </w:r>
+                </w:p>
+                <w:sectPr>
+                  <w:pgSz w:w="11906" w:h="16838"/>
+                  <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+                </w:sectPr>
+              </w:body>
+            </w:document>
+        """.trimIndent()
+        ZipOutputStream(FileOutputStream(docxFile)).use { zos ->
+            zos.putNextEntry(ZipEntry("word/document.xml"))
+            zos.write(docXml.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+        try {
+            val rendered = DocxService().renderDocxToHtmlDocument(
+                file = docxFile,
+                mediaDir = mediaOutDir,
+                fitLandscape = false,
+                editable = false,
+                printMode = true
+            )
+            assertEquals("2-page DOCX must produce exactly 2 rendered pages", 2, rendered.pageCount)
+            assertTrue("Bare <w:u/> must render underline", rendered.html.contains("text-decoration:underline"))
+            assertTrue("Continuous underline style must be enabled in print mode", rendered.html.contains("text-decoration-skip-ink:none"))
+            assertTrue("Font color must be preserved", rendered.html.contains("#C4501B") && rendered.html.contains("#1D4ED8"))
+            assertTrue("Font size must be preserved", rendered.html.contains("font-size:14.0pt") && rendered.html.contains("font-size:12.0pt"))
+            assertTrue("Print mode must omit crop marks", !rendered.html.contains("class=\"crop-mark"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

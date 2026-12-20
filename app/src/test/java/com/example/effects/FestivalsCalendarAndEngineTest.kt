@@ -320,5 +320,34 @@ class FestivalsCalendarAndEngineTest {
         assertTrue("Polar bear should still appear sometimes (saw $scenesWithBear/$totalShortScenes)", scenesWithBear > 0)
         assertTrue("Polar bear should NOT appear in every scene (saw $scenesWithBear/$totalShortScenes)", scenesWithBear < totalShortScenes / 2)
     }
+
+    @Test
+    fun iceHockey_playsRandomlyAcrossSeedsAndMembersRecordSkateTrails() {
+        val redAttackDirs = (1L..16L).map { s ->
+            WinterSceneController(seed = s).also { it.startScene(WinterSceneType.ICE_HOCKEY) }.redAttacksRight
+        }.toSet()
+        assertTrue("Hockey matches should randomly swap team attack ends across seeds", redAttackDirs.size == 2)
+
+        val ctrlA = WinterSceneController(seed = 77L).apply { startScene(WinterSceneType.ICE_HOCKEY) }
+        val ctrlB = WinterSceneController(seed = 88L).apply { startScene(WinterSceneType.ICE_HOCKEY) }
+        repeat(120) {
+            ctrlA.update(0.05f)
+            ctrlB.update(0.05f)
+        }
+        val puckDiff = kotlin.math.hypot(ctrlA.puckX - ctrlB.puckX, ctrlA.puckY - ctrlB.puckY)
+        assertTrue("Different hockey matches should diverge organically (diff=$puckDiff)", puckDiff > 0.05f)
+        for (i in 0..5) {
+            assertTrue("Hockey player $i should record skate trail points", ctrlA.trailCount[i] >= 4)
+        }
+
+        // Verify ALL moving members in skaters, kite kids, and igloo builders record skate trails & velocity
+        for (scene in listOf(WinterSceneType.SKATERS, WinterSceneType.KITE_KIDS, WinterSceneType.IGLOO_BUILDERS)) {
+            val c = WinterSceneController(seed = 33L).apply { startScene(scene) }
+            repeat(40) { c.update(0.05f) }
+            for (i in 0..2) {
+                assertTrue("$scene member $i must record skate trail points", c.trailCount[i] >= 4)
+            }
+        }
+    }
 }
 

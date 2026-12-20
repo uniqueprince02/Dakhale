@@ -850,8 +850,12 @@ internal object DocxFieldAndTextRenderer {
 
         val uEl = rawRPr?.let { findFirstChild(it, "w:u") }
         val uVal = uEl?.getAttribute("w:val")?.trim()
-        val underline = uVal?.let { it.isNotBlank() && !it.equals("none", ignoreCase = true) } ?: effBase.underline ?: false
-        val uStyle = uVal ?: effBase.underlineStyle
+        val underline = when {
+            uEl == null -> effBase.underline ?: false
+            uVal.isNullOrEmpty() -> true // In OOXML, bare <w:u/> defaults to single underline
+            else -> !uVal.equals("none", ignoreCase = true)
+        }
+        val uStyle = if (!uVal.isNullOrEmpty()) uVal else effBase.underlineStyle
         val uColor = uEl?.let { resolveColorElement(it, ctx.theme) } ?: effBase.underlineColor
 
         val strike = attrBool(rawRPr?.let { findFirstChild(it, "w:strike") })
@@ -916,17 +920,42 @@ internal object DocxFieldAndTextRenderer {
         cellOverride: DocxStyleOverride?,
         ctx: DocxRenderContext
     ): DocxStyleDef {
-        val sz = rPr?.let { findFirstChild(it, "w:sz") }?.getAttribute("w:val")?.toFloatOrNull()?.div(2f)
+        val sz = (rPr?.let { findFirstChild(it, "w:sz") } ?: rPr?.let { findFirstChild(it, "w:szCs") })
+            ?.getAttribute("w:val")?.toFloatOrNull()?.div(2f)
         val col = resolveColorElement(rPr?.let { findFirstChild(it, "w:color") }, ctx.theme)
         val rf = rPr?.let { findFirstChild(it, "w:rFonts") }?.let { resolveFontName(it, ctx.theme) }?.let(::wordFontToCssStack)
-        val b = attrBool(rPr?.let { findFirstChild(it, "w:b") })
-        val itl = attrBool(rPr?.let { findFirstChild(it, "w:i") })
+        val b = attrBool(rPr?.let { findFirstChild(it, "w:b") }) ?: attrBool(rPr?.let { findFirstChild(it, "w:bCs") })
+        val itl = attrBool(rPr?.let { findFirstChild(it, "w:i") }) ?: attrBool(rPr?.let { findFirstChild(it, "w:iCs") })
+        val uEl = rPr?.let { findFirstChild(it, "w:u") }
+        val uVal = uEl?.getAttribute("w:val")?.trim()
+        val underline = when {
+            uEl == null -> base.underline
+            uVal.isNullOrEmpty() -> true
+            else -> !uVal.equals("none", ignoreCase = true)
+        }
+        val uStyle = if (!uVal.isNullOrEmpty()) uVal else base.underlineStyle
+        val uColor = uEl?.let { resolveColorElement(it, ctx.theme) } ?: base.underlineColor
+        val strike = attrBool(rPr?.let { findFirstChild(it, "w:strike") }) ?: base.strike
+        val dstrike = attrBool(rPr?.let { findFirstChild(it, "w:dstrike") }) ?: base.dstrike
+        val caps = attrBool(rPr?.let { findFirstChild(it, "w:caps") }) ?: base.caps
+        val smallCaps = attrBool(rPr?.let { findFirstChild(it, "w:smallCaps") }) ?: base.smallCaps
+        val bgHex = resolveShadingFill(rPr?.let { findFirstChild(it, "w:shd") }, ctx.theme)
+            ?: rPr?.let { findFirstChild(it, "w:highlight") }?.getAttribute("w:val")?.let(::highlightNameToHex)
+            ?: base.bgHex
         return base.copy(
             fontSizePt = sz ?: cellOverride?.fontSizePt ?: base.fontSizePt,
             colorHex = col ?: cellOverride?.colorHex ?: base.colorHex,
             fontFamilyCss = rf ?: base.fontFamilyCss,
             bold = b ?: cellOverride?.bold ?: base.bold,
-            italic = itl ?: cellOverride?.italic ?: base.italic
+            italic = itl ?: cellOverride?.italic ?: base.italic,
+            underline = underline,
+            underlineStyle = uStyle,
+            underlineColor = uColor,
+            strike = strike,
+            dstrike = dstrike,
+            caps = caps,
+            smallCaps = smallCaps,
+            bgHex = bgHex
         )
     }
 

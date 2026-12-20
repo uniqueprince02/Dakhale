@@ -218,7 +218,7 @@ internal object DocxPageLayoutEngine {
                 listCounters = listCounters,
                 txbxRenderer = txbxRendererFn
             )
-            val maxPageHeightPt = if (hasWordBreaks) sectCtx.printableHeightPt * 1.42f else sectCtx.printableHeightPt * 1.01f
+            val maxPageHeightPt = if (hasWordBreaks) sectCtx.printableHeightPt * 1.65f else sectCtx.printableHeightPt * 1.01f
 
             val sectionPages = mutableListOf<Pair<String, List<String>>>()
             var currentPage = if (isContinuousWithPrev) continuousPageBuf else StringBuilder()
@@ -596,8 +596,8 @@ internal object DocxPageLayoutEngine {
             append("<style>")
             append(bundledAndEmbeddedFontCss)
             if (printMode) {
-                append("*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact;}")
-                append("html,body{margin:0;padding:0;background:#FFFFFF;font-family:$defaultFontFamilyCss;-webkit-text-size-adjust:100%;}")
+                append("*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact;text-decoration-skip-ink:none;}")
+                append("html,body{margin:0;padding:0;background:#FFFFFF;font-family:$defaultFontFamilyCss;-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;}")
                 append(".page-wrap{padding:0;margin:0;display:block;}")
                 append(".docx-page{position:relative;background:#FFFFFF;color:#1F1A17;border:none;border-radius:0;box-shadow:none;overflow-wrap:break-word;margin:0;}")
             } else {
