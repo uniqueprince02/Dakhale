@@ -51,12 +51,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.example.effects.DetailedWinterVectorArt.drawBorderEdgeCrack
 import com.example.effects.DetailedWinterVectorArt.drawCrystalSnowflake
 import com.example.effects.DetailedWinterVectorArt.drawDetailedFish
+import com.example.effects.DetailedWinterVectorArt.drawDetailedFishBucket
 import com.example.effects.DetailedWinterVectorArt.drawDetailedFishingHole
 import com.example.effects.DetailedWinterVectorArt.drawDetailedHockeyGoal
 import com.example.effects.DetailedWinterVectorArt.drawDetailedHockeyPlayer
-import com.example.effects.DetailedWinterVectorArt.drawDetailedIceBlock
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIceAuger
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIceSled
 import com.example.effects.DetailedWinterVectorArt.drawDetailedIceFisher
 import com.example.effects.DetailedWinterVectorArt.drawDetailedIgloo
 import com.example.effects.DetailedWinterVectorArt.drawDetailedKite
@@ -65,7 +68,6 @@ import com.example.effects.DetailedWinterVectorArt.drawDetailedSkater
 import com.example.effects.DetailedWinterVectorArt.drawFineFrostWebs
 import com.example.effects.DetailedWinterVectorArt.drawFrostedGlassSheen
 import com.example.effects.DetailedWinterVectorArt.drawGlowingGlassRim
-import com.example.effects.DetailedWinterVectorArt.drawLocalizedGlassCrack
 import com.example.effects.DetailedWinterVectorArt.drawPanicBadge
 import com.example.effects.DetailedWinterVectorArt.drawStarFlare
 import kotlin.math.PI
@@ -153,17 +155,16 @@ internal fun WinterFrozenGlassOverlay(
     val smoothTiltDeg = remember { FloatArray(6) }
     val smoothStridePhase = remember { FloatArray(6) { it * 1.4f } }
 
-    // Fixed zero-GC pool of localized character-triggered glass cracks that appear and fade out
-    val crackX = remember { FloatArray(MAX_LOCAL_CRACKS) }
-    val crackY = remember { FloatArray(MAX_LOCAL_CRACKS) }
+    // Fixed zero-GC pool of BORDER-EDGE-ONLY glass cracks that appear at the outer rim & fade away
+    val crackEdge = remember { IntArray(MAX_LOCAL_CRACKS) } // 0=left, 1=right, 2=top, 3=bottom
+    val crackAnchor = remember { FloatArray(MAX_LOCAL_CRACKS) }
     val crackAge = remember { FloatArray(MAX_LOCAL_CRACKS) { 99f } }
-    val crackDuration = remember { FloatArray(MAX_LOCAL_CRACKS) { 2.0f } }
+    val crackDuration = remember { FloatArray(MAX_LOCAL_CRACKS) { 2.1f } }
     val crackRadiusMul = remember { FloatArray(MAX_LOCAL_CRACKS) { 1f } }
     val crackSeed = remember { IntArray(MAX_LOCAL_CRACKS) }
-    val lastMemberCrackX = remember { FloatArray(6) { -1f } }
-    val lastMemberCrackY = remember { FloatArray(6) { -1f } }
-    val memberCrackCooldown = remember { FloatArray(6) { it * 0.18f } }
+    val memberCrackCooldown = remember { FloatArray(6) { it * 0.22f } }
     val bearCrackCooldown = remember { mutableFloatStateOf(0.4f) }
+    val ambientEdgeCrackCooldown = remember { mutableFloatStateOf(1.1f) }
     val crackWriteIdx = remember { mutableIntStateOf(0) }
     val crackSeq = remember { mutableIntStateOf(1) }
 
@@ -229,53 +230,83 @@ internal fun WinterFrozenGlassOverlay(
                                 val targetLean = (controller.memberVx[i] * 44f).coerceIn(-12f, 12f)
                                 smoothTiltDeg[i] += (targetLean - smoothTiltDeg[i]) * tiltBlend
                                 val speed = hypot(controller.memberVx[i], controller.memberVy[i])
-                                val rate = if (controller.scareActive) {
-                                    15f
-                                } else {
-                                    (speed * 42f).coerceIn(2.0f, 9.5f)
+                                val rate = when {
+                                    controller.scareActive -> 14.5f
+                                    speed < 0.02f -> 1.15f
+                                    else -> (speed * 26f).coerceIn(2.6f, 7.6f)
                                 }
                                 smoothStridePhase[i] = (smoothStridePhase[i] + step * rate) % (2f * PI.toFloat() * 100f)
 
+                                // Spawn cracks STRICTLY when a character glides near an outer border edge!
                                 if (i < activeMembers) {
                                     memberCrackCooldown[i] = (memberCrackCooldown[i] - step).coerceAtLeast(0f)
                                     val mx = controller.memberX[i]
                                     val my = controller.memberY[i]
-                                    val onCard = mx in 0.04f..0.96f && my in 0.08f..0.95f
-                                    val movedDist = if (lastMemberCrackX[i] < 0f) 1f else hypot(mx - lastMemberCrackX[i], my - lastMemberCrackY[i])
-                                    if (onCard && speed > 0.032f && memberCrackCooldown[i] <= 0f && movedDist > 0.085f) {
+                                    val nearEdgeIdx = when {
+                                        mx in 0.0f..0.15f && my in 0.08f..0.92f -> 0 // left border
+                                        mx in 0.85f..1.0f && my in 0.08f..0.92f -> 1 // right border
+                                        my in 0.0f..0.17f && mx in 0.08f..0.92f -> 2 // top border
+                                        my in 0.83f..1.0f && mx in 0.08f..0.92f -> 3 // bottom border
+                                        else -> -1
+                                    }
+                                    if (nearEdgeIdx >= 0 && speed > 0.03f && memberCrackCooldown[i] <= 0f) {
                                         val slot = crackWriteIdx.intValue
                                         crackWriteIdx.intValue = (slot + 1) % MAX_LOCAL_CRACKS
-                                        crackX[slot] = mx
-                                        crackY[slot] = my
+                                        crackEdge[slot] = nearEdgeIdx
+                                        crackAnchor[slot] = if (nearEdgeIdx <= 1) my else mx
                                         crackAge[slot] = 0f
-                                        crackDuration[slot] = if (controller.scareActive) 1.85f else 2.25f
-                                        crackRadiusMul[slot] = if (controller.scareActive) 1.18f else 0.85f + (crackSeq.intValue % 4) * 0.12f
+                                        crackDuration[slot] = 2.15f
+                                        crackRadiusMul[slot] = 0.85f + (crackSeq.intValue % 3) * 0.14f
                                         crackSeed[slot] = crackSeq.intValue * 137 + i * 29
                                         crackSeq.intValue++
-                                        lastMemberCrackX[i] = mx
-                                        lastMemberCrackY[i] = my
-                                        memberCrackCooldown[i] = if (controller.scareActive) 0.38f else 0.72f + (i % 3) * 0.22f
+                                        memberCrackCooldown[i] = if (controller.scareActive) 0.55f else 0.95f
                                     }
                                 }
                             }
 
-                            // Heavy polar bear footsteps / roar spawn a bigger dramatic crack under the bear
+                            // Subtle periodic border-edge frost crack so ice boundary feels alive (never in center)
+                            ambientEdgeCrackCooldown.floatValue = (ambientEdgeCrackCooldown.floatValue - step).coerceAtLeast(0f)
+                            if (ambientEdgeCrackCooldown.floatValue <= 0f) {
+                                val slot = crackWriteIdx.intValue
+                                crackWriteIdx.intValue = (slot + 1) % MAX_LOCAL_CRACKS
+                                val seq = crackSeq.intValue
+                                crackEdge[slot] = seq % 4
+                                crackAnchor[slot] = 0.14f + winterHashFloat(seq * 23, 19) * 0.72f
+                                crackAge[slot] = 0f
+                                crackDuration[slot] = 2.5f
+                                crackRadiusMul[slot] = 0.78f + (seq % 3) * 0.12f
+                                crackSeed[slot] = seq * 173 + 7
+                                crackSeq.intValue++
+                                ambientEdgeCrackCooldown.floatValue = 1.65f + winterHashFloat(seq * 31, 11) * 1.4f
+                            }
+
+                            // Polar bear entry/roar cracks on the nearest card BORDER edge (never center!)
                             if (controller.bearPhase != PolarBearPhase.WAITING) {
                                 bearCrackCooldown.floatValue = (bearCrackCooldown.floatValue - step).coerceAtLeast(0f)
                                 val bx = controller.bearX
-                                val by = controller.bearY + 0.04f
-                                if (bx in 0.05f..0.95f && by in 0.08f..0.95f && bearCrackCooldown.floatValue <= 0f) {
+                                val by = controller.bearY
+                                if (bearCrackCooldown.floatValue <= 0f) {
                                     val slot = crackWriteIdx.intValue
                                     crackWriteIdx.intValue = (slot + 1) % MAX_LOCAL_CRACKS
-                                    crackX[slot] = bx
-                                    crackY[slot] = by
+                                    val dLeft = abs(bx)
+                                    val dRight = abs(1f - bx)
+                                    val dTop = abs(by)
+                                    val dBot = abs(1f - by)
+                                    val minD = minOf(dLeft, dRight, dTop, dBot)
+                                    val edge = when (minD) {
+                                        dLeft -> 0
+                                        dRight -> 1
+                                        dTop -> 2
+                                        else -> 3
+                                    }
+                                    crackEdge[slot] = edge
+                                    crackAnchor[slot] = if (edge <= 1) by.coerceIn(0.10f, 0.90f) else bx.coerceIn(0.10f, 0.90f)
                                     crackAge[slot] = 0f
-                                    val roaring = controller.bearPhase == PolarBearPhase.ROARING
-                                    crackDuration[slot] = if (roaring) 2.7f else 2.2f
-                                    crackRadiusMul[slot] = if (roaring) 1.85f else 1.32f
+                                    crackDuration[slot] = 2.4f
+                                    crackRadiusMul[slot] = if (controller.bearPhase == PolarBearPhase.ROARING) 1.35f else 1.05f
                                     crackSeed[slot] = crackSeq.intValue * 193 + 17
                                     crackSeq.intValue++
-                                    bearCrackCooldown.floatValue = if (roaring) 0.55f else 0.65f
+                                    bearCrackCooldown.floatValue = 0.70f
                                 }
                             } else {
                                 bearCrackCooldown.floatValue = 0.25f
@@ -498,19 +529,21 @@ internal fun WinterFrozenGlassOverlay(
                 if (!isLightQuality && freezeEased > 0.72f) {
                     val sceneAlpha = ((freezeEased - 0.72f) / 0.28f).coerceIn(0f, 1f)
 
-                    // Localized character-triggered glass cracks that snap outward and fade away cleanly
-                    val baseCrackR = 19f * scaleUnit
+                    // Border-edge-only fading glass cracks anchored on the outer ice rim (never center!)
+                    val maxInwardPx = minOf(w * 0.13f, h * 0.15f)
                     for (c in 0 until MAX_LOCAL_CRACKS) {
                         val dur = crackDuration[c]
                         val age = crackAge[c]
                         if (age >= 0f && age < dur) {
-                            drawLocalizedGlassCrack(
-                                cx = crackX[c] * w,
-                                cy = crackY[c] * h,
-                                baseRadius = baseCrackR * crackRadiusMul[c],
+                            drawBorderEdgeCrack(
+                                edge = crackEdge[c],
+                                anchorPos = crackAnchor[c],
+                                w = w,
+                                h = h,
+                                maxInwardPx = maxInwardPx * crackRadiusMul[c],
                                 seed = crackSeed[c],
                                 lifeFrac = age / dur,
-                                alpha = sceneAlpha * 0.96f
+                                alpha = sceneAlpha * 0.92f
                             )
                         }
                     }
@@ -700,45 +733,46 @@ private fun DrawScope.drawControlledSkaters(
     elapsedSec: Float,
     alpha: Float
 ) {
-    val coats = arrayOf(
-        Color(0xFFF5EFE6) to Color(0xFFD6C7B2),
-        Color(0xFF42A5F5) to Color(0xFF1565C0),
-        Color(0xFF8D6E63) to Color(0xFF5D4037)
-    )
-    val hats = arrayOf(Color(0xFFE53935), Color(0xFF26A69A), Color(0xFFFFB300))
-    val scarves = arrayOf(Color(0xFFD32F2F), Color(0xFFFFCA28), Color(0xFF66BB6A))
-    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFFAD1AF), Color(0xFFDFB08C))
-
     for (idx in 0..2) {
+        val app = ctrl.memberAppearances[idx]
         drawMemberTrail(idx, ctrl, w, h, alpha, bladeSeparationDp = 2.6f)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
         if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
+        val speed = hypot(ctrl.memberVx[idx], ctrl.memberVy[idx])
+        val speedRatio = (speed / 0.14f).coerceIn(0.25f, 1f)
 
         drawOval(
             color = Color(0xFF0A1E33).copy(alpha = 0.30f * alpha),
             topLeft = Offset(cx - 7.0f * s, cy - 1.2f * s),
             size = Size(14.0f * s, 3.0f * s)
         )
-        val glideBob = sin(smoothStridePhase[idx] * 0.9f) * 0.5f * s
 
-        rotate(degrees = smoothTiltDeg[idx], pivot = Offset(cx, cy)) {
+        rotate(degrees = smoothTiltDeg[idx] * 0.85f, pivot = Offset(cx, cy)) {
             drawDetailedSkater(
                 cx = cx,
-                cy = cy + glideBob,
+                cy = cy,
                 s = s,
-                coatPrimary = coats[idx].first,
-                coatShade = coats[idx].second,
-                hatColor = hats[idx],
-                scarfColor = scarves[idx],
-                skinColor = skins[idx],
+                coatPrimary = Color(app.coatPrimaryHex),
+                coatShade = Color(app.coatShadeHex),
+                hatColor = Color(app.hatHex),
+                scarfColor = Color(app.scarfHex),
+                skinColor = Color(app.skinHex),
                 facingLeft = ctrl.memberFacingLeft[idx],
-                stridePhase = smoothStridePhase[idx],
-                alpha = alpha
+                stridePhase = smoothStridePhase[idx] + app.phaseOffset,
+                alpha = alpha,
+                pantsColor = Color(app.pantsHex),
+                mittenColor = Color(app.mittenHex),
+                coatStyle = app.coatStyle,
+                hatStyle = app.hatStyle,
+                heightScale = app.heightScale,
+                widthScale = app.widthScale,
+                speedRatio = if (ctrl.scareActive) 1f else speedRatio,
+                stoppingFrac = ctrl.memberStopping[idx]
             )
         }
         if (ctrl.scareActive) {
-            drawPanicBadge(cx, cy - 23f * s, s, elapsedSec, idx, alpha)
+            drawPanicBadge(cx, cy - 23f * s * app.heightScale, s, elapsedSec, idx, alpha)
         }
     }
 }
@@ -754,76 +788,95 @@ private fun DrawScope.drawControlledKiteKids(
     alpha: Float,
     path: Path
 ) {
-    val coats = arrayOf(
-        Color(0xFFEF5350) to Color(0xFFC62828),
-        Color(0xFF29B6F6) to Color(0xFF0277BD),
-        Color(0xFF66BB6A) to Color(0xFF2E7D32)
-    )
-    val hats = arrayOf(Color(0xFFFFCA28), Color(0xFFEC407A), Color(0xFFAB47BC))
-    val scarves = arrayOf(Color(0xFFFFFFFF), Color(0xFFFFD54F), Color(0xFFFF8A65))
-    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFF5C9A5), Color(0xFFDAAD86))
-    val kiteColors = arrayOf(
-        Color(0xFFE53935) to Color(0xFFFFCA28),
-        Color(0xFFFFA726) to Color(0xFFFFEE58),
-        Color(0xFF26C6DA) to Color(0xFFAB47BC)
-    )
-    val stringCol = Color.White.copy(alpha = 0.78f * alpha)
+    val stringCol = Color.White.copy(alpha = 0.80f * alpha)
+    val lift = ctrl.kiteLiftFrac
+    val carryingInHand = !ctrl.scareActive && lift < 0.08f
+    val kiteAirborne = !ctrl.scareActive && lift >= 0.08f
 
     for (i in 0..2) {
+        val app = ctrl.memberAppearances[i]
+        val kitePrimary = Color(app.kitePrimaryHex)
+        val kiteSecondary = Color(app.kiteSecondaryHex)
         drawMemberTrail(i, ctrl, w, h, alpha * 0.85f, bladeSeparationDp = 2.2f, scratchPath = path)
         val kx = ctrl.memberX[i] * w
         val baseY = ctrl.memberY[i] * h
-        if (kx < -36 * s || kx > w + 36 * s || baseY < -36 * s || baseY > h + 36 * s) continue
-        val glideBob = if (ctrl.scareActive) {
-            abs(sin(elapsedSec * 13f + i * 1.7f)) * 2.2f * s
-        } else {
-            sin(smoothStridePhase[i] * 0.85f) * 0.55f * s
-        }
-        val ky = baseY - glideBob
+        if (kx < -38 * s || kx > w + 38 * s || baseY < -38 * s || baseY > h + 38 * s) continue
+        val speed = hypot(ctrl.memberVx[i], ctrl.memberVy[i])
+        val speedRatio = (speed / 0.14f).coerceIn(0f, 1f)
+        val panicHop = if (ctrl.scareActive) abs(sin(elapsedSec * 13f + i * 1.7f)) * 2.2f * s else 0f
+        val ky = baseY - panicHop
 
         drawOval(
             color = Color(0xFF0A1E33).copy(alpha = 0.28f * alpha),
             topLeft = Offset(kx - 6.4f * s, baseY - 0.9f * s),
             size = Size(12.8f * s, 2.8f * s)
         )
-        if (!ctrl.scareActive) {
-            val kiteX = kx + (if (ctrl.kiteEnterFromRight) 18 + i * 5 else -(18 + i * 5)) * s + sin(elapsedSec * 2.1f + i) * 4.0f * s
-            val kiteY = (ky - 36 * s).coerceAtLeast(h * 0.08f) + cos(elapsedSec * 1.8f + i) * 2.0f * s
-            val handX = kx + (if (ctrl.memberFacingLeft[i]) -4.5f else 4.5f) * s
-            val handY = ky - 10.5f * s
+
+        val dirSign = if (ctrl.memberFacingLeft[i]) -1f else 1f
+        val armRaise = if (ctrl.scareActive) 0f else ctrl.kiteArmRaiseFrac
+
+        if (kiteAirborne) {
+            val windPxX = ctrl.kiteWindX * w * 0.34f * lift
+            val windPxY = ctrl.kiteWindY * h * 0.45f * lift
+            val swayX = sin(elapsedSec * (1.7f + i * 0.22f) + ctrl.kiteReleasePhase[i]) * 7.5f * s * lift
+            val swayY = cos(elapsedSec * (1.4f + i * 0.18f) + ctrl.kiteReleasePhase[i]) * 3.8f * s * lift
+            val handX = kx + dirSign * 5.2f * s * app.widthScale
+            val handY = ky - (11.0f + 4.4f * armRaise) * s * app.heightScale
+            val targetSkyX = (kx + windPxX + swayX).coerceIn(w * 0.08f, w * 0.92f)
+            val targetSkyY = (ky - (16f + 36f * lift + (i % 2) * 8f) * s + windPxY + swayY).coerceIn(h * 0.12f, h * 0.56f)
+            val kiteX = handX + (targetSkyX - handX) * lift
+            val kiteY = handY + (targetSkyY - handY) * lift
+
+            // Gently sagging curved kite string waving with wind gusts
+            val sagX = (handX + kiteX) * 0.5f - windPxX * 0.18f
+            val sagY = (handY + kiteY) * 0.5f + 6.5f * s * lift + sin(elapsedSec * 3.2f + i) * 1.4f * s
             path.reset()
             path.moveTo(handX, handY)
-            path.quadraticTo((handX + kiteX) * 0.5f, handY - 8f * s, kiteX, kiteY + 4.5f * s)
+            path.quadraticTo(sagX, sagY, kiteX, kiteY + 4.5f * s)
             drawPath(path, stringCol, style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round))
+
             drawDetailedKite(
                 cx = kiteX,
                 cy = kiteY,
-                s = s * 0.95f,
-                primary = kiteColors[i].first,
-                secondary = kiteColors[i].second,
+                s = s * (0.76f + 0.26f * lift),
+                primary = kitePrimary,
+                secondary = kiteSecondary,
                 elapsedSec = elapsedSec,
                 seed = i,
                 alpha = alpha,
                 path = path
             )
         }
-        rotate(degrees = smoothTiltDeg[i], pivot = Offset(kx, baseY)) {
+
+        rotate(degrees = smoothTiltDeg[i] * 0.72f, pivot = Offset(kx, baseY)) {
             drawDetailedSkater(
                 cx = kx,
                 cy = ky,
                 s = s * 0.96f,
-                coatPrimary = coats[i].first,
-                coatShade = coats[i].second,
-                hatColor = hats[i],
-                scarfColor = scarves[i],
-                skinColor = skins[i],
+                coatPrimary = Color(app.coatPrimaryHex),
+                coatShade = Color(app.coatShadeHex),
+                hatColor = Color(app.hatHex),
+                scarfColor = Color(app.scarfHex),
+                skinColor = Color(app.skinHex),
                 facingLeft = ctrl.memberFacingLeft[i],
-                stridePhase = smoothStridePhase[i],
-                alpha = alpha
+                stridePhase = smoothStridePhase[i] + app.phaseOffset,
+                alpha = alpha,
+                pantsColor = Color(app.pantsHex),
+                mittenColor = Color(app.mittenHex),
+                coatStyle = app.coatStyle,
+                hatStyle = app.hatStyle,
+                heightScale = app.heightScale,
+                widthScale = app.widthScale,
+                speedRatio = if (ctrl.scareActive) 1f else speedRatio,
+                stoppingFrac = ctrl.memberStopping[i],
+                armRaiseFrac = armRaise,
+                headLookUpDeg = if (kiteAirborne) -14f * lift else 0f,
+                carryingKiteColors = if (carryingInHand) (kitePrimary to kiteSecondary) else null,
+                scratchPath = path
             )
         }
         if (ctrl.scareActive) {
-            drawPanicBadge(kx, ky - 22f * s, s, elapsedSec, i, alpha)
+            drawPanicBadge(kx, ky - 22f * s * app.heightScale, s, elapsedSec, i, alpha)
         }
     }
 }
@@ -841,7 +894,7 @@ private fun DrawScope.drawControlledIglooBuilders(
 ) {
     val iglooCx = ctrl.iglooX * w
     val iglooBaseY = ctrl.iglooY * h
-    val p = (ctrl.sceneElapsedSec / ctrl.currentScene.defaultDurationSec).coerceIn(0f, 1f)
+    val p = (ctrl.sceneElapsedSec / ctrl.currentSceneDurationSec).coerceIn(0f, 1f)
     val buildFrac = ((p - 0.04f) / 0.62f).coerceIn(0f, 1f)
 
     drawDetailedIgloo(
@@ -854,16 +907,8 @@ private fun DrawScope.drawControlledIglooBuilders(
         clipPath = path
     )
 
-    val coats = arrayOf(
-        Color(0xFFF5EFE6) to Color(0xFFD6C7B2),
-        Color(0xFF42A5F5) to Color(0xFF1565C0),
-        Color(0xFF8D6E63) to Color(0xFF5D4037)
-    )
-    val hats = arrayOf(Color(0xFFE53935), Color(0xFFFFCA28), Color(0xFF26A69A))
-    val scarves = arrayOf(Color(0xFFEF5350), Color(0xFF4FC3F7), Color(0xFF66BB6A))
-    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFF5C9A5), Color(0xFFDAAD86))
-
     for (idx in 0..2) {
+        val app = ctrl.memberAppearances[idx]
         drawMemberTrail(idx, ctrl, w, h, alpha * 0.78f, bladeSeparationDp = 2.1f, scratchPath = path)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
@@ -871,34 +916,65 @@ private fun DrawScope.drawControlledIglooBuilders(
         val scared = ctrl.shortSceneScared[idx]
         val carryCycle = (elapsedSec * 0.56f + idx * 0.37f) % 1f
         val celebrate = buildFrac >= 0.95f && !scared
-        val glideBob = when {
+        val hop = when {
             scared -> abs(sin(elapsedSec * 13f + idx)) * 2.2f * s
             celebrate -> abs(sin(elapsedSec * 4.2f + idx * 1.4f)) * 2.0f * s
-            else -> sin(smoothStridePhase[idx] * 0.85f) * 0.45f * s
+            else -> 0f
         }
         val carryingBlock = !celebrate && !scared && carryCycle >= 0.5f
+        val useSled = idx != 1
+        val showSled = useSled && !celebrate && !scared
+        val skaterS = s * 0.95f
+        val speed = hypot(ctrl.memberVx[idx], ctrl.memberVy[idx])
+        val speedRatio = (speed / 0.14f).coerceIn(0.15f, 1f)
 
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.28f * alpha), Offset(cx - 6.2f * s, cy - 1.1f * s), Size(12.4f * s, 2.8f * s))
-        rotate(degrees = smoothTiltDeg[idx], pivot = Offset(cx, cy)) {
-            drawDetailedSkater(
-                cx = cx,
-                cy = cy - glideBob,
-                s = s * 0.95f,
-                coatPrimary = coats[idx].first,
-                coatShade = coats[idx].second,
-                hatColor = hats[idx],
-                scarfColor = scarves[idx],
-                skinColor = skins[idx],
+        if (showSled) {
+            val dir = if (ctrl.memberFacingLeft[idx]) -1f else 1f
+            val sledCx = cx - dir * 16.0f * skaterS
+            val sledCy = cy - hop * 0.15f
+            val ropeToHand = Offset(
+                cx - dir * 4.0f * skaterS * app.widthScale,
+                cy - hop - 8.4f * skaterS * app.heightScale
+            )
+            drawDetailedIceSled(
+                cx = sledCx,
+                cy = sledCy,
+                s = skaterS,
                 facingLeft = ctrl.memberFacingLeft[idx],
-                stridePhase = smoothStridePhase[idx],
+                ropeToHand = ropeToHand,
+                blockCount = if (carryingBlock) 2 else 1,
                 alpha = alpha
             )
-            if (carryingBlock) {
-                drawDetailedIceBlock(cx, cy - glideBob - 23.0f * s, s * 1.05f, alpha)
-            }
+        }
+
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.28f * alpha), Offset(cx - 6.2f * s, cy - 1.1f * s), Size(12.4f * s, 2.8f * s))
+        rotate(degrees = smoothTiltDeg[idx] * 0.8f, pivot = Offset(cx, cy)) {
+            drawDetailedSkater(
+                cx = cx,
+                cy = cy - hop,
+                s = skaterS,
+                coatPrimary = Color(app.coatPrimaryHex),
+                coatShade = Color(app.coatShadeHex),
+                hatColor = Color(app.hatHex),
+                scarfColor = Color(app.scarfHex),
+                skinColor = Color(app.skinHex),
+                facingLeft = ctrl.memberFacingLeft[idx],
+                stridePhase = smoothStridePhase[idx] + app.phaseOffset,
+                alpha = alpha,
+                pantsColor = Color(app.pantsHex),
+                mittenColor = Color(app.mittenHex),
+                coatStyle = app.coatStyle,
+                hatStyle = app.hatStyle,
+                heightScale = app.heightScale,
+                widthScale = app.widthScale,
+                speedRatio = if (scared) 1f else speedRatio,
+                stoppingFrac = ctrl.memberStopping[idx],
+                carryingIceBlock = !useSled && carryingBlock,
+                pullingSled = showSled
+            )
         }
         if (scared) {
-            drawPanicBadge(cx, cy - glideBob - 22f * s, s, elapsedSec, idx, alpha)
+            drawPanicBadge(cx, cy - hop - 22f * s * app.heightScale, s, elapsedSec, idx, alpha)
         }
     }
 }
@@ -914,37 +990,40 @@ private fun DrawScope.drawControlledIceFishing(
     alpha: Float,
     path: Path
 ) {
+    val app = ctrl.memberAppearances[0]
     val holeCx = ctrl.fishingHoleX * w
     val holeCy = ctrl.fishingHoleY * h
     val side = ctrl.fishingSideSign
-    val p = (ctrl.sceneElapsedSec / ctrl.currentScene.defaultDurationSec).coerceIn(0f, 1f)
+    val cutFrac = ctrl.fishingHoleCutFrac
+    val phase = ctrl.fishingPhase
 
-    val cutEase = (p / 0.22f).coerceIn(0f, 1f)
-    val holeRx = 16.5f * s * cutEase
-    val holeRy = 7.4f * s * cutEase
-    val slideOffset = ((p - 0.12f) / 0.20f).coerceIn(0f, 1f) * 32f * s * side
+    // Circular ice hole expands realistically as the ice auger cuts it!
+    val holeRx = 16.5f * s * cutFrac
+    val holeRy = 7.4f * s * cutFrac
+    val slideOffset = ((cutFrac - 0.55f) / 0.45f).coerceIn(0f, 1f) * 30f * s * side
 
-    drawDetailedFishingHole(
-        cx = holeCx,
-        cy = holeCy,
-        rx = holeRx,
-        ry = holeRy,
-        slideOffsetX = slideOffset,
-        elapsedSec = elapsedSec,
-        alpha = alpha
-    )
+    if (cutFrac > 0.02f) {
+        drawDetailedFishingHole(
+            cx = holeCx,
+            cy = holeCy,
+            rx = holeRx,
+            ry = holeRy,
+            slideOffsetX = slideOffset,
+            elapsedSec = elapsedSec,
+            alpha = alpha
+        )
+    }
 
-    if (p in 0.02f..0.24f) {
-        val sparkA = (1f - abs(p - 0.13f) / 0.11f).coerceIn(0f, 1f) * alpha
-        for (k in 0..7) {
-            val a = k * (PI.toFloat() / 4f) + elapsedSec * 5f
-            drawStarFlare(
-                cx = holeCx + cos(a) * (holeRx + 3.5f * s),
-                cy = holeCy + sin(a) * (holeRy + 2.2f * s),
-                r = 2.6f * s,
-                color = Color.White,
-                alpha = sparkA,
-                path = path
+    // Sparkling flying ice chips while cutting the circular hole with the auger!
+    if (phase == FishingActivityPhase.CUTTING) {
+        for (k in 0..9) {
+            val a = k * (PI.toFloat() / 5f) + elapsedSec * 14f
+            val r = (3f + ((k * 13) % 7) * 2.2f) * s * (0.4f + cutFrac * 0.6f)
+            val sprayY = -abs(sin(elapsedSec * 18f + k)) * 7f * s
+            drawCircle(
+                color = (if (k % 2 == 0) Color.White else Color(0xFFB3E5FC)).copy(alpha = 0.88f * alpha),
+                radius = (0.9f + (k % 3) * 0.45f) * s,
+                center = Offset(holeCx + cos(a) * r, holeCy + sin(a) * r * 0.5f + sprayY)
             )
         }
     }
@@ -952,12 +1031,41 @@ private fun DrawScope.drawControlledIceFishing(
     val fisherCx = ctrl.memberX[0] * w
     val fisherCy = ctrl.memberY[0] * h
     val scared = ctrl.fisherScared
-    val fishCycle = ((p - 0.36f) / 0.46f).coerceIn(0f, 1f)
-    val fishJumping = !scared && p in 0.48f..0.82f
+    val fishTugging = !scared && phase == FishingActivityPhase.CATCHING
+    val unhooking = !scared && phase == FishingActivityPhase.UNHOOKING
+    val storingFrac = if (!scared && phase == FishingActivityPhase.STORING) ctrl.fishingCatchProgress else -1f
+    val carryingGear = !scared && (phase == FishingActivityPhase.ENTERING || phase == FishingActivityPhase.EXITING || phase == FishingActivityPhase.STANDING)
+    val isCutting = !scared && phase == FishingActivityPhase.CUTTING
+
+    // Placed equipment resting beside fisher on the ice (auger + fish-storage bucket)
+    val bucketCx = fisherCx - side * 12.5f * s
+    val bucketCy = fisherCy + 1.5f * s
+    val augerCx = fisherCx - side * 20.5f * s
+    val augerCy = fisherCy - 2.0f * s
+    if (ctrl.fishingBucketPlaced) {
+        drawDetailedFishBucket(
+            cx = bucketCx,
+            cy = bucketCy,
+            s = s * 0.92f,
+            caughtCount = ctrl.fishingCaughtCount,
+            splashFrac = (ctrl.fishingBucketSplashTimer / 0.65f).coerceIn(0f, 1f),
+            alpha = alpha
+        )
+    }
+    if (ctrl.fishingAugerPlaced) {
+        drawDetailedIceAuger(
+            cx = augerCx,
+            cy = augerCy,
+            s = s * 0.92f,
+            spinning = false,
+            elapsedSec = elapsedSec,
+            alpha = alpha
+        )
+    }
 
     drawMemberTrail(0, ctrl, w, h, alpha * 0.80f, bladeSeparationDp = 2.1f, scratchPath = path)
 
-    if (fisherCx > -36 * s && fisherCx < w + 36 * s && fisherCy > -36 * s && fisherCy < h + 36 * s) {
+    if (fisherCx > -40 * s && fisherCx < w + 40 * s && fisherCy > -36 * s && fisherCy < h + 36 * s) {
         val hop = if (scared) abs(sin(elapsedSec * 13f)) * 2.2f * s else 0f
         drawOval(Color(0xFF0A1E33).copy(alpha = 0.32f * alpha), Offset(fisherCx - 7.8f * s, fisherCy - 1.2f * s), Size(15.6f * s, 3.2f * s))
 
@@ -967,47 +1075,70 @@ private fun DrawScope.drawControlledIceFishing(
                     cx = fisherCx,
                     cy = fisherCy - hop,
                     s = s,
-                    coatPrimary = Color(0xFFD84315),
-                    coatShade = Color(0xFF9C2E0C),
-                    hatColor = Color(0xFF37474F),
-                    scarfColor = Color(0xFFFFCA28),
-                    skinColor = Color(0xFFFFD6B3),
+                    coatPrimary = Color(app.coatPrimaryHex),
+                    coatShade = Color(app.coatShadeHex),
+                    hatColor = Color(app.hatHex),
+                    scarfColor = Color(app.scarfHex),
+                    skinColor = Color(app.skinHex),
                     facingLeft = ctrl.memberFacingLeft[0],
                     stridePhase = smoothStridePhase[0],
-                    alpha = alpha
+                    alpha = alpha,
+                    pantsColor = Color(app.pantsHex),
+                    mittenColor = Color(app.mittenHex),
+                    coatStyle = app.coatStyle,
+                    hatStyle = app.hatStyle,
+                    heightScale = app.heightScale,
+                    widthScale = app.widthScale,
+                    speedRatio = 1f
                 )
             }
-            drawPanicBadge(fisherCx, fisherCy - hop - 22f * s, s, elapsedSec, 0, alpha)
+            drawPanicBadge(fisherCx, fisherCy - hop - 22f * s * app.heightScale, s, elapsedSec, 0, alpha)
         } else {
             val rodTip = drawDetailedIceFisher(
                 cx = fisherCx,
                 cy = fisherCy,
                 s = s,
                 facingLeft = ctrl.memberFacingLeft[0],
-                fishTugging = fishJumping,
+                fishTugging = fishTugging,
                 elapsedSec = elapsedSec,
                 alpha = alpha,
-                path = path
+                path = path,
+                coatColor = Color(app.coatPrimaryHex),
+                coatShadeColor = Color(app.coatShadeHex),
+                hatColor = Color(app.hatHex),
+                scarfColor = Color(app.scarfHex),
+                skinColor = Color(app.skinHex),
+                sitFrac = ctrl.fishingSitFrac,
+                isCuttingIce = isCutting,
+                carryingGear = carryingGear,
+                unhookingFish = unhooking,
+                storingFishFrac = storingFrac,
+                heightScale = app.heightScale,
+                widthScale = app.widthScale,
+                glidePhase = smoothStridePhase[0]
             )
-            if (p in 0.22f..0.88f) {
-                val waterTarget = if (fishJumping) {
-                    val jumpP = ((fishCycle - 0.26f) / 0.74f).coerceIn(0f, 1f)
+            // Natural fishing line when rod is deployed over hole
+            if (phase == FishingActivityPhase.FISHING || phase == FishingActivityPhase.CATCHING) {
+                val waterTarget = if (fishTugging) {
+                    val jumpP = ctrl.fishingCatchProgress
                     val arc = sin(jumpP * PI.toFloat())
                     Offset(holeCx, holeCy - (2.5f + arc * 19f) * s)
                 } else {
-                    Offset(holeCx, holeCy)
+                    Offset(holeCx + sin(elapsedSec * 1.9f) * 1.4f * s, holeCy)
                 }
                 drawLine(Color.White.copy(alpha = 0.82f * alpha), rodTip, waterTarget, 0.85.dp.toPx(), StrokeCap.Round)
             }
         }
     }
 
-    if (fishJumping) {
-        val jumpP = ((fishCycle - 0.26f) / 0.74f).coerceIn(0f, 1f)
+    // Splashing leaping fish during CATCHING phase
+    if (fishTugging) {
+        val jumpP = ctrl.fishingCatchProgress
         val arc = sin(jumpP * PI.toFloat())
+        val fishX = holeCx + (fisherCx - holeCx) * (jumpP * 0.28f)
         val fishY = holeCy - (2.5f + arc * 19f) * s
         val tilt = -cos(jumpP * PI.toFloat()) * 42f
-        drawDetailedFish(holeCx, fishY, s * 1.05f, tilt, alpha, path)
+        drawDetailedFish(fishX, fishY, s * 1.05f, tilt, alpha, path)
         val dropA = (1f - jumpP) * 0.90f * alpha
         val dropCol = Color(0xFF81D4FA).copy(alpha = dropA)
         drawCircle(dropCol, 1.3f * s, Offset(holeCx - (6.5f + jumpP * 4f) * s, holeCy - (2.5f + arc * 7f) * s))
@@ -1032,7 +1163,6 @@ private fun DrawScope.drawControlledIceHockey(
     val rinkMidX = w * 0.50f
     val rinkMidY = (rinkTop + rinkBot) * 0.5f
 
-    // Crisp subtle ice-rink markings (center red line, faceoff circle, blue lines)
     val lineStroke = 1.25.dp.toPx()
     drawLine(Color(0xFFEF5350).copy(alpha = 0.28f * alpha), Offset(rinkMidX, rinkTop), Offset(rinkMidX, rinkBot), lineStroke)
     drawCircle(Color(0xFFEF5350).copy(alpha = 0.26f * alpha), radius = h * 0.13f, center = Offset(rinkMidX, rinkMidY), style = Stroke(lineStroke))
@@ -1040,7 +1170,6 @@ private fun DrawScope.drawControlledIceHockey(
     drawLine(Color(0xFF1E88E5).copy(alpha = 0.24f * alpha), Offset(w * 0.30f, rinkTop), Offset(w * 0.30f, rinkBot), lineStroke)
     drawLine(Color(0xFF1E88E5).copy(alpha = 0.24f * alpha), Offset(w * 0.70f, rinkTop), Offset(w * 0.70f, rinkBot), lineStroke)
 
-    // Left & right detailed hockey goal nets
     val goalTop = h * 0.45f
     val goalBot = h * 0.67f
     val goalH = goalBot - goalTop
@@ -1051,7 +1180,6 @@ private fun DrawScope.drawControlledIceHockey(
     drawDetailedHockeyGoal(leftGoalX, goalTop, goalDepth, goalH, isLeft = true, alpha = alpha)
     drawDetailedHockeyGoal(rightGoalX, goalTop, goalDepth, goalH, isLeft = false, alpha = alpha)
 
-    // Sleek frosted pill scoreboard at top-center (Team Red vs Team Blue)
     val pillW = 46f * s
     val pillH = 7.4f * s
     val pillTop = h * 0.10f
@@ -1089,21 +1217,19 @@ private fun DrawScope.drawControlledIceHockey(
         )
     }
 
-    // Rock-steady 2-line parallel fading skate tracks behind all 6 hockey players
     for (i in 0..5) {
         val tint = if (i < 3) Color(0xFFFFCDD2) else Color(0xFFBBDEFB)
         drawMemberTrail(i, ctrl, w, h, alpha * 0.80f, tint = tint, bladeSeparationDp = 2.1f, scratchPath = path)
     }
 
-    // Sliding black hockey puck with soft glowing halo
     val puckPxX = ctrl.puckX * w
     val puckPxY = ctrl.puckY * h
     drawCircle(Color.White.copy(alpha = 0.56f * alpha), radius = 3.5f * s, center = Offset(puckPxX, puckPxY))
     drawOval(Color(0xFF101820).copy(alpha = 0.96f * alpha), Offset(puckPxX - 2.3f * s, puckPxY - 1.4f * s), Size(4.6f * s, 2.8f * s))
     drawOval(Color.White.copy(alpha = 0.42f * alpha), Offset(puckPxX - 1.5f * s, puckPxY - 1.0f * s), Size(2.2f * s, 0.9f * s))
 
-    // Draw all 6 hockey players with exponentially smoothed tilt & velocity-scaled stride
     for (i in 0..5) {
+        val app = ctrl.memberAppearances[i]
         val cx = ctrl.memberX[i] * w
         val cy = ctrl.memberY[i] * h
         if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
@@ -1111,7 +1237,7 @@ private fun DrawScope.drawControlledIceHockey(
         val isRed = i < 3
         val teamPrimary = if (isRed) Color(0xFFE53935) else Color(0xFF1E88E5)
         val teamAccent = if (isRed) Color(0xFFFFEBEE) else Color(0xFFE3F2FD)
-        rotate(degrees = smoothTiltDeg[i], pivot = Offset(cx, cy)) {
+        rotate(degrees = smoothTiltDeg[i] * 0.8f, pivot = Offset(cx, cy)) {
             drawDetailedHockeyPlayer(
                 cx = cx,
                 cy = cy,
@@ -1119,16 +1245,18 @@ private fun DrawScope.drawControlledIceHockey(
                 teamPrimary = teamPrimary,
                 teamAccent = teamAccent,
                 facingLeft = ctrl.memberFacingLeft[i],
-                stridePhase = smoothStridePhase[i],
-                alpha = alpha
+                stridePhase = smoothStridePhase[i] + app.phaseOffset,
+                alpha = alpha,
+                stoppingFrac = ctrl.memberStopping[i],
+                heightScale = app.heightScale,
+                widthScale = app.widthScale
             )
         }
         if (ctrl.scareActive) {
-            drawPanicBadge(cx, cy - 21f * s, s, elapsedSec, i, alpha)
+            drawPanicBadge(cx, cy - 21f * s * app.heightScale, s, elapsedSec, i, alpha)
         }
     }
 
-    // Goal celebration twinkling diamond star burst
     if (ctrl.goalFlashTimer > 0f) {
         val flashFrac = (ctrl.goalFlashTimer / 1.6f).coerceIn(0f, 1f)
         val goalColor = if (ctrl.lastGoalTeam == 0) Color(0xFFFF8A80) else Color(0xFF81D4FA)

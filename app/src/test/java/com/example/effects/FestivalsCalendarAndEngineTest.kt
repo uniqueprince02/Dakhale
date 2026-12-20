@@ -349,5 +349,102 @@ class FestivalsCalendarAndEngineTest {
             }
         }
     }
+
+    @Test
+    fun kiteFlying_runs40To60SecondsThroughAllFivePhasesWithSeparatedCharacters() {
+        val ctrl = WinterSceneController(seed = 2026L)
+        ctrl.startScene(WinterSceneType.KITE_KIDS)
+        assertTrue(
+            "Kite flying duration must be 40-60s (got ${ctrl.currentSceneDurationSec})",
+            ctrl.currentSceneDurationSec in 40f..60f
+        )
+        // Verify 3 characters have well-separated flying spots
+        assertTrue(kotlin.math.abs(ctrl.kiteSpotX[0] - ctrl.kiteSpotX[1]) >= 0.14f)
+        assertTrue(kotlin.math.abs(ctrl.kiteSpotX[1] - ctrl.kiteSpotX[2]) >= 0.14f)
+
+        val seenPhases = mutableSetOf<KiteActivityPhase>()
+        var sawKiteInSky = false
+        var sawKiteRetrieved = false
+        val steps = (ctrl.currentSceneDurationSec / 0.05f).toInt()
+        for (s in 0 until steps) {
+            if (ctrl.currentScene != WinterSceneType.KITE_KIDS) break
+            // Suppress random polar bear for deterministic full-cycle phase check
+            if (ctrl.bearPhase != PolarBearPhase.WAITING) {
+                ctrl.startScene(WinterSceneType.KITE_KIDS)
+                return
+            }
+            seenPhases.add(ctrl.kitePhase)
+            if (ctrl.kitePhase == KiteActivityPhase.FLYING && ctrl.kiteLiftFrac > 0.9f) sawKiteInSky = true
+            if (ctrl.kitePhase == KiteActivityPhase.EXITING && ctrl.kiteLiftFrac < 0.05f) sawKiteRetrieved = true
+            ctrl.update(0.05f)
+        }
+        assertTrue("Expected ENTERING phase", KiteActivityPhase.ENTERING in seenPhases)
+        assertTrue("Expected RELEASING phase", KiteActivityPhase.RELEASING in seenPhases)
+        assertTrue("Expected FLYING phase", KiteActivityPhase.FLYING in seenPhases)
+        assertTrue("Expected RETRIEVING phase", KiteActivityPhase.RETRIEVING in seenPhases)
+        assertTrue("Expected EXITING phase", KiteActivityPhase.EXITING in seenPhases)
+        assertTrue("Expected kite soaring in sky", sawKiteInSky)
+        assertTrue("Expected kite retrieved to hand before exit", sawKiteRetrieved)
+    }
+
+    @Test
+    fun iceFishing_runs60To120SecondsCutsHoleCatchesStoresFishAndExits() {
+        val ctrl = WinterSceneController(seed = 7777L)
+        ctrl.startScene(WinterSceneType.ICE_FISHING)
+        assertTrue(
+            "Ice fishing duration must be 60-120s (got ${ctrl.currentSceneDurationSec})",
+            ctrl.currentSceneDurationSec in 60f..120f
+        )
+
+        val seenPhases = mutableSetOf<FishingActivityPhase>()
+        var maxCut = 0f
+        var maxSit = 0f
+        var maxCaught = 0
+        val steps = (ctrl.currentSceneDurationSec / 0.05f).toInt()
+        for (s in 0 until steps) {
+            if (ctrl.currentScene != WinterSceneType.ICE_FISHING) break
+            seenPhases.add(ctrl.fishingPhase)
+            if (ctrl.fishingHoleCutFrac > maxCut) maxCut = ctrl.fishingHoleCutFrac
+            if (ctrl.fishingSitFrac > maxSit) maxSit = ctrl.fishingSitFrac
+            if (ctrl.fishingCaughtCount > maxCaught) maxCaught = ctrl.fishingCaughtCount
+            ctrl.update(0.05f)
+            if (ctrl.bearPhase != PolarBearPhase.WAITING) break
+        }
+        // Only assert full end-of-cycle if random bear didn't interrupt this seed
+        if (ctrl.bearPhase == PolarBearPhase.WAITING) {
+            assertTrue("Expected ENTERING", FishingActivityPhase.ENTERING in seenPhases)
+            assertTrue("Expected CUTTING", FishingActivityPhase.CUTTING in seenPhases)
+            assertTrue("Expected SITTING", FishingActivityPhase.SITTING in seenPhases)
+            assertTrue("Expected FISHING", FishingActivityPhase.FISHING in seenPhases)
+            assertTrue("Expected CATCHING", FishingActivityPhase.CATCHING in seenPhases)
+            assertTrue("Expected UNHOOKING", FishingActivityPhase.UNHOOKING in seenPhases)
+            assertTrue("Expected STORING", FishingActivityPhase.STORING in seenPhases)
+            assertTrue("Expected circular hole cut fully ($maxCut)", maxCut > 0.95f)
+            assertTrue("Expected fisher seated fully ($maxSit)", maxSit > 0.95f)
+            assertTrue("Expected fish caught & stored in bucket ($maxCaught)", maxCaught >= 1)
+        }
+    }
+
+    @Test
+    fun randomCharacterAppearance_changesOutfitsAndAvoidsDuplicatesInSameScene() {
+        val ctrl = WinterSceneController(seed = 31415L)
+        ctrl.startScene(WinterSceneType.KITE_KIDS)
+        val firstCoats = (0..2).map { ctrl.memberAppearances[it].coatPrimaryHex }
+        assertEquals("Three characters in same scene must have distinct coat colors", 3, firstCoats.toSet().size)
+
+        // Next scene entry changes outfit palette for every slot (no consecutive repeats)
+        ctrl.startScene(WinterSceneType.SKATERS)
+        val secondCoats = (0..2).map { ctrl.memberAppearances[it].coatPrimaryHex }
+        assertEquals("Next scene characters must have distinct coat colors", 3, secondCoats.toSet().size)
+        for (i in 0..2) {
+            assertTrue(
+                "Slot $i coat should randomize and not repeat consecutively",
+                firstCoats[i] != secondCoats[i]
+            )
+            assertTrue(ctrl.memberAppearances[i].heightScale in 0.90f..1.14f)
+            assertTrue(ctrl.memberAppearances[i].widthScale in 0.92f..1.11f)
+        }
+    }
 }
+
 

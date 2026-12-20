@@ -344,138 +344,117 @@ internal object DetailedWinterVectorArt {
     }
 
     /**
-     * Renders a localized, organic cracked-glass fracture around a character's contact point (cx, cy).
-     * The cracks rapidly snap outward at the start of [lifeFrac] (0 -> 0.12), hold crisp, and then
-     * smoothly fade away to nothing by [lifeFrac] = 1.
+     * Renders an organic cracked-glass fracture STRICTLY anchored on an outer card border edge
+     * (0 = left, 1 = right, 2 = top, 3 = bottom) and propagating only a short distance inward
+     * along the ice rim so the central play area stays 100% clean and visible.
      */
-    fun DrawScope.drawLocalizedGlassCrack(
-        cx: Float,
-        cy: Float,
-        baseRadius: Float,
+    fun DrawScope.drawBorderEdgeCrack(
+        edge: Int,
+        anchorPos: Float, // normalized y (for left/right) or x (for top/bottom)
+        w: Float,
+        h: Float,
+        maxInwardPx: Float,
         seed: Int,
         lifeFrac: Float,
         alpha: Float
     ) {
         if (lifeFrac <= 0f || lifeFrac >= 1f || alpha <= 0.01f) return
-        // Fast outward propagation when created, then gentle fade-out until completely gone
         val grow = (lifeFrac / 0.14f).coerceIn(0f, 1f)
         val easedGrow = 1f - (1f - grow) * (1f - grow)
         val fade = when {
             lifeFrac < 0.06f -> lifeFrac / 0.06f
-            lifeFrac < 0.42f -> 1f
+            lifeFrac < 0.44f -> 1f
             else -> {
-                val t = ((lifeFrac - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                val t = ((lifeFrac - 0.44f) / 0.56f).coerceIn(0f, 1f)
                 (1f - t) * (1f - t)
             }
         }
         val a = (fade * alpha).coerceIn(0f, 1f)
         if (a <= 0.01f) return
 
-        val whiteCrack = Color.White.copy(alpha = 0.90f * a)
-        val iceRefract = Color(0xFF81D4FA).copy(alpha = 0.46f * a)
-        val deepShadow = Color(0xFF071D31).copy(alpha = 0.28f * a)
+        val ox: Float
+        val oy: Float
+        val inwardAngle: Float
+        when (edge) {
+            0 -> { // Left edge
+                ox = 0f
+                oy = (anchorPos * h).coerceIn(h * 0.08f, h * 0.92f)
+                inwardAngle = 0f
+            }
+            1 -> { // Right edge
+                ox = w
+                oy = (anchorPos * h).coerceIn(h * 0.08f, h * 0.92f)
+                inwardAngle = PI.toFloat()
+            }
+            2 -> { // Top edge
+                ox = (anchorPos * w).coerceIn(w * 0.08f, w * 0.92f)
+                oy = 0f
+                inwardAngle = PI.toFloat() * 0.5f
+            }
+            else -> { // Bottom edge
+                ox = (anchorPos * w).coerceIn(w * 0.08f, w * 0.92f)
+                oy = h
+                inwardAngle = -PI.toFloat() * 0.5f
+            }
+        }
+
+        val whiteCrack = Color.White.copy(alpha = 0.88f * a)
+        val iceRefract = Color(0xFF81D4FA).copy(alpha = 0.44f * a)
+        val deepShadow = Color(0xFF071D31).copy(alpha = 0.24f * a)
         val mainW = 1.15.dp.toPx()
-        val branchW = 0.72.dp.toPx()
-        val hairW = 0.42.dp.toPx()
+        val branchW = 0.70.dp.toPx()
+        val hairW = 0.40.dp.toPx()
         val shadowOff = 0.65.dp.toPx()
         val refractOff = 0.45.dp.toPx()
 
-        // Subtle crushed-ice halo at the exact skate/foot impact point
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.34f * a * (1f - lifeFrac * 0.65f)),
-                    Color(0xFFB3E5FC).copy(alpha = 0.16f * a),
-                    Color.Transparent
-                ),
-                center = Offset(cx, cy),
-                radius = baseRadius * 0.46f * (0.6f + 0.4f * easedGrow)
-            ),
-            radius = baseRadius * 0.46f * (0.6f + 0.4f * easedGrow),
-            center = Offset(cx, cy)
-        )
-
-        val rayCount = 4 + (kotlin.math.abs(seed) % 3) // 4 to 6 irregular rays
-        val baseAngleOffset = ((seed * 73) % 360) * (PI.toFloat() / 180f)
-
+        val rayCount = 3 + (abs(seed) % 2) // 3 to 4 crisp border cracks fanning gently inward
         for (r in 0 until rayCount) {
             val h1 = (((seed * 31 + r * 97) * 1103515245 + 12345) ushr 16) and 0x7FFF
             val h2 = (((seed * 53 + r * 149) * 1103515245 + 12345) ushr 16) and 0x7FFF
             val h3 = (((seed * 89 + r * 211) * 1103515245 + 12345) ushr 16) and 0x7FFF
-            val jitter = ((h1 % 100) / 100f - 0.5f) * 0.52f
-            val angle = baseAngleOffset + r * (2f * PI.toFloat() / rayCount) + jitter
-            val rayLen = baseRadius * (0.58f + (h2 % 100) / 100f * 0.52f) * easedGrow
+            // Keep rays within ±62° of the inward normal so they stay tight along the border edge
+            val spread = ((r.toFloat() / (rayCount - 1).coerceAtLeast(1)) - 0.5f) * 1.65f +
+                ((h1 % 100) / 100f - 0.5f) * 0.35f
+            val baseAngle = inwardAngle + spread.coerceIn(-1.08f, 1.08f)
+            val rayLen = maxInwardPx * (0.48f + (h2 % 100) / 100f * 0.50f) * easedGrow
 
-            // 3-segment angular fracture line radiating from (cx, cy)
             val segs = 3
-            var px = cx
-            var py = cy
-            var dir = angle
+            var px = ox
+            var py = oy
+            var dir = baseAngle
             for (s in 0 until segs) {
-                val segFrac = if (s == 0) 0.34f else if (s == 1) 0.36f else 0.30f
+                val segFrac = if (s == 0) 0.38f else if (s == 1) 0.34f else 0.28f
                 val step = rayLen * segFrac
-                // Sharp angular kink like real glass fracture
                 val kinkSign = if (((h1 + s * 7 + r) and 1) == 0) 1f else -1f
                 if (s > 0) {
-                    dir += kinkSign * (0.24f + ((h3 + s * 19) % 100) / 100f * 0.30f)
+                    dir += kinkSign * (0.20f + ((h3 + s * 19) % 100) / 100f * 0.28f)
                 }
-                val nx = px + cos(dir) * step
-                val ny = py + sin(dir) * step
+                val nx = (px + cos(dir) * step).coerceIn(0f, w)
+                val ny = (py + sin(dir) * step).coerceIn(0f, h)
+                // Hard safety cap: never allow any crack segment into the clean center area
+                val nearEdge = nx <= w * 0.17f || nx >= w * 0.83f || ny <= h * 0.19f || ny >= h * 0.81f
+                if (!nearEdge) break
+
                 val t = s.toFloat() / segs
                 val segW = mainW + (hairW - mainW) * t
-                val segFade = 1f - t * 0.42f
+                val segFade = 1f - t * 0.45f
 
-                drawLine(
-                    color = deepShadow.copy(alpha = deepShadow.alpha * segFade),
-                    start = Offset(px + shadowOff, py + shadowOff),
-                    end = Offset(nx + shadowOff, ny + shadowOff),
-                    strokeWidth = segW * 1.15f,
-                    cap = StrokeCap.Butt
-                )
-                drawLine(
-                    color = iceRefract.copy(alpha = iceRefract.alpha * segFade),
-                    start = Offset(px - refractOff, py - refractOff),
-                    end = Offset(nx - refractOff, ny - refractOff),
-                    strokeWidth = segW * 2.0f,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = whiteCrack.copy(alpha = whiteCrack.alpha * segFade),
-                    start = Offset(px, py),
-                    end = Offset(nx, ny),
-                    strokeWidth = segW,
-                    cap = StrokeCap.Round
-                )
+                drawLine(deepShadow.copy(alpha = deepShadow.alpha * segFade), Offset(px + shadowOff, py + shadowOff), Offset(nx + shadowOff, ny + shadowOff), segW * 1.15f, StrokeCap.Butt)
+                drawLine(iceRefract.copy(alpha = iceRefract.alpha * segFade), Offset(px - refractOff, py - refractOff), Offset(nx - refractOff, ny - refractOff), segW * 2.0f, StrokeCap.Round)
+                drawLine(whiteCrack.copy(alpha = whiteCrack.alpha * segFade), Offset(px, py), Offset(nx, ny), segW, StrokeCap.Round)
 
-                // Occasional delicate side fork off the middle joint
-                if (s == 1 && (h2 % 3 != 0) && easedGrow > 0.35f) {
-                    val forkDir = dir - kinkSign * (0.58f + (h1 % 40) / 100f)
-                    val forkLen = rayLen * 0.32f
-                    val fx = nx + cos(forkDir) * forkLen
-                    val fy = ny + sin(forkDir) * forkLen
-                    drawLine(
-                        color = deepShadow.copy(alpha = deepShadow.alpha * 0.6f),
-                        start = Offset(nx + shadowOff, ny + shadowOff),
-                        end = Offset(fx + shadowOff, fy + shadowOff),
-                        strokeWidth = branchW,
-                        cap = StrokeCap.Butt
-                    )
-                    drawLine(
-                        color = iceRefract.copy(alpha = iceRefract.alpha * 0.62f),
-                        start = Offset(nx - refractOff, ny - refractOff),
-                        end = Offset(fx - refractOff, fy - refractOff),
-                        strokeWidth = branchW * 1.8f,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = whiteCrack.copy(alpha = whiteCrack.alpha * 0.78f),
-                        start = Offset(nx, ny),
-                        end = Offset(fx, fy),
-                        strokeWidth = branchW * 0.85f,
-                        cap = StrokeCap.Round
-                    )
+                if (s == 1 && (h2 % 2 == 0) && easedGrow > 0.35f) {
+                    val forkDir = dir - kinkSign * (0.50f + (h1 % 35) / 100f)
+                    val forkLen = rayLen * 0.28f
+                    val fx = (nx + cos(forkDir) * forkLen).coerceIn(0f, w)
+                    val fy = (ny + sin(forkDir) * forkLen).coerceIn(0f, h)
+                    val forkNearEdge = fx <= w * 0.17f || fx >= w * 0.83f || fy <= h * 0.19f || fy >= h * 0.81f
+                    if (forkNearEdge) {
+                        drawLine(deepShadow.copy(alpha = deepShadow.alpha * 0.55f), Offset(nx + shadowOff, ny + shadowOff), Offset(fx + shadowOff, fy + shadowOff), branchW, StrokeCap.Butt)
+                        drawLine(iceRefract.copy(alpha = iceRefract.alpha * 0.60f), Offset(nx - refractOff, ny - refractOff), Offset(fx - refractOff, fy - refractOff), branchW * 1.7f, StrokeCap.Round)
+                        drawLine(whiteCrack.copy(alpha = whiteCrack.alpha * 0.76f), Offset(nx, ny), Offset(fx, fy), branchW * 0.85f, StrokeCap.Round)
+                    }
                 }
-
                 px = nx
                 py = ny
             }
@@ -611,8 +590,10 @@ internal object DetailedWinterVectorArt {
     // ---- Tiny Detailed Winter Characters ----
 
     /**
-     * Cute tiny detailed ice skater (~20dp at s=1.0) with shaded parka, knit beanie & pom-pom,
-     * flowing scarf, rosy cheek, mittened hands, and gleaming curved skate blades.
+     * Cute tiny detailed ice skater (~20dp at s=1.0) with TRUE push-and-glide skating kinematics
+     * (one planted flat glide leg, one sweeping diagonal rear push-off leg with lifting blade,
+     * hockey-stop braking stance, idle kite-flying stance), randomizable winter outfits, hats,
+     * and body proportions.
      */
     fun DrawScope.drawDetailedSkater(
         cx: Float,
@@ -625,146 +606,260 @@ internal object DetailedWinterVectorArt {
         skinColor: Color,
         facingLeft: Boolean,
         stridePhase: Float,
-        alpha: Float
+        alpha: Float,
+        pantsColor: Color = Color(0xFF23394D),
+        mittenColor: Color = scarfColor,
+        coatStyle: CoatStyle = CoatStyle.PUFFER,
+        hatStyle: HatStyle = HatStyle.POM_BEANIE,
+        heightScale: Float = 1f,
+        widthScale: Float = 1f,
+        speedRatio: Float = 1f,       // 0 = standing calmly, 1 = full skating glide
+        stoppingFrac: Float = 0f,     // 0 = gliding, 1 = braced hockey-stop pose
+        armRaiseFrac: Float = 0f,     // 0 = skating arm swing, 1 = raised holding kite string
+        headLookUpDeg: Float = 0f,    // negative tilts head upward toward sky
+        carryingKiteColors: Pair<Color, Color>? = null,
+        carryingIceBlock: Boolean = false,
+        pullingSled: Boolean = false,
+        scratchPath: Path? = null
     ) {
         if (alpha <= 0.01f) return
         val outline = Color(0xFF0E2338).copy(alpha = 0.80f * alpha)
-        val sSin = sin(stridePhase)
-        val sCos = cos(stridePhase)
-        val bodyBob = -abs(sSin) * 1.15f * s
+        val moveAmt = speedRatio.coerceIn(0f, 1f)
+        val stop = stoppingFrac.coerceIn(0f, 1f)
+        val raise = armRaiseFrac.coerceIn(0f, 1f)
 
-        // Wide, unmistakable push-and-glide leg kinematics (back vs front alternating)
-        val backReach = -sSin * 4.4f * s
-        val frontReach = sSin * 4.4f * s
-        val backLift = (if (-sSin > 0f) -sSin * 2.1f else 0f) * s
-        val frontLift = (if (sSin > 0f) sSin * 1.4f else 0f) * s
+        // Asymmetric push-and-glide skating curve (NOT symmetric walking!)
+        // Phase cycles smoothly: long glide -> diagonal push extension -> blade lift recovery -> glide
+        val pSin = sin(stridePhase)
+        val pCos = cos(stridePhase)
+        val glideCrouch = (0.55f + 0.45f * abs(pSin)) * 0.9f * s * moveAmt + stop * 1.6f * s
+        val bodyBob = -sin(stridePhase * 2f) * 0.28f * s * moveAmt
 
-        val hipBack = Offset(-0.9f * s, -6.4f * s + bodyBob)
-        val kneeBack = Offset(-1.2f * s + backReach * 0.55f + 0.8f * s, -3.7f * s + bodyBob - backLift * 0.35f)
-        val footBack = Offset(-1.4f * s + backReach, -1.6f * s - backLift)
+        // Push leg sweeps backward/outward decisively while glide leg stays planted forward
+        val rawPush = (pSin * 1.15f).coerceIn(-1f, 1f)
+        val backPush = (-rawPush).coerceAtLeast(0f) // 0 = planted/gliding, 1 = full rear push-off
+        val frontPush = rawPush.coerceAtLeast(0f)
 
-        val hipFront = Offset(0.9f * s, -6.4f * s + bodyBob)
-        val kneeFront = Offset(1.3f * s + frontReach * 0.55f + 1.0f * s, -3.7f * s + bodyBob - frontLift * 0.35f)
-        val footFront = Offset(1.4f * s + frontReach, -1.4f * s - frontLift)
+        val glideFootBackX = -1.1f * s * (1f - moveAmt) + (if (stop > 0.05f) -2.8f * stop else -0.6f - backPush * 5.0f) * s * moveAmt
+        val glideFootFrontX = 1.1f * s * (1f - moveAmt) + (if (stop > 0.05f) 3.4f * stop else 1.5f + frontPush * 2.2f - backPush * 0.4f) * s * moveAmt
 
-        // Counter-swinging arms (opposite to legs)
-        val armBackX = -sSin * -4.2f * s
-        val armBackY = -abs(cos(stridePhase)) * 1.6f * s
-        val armFrontX = sSin * -3.6f * s
-        val armFrontY = sin(stridePhase) * -1.4f * s
+        val backLift = (if (stop > 0.05f) 0f else (backPush * backPush * 1.9f * s * moveAmt))
+        val frontLift = (if (stop > 0.05f) 0f else (if (pSin > 0.45f) (pSin - 0.45f) * 1.2f * s * moveAmt else 0f))
 
-        // Subtle head nod & pom-pom lag bounce
-        val headBob = -abs(sin(stridePhase - 0.35f)) * 0.9f * s
-        val headTiltDeg = sSin * 7.5f
-        val pomLagX = -sCos * 1.1f * s
-        val pomLagY = -abs(sCos) * 0.8f * s
+        val hipBack = Offset(-0.9f * s, -6.4f * s + glideCrouch + bodyBob)
+        val kneeBack = Offset(
+            (hipBack.x + glideFootBackX) * 0.5f + 1.0f * s * moveAmt,
+            -3.5f * s + glideCrouch * 0.65f + bodyBob - backLift * 0.25f
+        )
+        val footBack = Offset(glideFootBackX, -1.4f * s - backLift)
+
+        val hipFront = Offset(0.9f * s, -6.4f * s + glideCrouch + bodyBob)
+        val kneeFront = Offset(
+            (hipFront.x + glideFootFrontX) * 0.5f + 1.4f * s * moveAmt,
+            -3.5f * s + glideCrouch * 0.65f + bodyBob - frontLift * 0.2f
+        )
+        val footFront = Offset(glideFootFrontX, -1.35f * s - frontLift)
+
+        // Athletic forward skating lean (smooth, never jerky walking bounce)
+        val forwardLeanDeg = (moveAmt * 11f - stop * 18f) * (1f - raise * 0.55f - (if (carryingIceBlock) 0.35f else 0f))
+
+        // Counter-balanced skating arms (spread low/wide for balance) OR raised for kite flying
+        val skateArmBackX = (-2.6f - pSin * 2.8f * moveAmt) * s
+        val skateArmBackY = (-8.8f + pCos * 1.0f * moveAmt) * s + glideCrouch
+        val skateArmFrontX = (3.6f + pSin * 2.4f * moveAmt) * s
+        val skateArmFrontY = (-9.2f - pCos * 0.9f * moveAmt) * s + glideCrouch
+
+        val kiteArmBackX = -2.2f * s
+        val kiteArmBackY = -14.2f * s + sin(stridePhase * 0.6f) * 0.8f * s
+        val kiteArmFrontX = 5.4f * s
+        val kiteArmFrontY = -15.6f * s + cos(stridePhase * 0.8f) * 1.0f * s
+
+        val rawHandBack = Offset(
+            skateArmBackX + (kiteArmBackX - skateArmBackX) * raise,
+            skateArmBackY + (kiteArmBackY - skateArmBackY) * raise
+        )
+        val rawHandFront = Offset(
+            skateArmFrontX + (kiteArmFrontX - skateArmFrontX) * raise,
+            skateArmFrontY + (kiteArmFrontY - skateArmFrontY) * raise
+        )
+        val handBack = when {
+            carryingIceBlock && raise < 0.1f -> Offset(3.8f * s, -10.3f * s + glideCrouch + bodyBob)
+            pullingSled && raise < 0.1f -> Offset(-4.2f * s, -8.8f * s + glideCrouch + bodyBob)
+            else -> rawHandBack
+        }
+        val handFront = when {
+            carryingIceBlock && raise < 0.1f -> Offset(5.6f * s, -9.8f * s + glideCrouch + bodyBob)
+            else -> rawHandFront
+        }
+
+        // Subtle head nod + upward tilt when watching kites in sky
+        val headBob = sin(stridePhase * 0.9f) * 0.28f * s * moveAmt
+        val headTiltDeg = pSin * 3.5f * moveAmt + headLookUpDeg
+        val pomLagX = -pCos * 0.9f * s * moveAmt - 0.5f * s * moveAmt
+        val pomLagY = -abs(pCos) * 0.5f * s * moveAmt
 
         translate(left = cx, top = cy) {
-            scale(scaleX = if (facingLeft) -1f else 1f, scaleY = 1f, pivot = Offset.Zero) {
-                // Back leg (thigh + calf) & angled lifting skate blade
+            scale(
+                scaleX = (if (facingLeft) -1f else 1f) * widthScale,
+                scaleY = heightScale,
+                pivot = Offset.Zero
+            ) {
+                // Back leg (thigh + calf) & angled push blade
                 drawLine(outline, hipBack, kneeBack, 2.55f * s, StrokeCap.Round)
                 drawLine(outline, kneeBack, footBack, 2.45f * s, StrokeCap.Round)
-                drawLine(coatShade.copy(alpha = alpha), hipBack, kneeBack, 1.65f * s, StrokeCap.Round)
-                drawLine(coatShade.copy(alpha = alpha), kneeBack, footBack, 1.55f * s, StrokeCap.Round)
-                val backTilt = if (backLift > 0.2f * s) -18f else 0f
+                drawLine(pantsColor.copy(alpha = 0.86f * alpha), hipBack, kneeBack, 1.65f * s, StrokeCap.Round)
+                drawLine(pantsColor.copy(alpha = 0.86f * alpha), kneeBack, footBack, 1.55f * s, StrokeCap.Round)
+                val backTilt = when {
+                    stop > 0.1f -> 14f * stop
+                    backLift > 0.15f * s -> -24f
+                    else -> 0f
+                }
                 rotate(degrees = backTilt, pivot = footBack) {
                     drawOval(Color.White.copy(alpha = alpha), Offset(footBack.x - 1.5f * s, footBack.y - 0.8f * s), Size(3.8f * s, 1.9f * s))
                     drawLine(Color(0xFFE1F5FE).copy(alpha = alpha), Offset(footBack.x - 2.3f * s, footBack.y + 1.3f * s), Offset(footBack.x + 2.6f * s, footBack.y + 1.3f * s), 0.8f * s, StrokeCap.Round)
                 }
 
-                // Front leg (thigh + calf) & gliding skate blade
+                // Front leg (planted flat gliding leg) & gleaming blade
                 drawLine(outline, hipFront, kneeFront, 2.6f * s, StrokeCap.Round)
                 drawLine(outline, kneeFront, footFront, 2.5f * s, StrokeCap.Round)
-                drawLine(Color(0xFF23394D).copy(alpha = alpha), hipFront, kneeFront, 1.7f * s, StrokeCap.Round)
-                drawLine(Color(0xFF23394D).copy(alpha = alpha), kneeFront, footFront, 1.6f * s, StrokeCap.Round)
-                val frontTilt = if (frontLift > 0.2f * s) -12f else 0f
+                drawLine(pantsColor.copy(alpha = alpha), hipFront, kneeFront, 1.7f * s, StrokeCap.Round)
+                drawLine(pantsColor.copy(alpha = alpha), kneeFront, footFront, 1.6f * s, StrokeCap.Round)
+                val frontTilt = when {
+                    stop > 0.1f -> -18f * stop
+                    frontLift > 0.15f * s -> -10f
+                    else -> 0f
+                }
                 rotate(degrees = frontTilt, pivot = footFront) {
                     drawOval(Color.White.copy(alpha = alpha), Offset(footFront.x - 1.4f * s, footFront.y - 0.8f * s), Size(3.9f * s, 2.0f * s))
                     drawLine(Color.White.copy(alpha = alpha), Offset(footFront.x - 2.0f * s, footFront.y + 1.3f * s), Offset(footFront.x + 3.0f * s, footFront.y + 1.3f * s), 0.85f * s, StrokeCap.Round)
                 }
 
-                // Back swinging arm with mitten
-                val shBack = Offset(-1.2f * s, -12.0f * s + bodyBob)
-                val handBack = Offset(-3.2f * s + armBackX, -9.2f * s + bodyBob + armBackY)
-                drawLine(outline, shBack, handBack, 2.35f * s, StrokeCap.Round)
-                drawLine(coatShade.copy(alpha = alpha), shBack, handBack, 1.55f * s, StrokeCap.Round)
-                drawCircle(scarfColor.copy(alpha = alpha), radius = 1.3f * s, center = handBack)
+                // Subtle lean pivot at hips for realistic upper-body skating posture
+                rotate(degrees = forwardLeanDeg, pivot = Offset(0f, -6.2f * s + glideCrouch + bodyBob)) {
+                    // Back arm with mitten
+                    val shBack = Offset(-1.2f * s, -12.0f * s + glideCrouch + bodyBob)
+                    drawLine(outline, shBack, handBack, 2.35f * s, StrokeCap.Round)
+                    drawLine(coatShade.copy(alpha = alpha), shBack, handBack, 1.55f * s, StrokeCap.Round)
+                    drawCircle(mittenColor.copy(alpha = alpha), radius = 1.3f * s, center = handBack)
 
-                // Flowing scarf tail waving expressively with the stride
-                val scarfWave = sin(stridePhase * 1.4f - 0.6f) * 2.2f * s
-                val scarfTip = Offset(-7.2f * s, -12.0f * s + bodyBob + scarfWave)
-                drawLine(outline, Offset(-0.6f * s, -13.0f * s + bodyBob), scarfTip, 2.35f * s, StrokeCap.Round)
-                drawLine(scarfColor.copy(alpha = alpha), Offset(-0.6f * s, -13.0f * s + bodyBob), scarfTip, 1.65f * s, StrokeCap.Round)
-                drawLine(Color.White.copy(alpha = 0.58f * alpha), Offset(-5.4f * s, scarfTip.y - 0.1f * s), scarfTip, 0.7f * s, StrokeCap.Round)
+                    // Flowing scarf tail trailing smoothly behind skater motion
+                    val scarfWave = sin(stridePhase * 1.15f - 0.6f) * (1.2f + 1.4f * moveAmt) * s
+                    val scarfLen = (5.8f + 2.8f * moveAmt) * s
+                    val scarfTip = Offset(-scarfLen, -12.0f * s + glideCrouch + bodyBob + scarfWave)
+                    drawLine(outline, Offset(-0.6f * s, -13.0f * s + glideCrouch + bodyBob), scarfTip, 2.35f * s, StrokeCap.Round)
+                    drawLine(scarfColor.copy(alpha = alpha), Offset(-0.6f * s, -13.0f * s + glideCrouch + bodyBob), scarfTip, 1.65f * s, StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.58f * alpha), Offset(-scarfLen + 1.8f * s, scarfTip.y - 0.1f * s), scarfTip, 0.7f * s, StrokeCap.Round)
 
-                // Shaded winter puffer coat torso
-                drawRoundRect(
-                    color = outline,
-                    topLeft = Offset(-3.8f * s, -13.6f * s + bodyBob),
-                    size = Size(7.8f * s, 8.2f * s),
-                    cornerRadius = CornerRadius(3.4f * s, 3.4f * s)
-                )
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(coatShade.copy(alpha = alpha), coatPrimary.copy(alpha = alpha)),
-                        startX = -3.4f * s,
-                        endX = 3.6f * s
-                    ),
-                    topLeft = Offset(-3.3f * s, -13.1f * s + bodyBob),
-                    size = Size(6.8f * s, 7.2f * s),
-                    cornerRadius = CornerRadius(3.0f * s, 3.0f * s)
-                )
-                drawLine(Color.White.copy(alpha = 0.74f * alpha), Offset(-2.6f * s, -6.2f * s + bodyBob), Offset(2.8f * s, -6.2f * s + bodyBob), 1.0f * s, StrokeCap.Round)
-                drawLine(coatShade.copy(alpha = 0.6f * alpha), Offset(1.2f * s, -12.6f * s + bodyBob), Offset(1.2f * s, -6.7f * s + bodyBob), 0.55f * s)
-
-                // Front swinging arm with mitten
-                val shFront = Offset(1.4f * s, -11.8f * s + bodyBob)
-                val handFront = Offset(4.0f * s + armFrontX, -9.8f * s + bodyBob + armFrontY)
-                drawLine(outline, shFront, handFront, 2.35f * s, StrokeCap.Round)
-                drawLine(coatPrimary.copy(alpha = alpha), shFront, handFront, 1.55f * s, StrokeCap.Round)
-                drawCircle(scarfColor.copy(alpha = alpha), radius = 1.3f * s, center = handFront)
-
-                // Scarf neck wrap
-                drawRoundRect(
-                    color = scarfColor.copy(alpha = alpha),
-                    topLeft = Offset(-2.8f * s, -14.1f * s + bodyBob),
-                    size = Size(5.8f * s, 1.8f * s),
-                    cornerRadius = CornerRadius(0.9f * s, 0.9f * s)
-                )
-
-                // Animated head nod, tilt & bouncy pom-pom beanie
-                val neckPivot = Offset(0.4f * s, -14.2f * s + bodyBob)
-                rotate(degrees = headTiltDeg, pivot = neckPivot) {
-                    val hy = -16.8f * s + bodyBob + headBob
-                    drawCircle(outline, radius = 3.65f * s, center = Offset(0.4f * s, hy))
-                    drawCircle(skinColor.copy(alpha = alpha), radius = 3.15f * s, center = Offset(0.4f * s, hy))
-                    drawCircle(Color(0xFF1A2530).copy(alpha = alpha), radius = 0.58f * s, center = Offset(2.0f * s, hy - 0.1f * s))
-                    drawCircle(Color(0xFFFF8A80).copy(alpha = 0.55f * alpha), radius = 0.85f * s, center = Offset(1.5f * s, hy + 1.2f * s))
-
-                    drawArc(
-                        color = hatColor.copy(alpha = alpha),
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset(-3.2f * s, hy - 4.0f * s),
-                        size = Size(7.2f * s, 6.2f * s)
-                    )
-                    drawArc(
+                    // Torso silhouette customized by random CoatStyle
+                    val coatH = when (coatStyle) {
+                        CoatStyle.PARKA -> 9.2f * s
+                        CoatStyle.WOOL_COAT -> 9.6f * s
+                        else -> 8.2f * s
+                    }
+                    drawRoundRect(
                         color = outline,
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = false,
-                        topLeft = Offset(-3.2f * s, hy - 4.0f * s),
-                        size = Size(7.2f * s, 6.2f * s),
-                        style = Stroke(width = 0.65f * s)
+                        topLeft = Offset(-3.8f * s, -13.6f * s + glideCrouch + bodyBob),
+                        size = Size(7.8f * s, coatH),
+                        cornerRadius = CornerRadius(3.4f * s, 3.4f * s)
                     )
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.92f * alpha),
-                        topLeft = Offset(-3.3f * s, hy - 1.7f * s),
-                        size = Size(7.4f * s, 1.35f * s),
-                        cornerRadius = CornerRadius(0.7f * s, 0.7f * s)
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(coatShade.copy(alpha = alpha), coatPrimary.copy(alpha = alpha)),
+                            startX = -3.4f * s,
+                            endX = 3.6f * s
+                        ),
+                        topLeft = Offset(-3.3f * s, -13.1f * s + glideCrouch + bodyBob),
+                        size = Size(6.8f * s, coatH - 1.0f * s),
+                        cornerRadius = CornerRadius(3.0f * s, 3.0f * s)
                     )
-                    drawCircle(Color.White.copy(alpha = alpha), radius = 1.32f * s, center = Offset(-0.6f * s + pomLagX, hy - 4.4f * s + pomLagY))
+                    when (coatStyle) {
+                        CoatStyle.PARKA -> {
+                            drawLine(Color.White.copy(alpha = 0.85f * alpha), Offset(-2.8f * s, -5.2f * s + glideCrouch + bodyBob), Offset(2.9f * s, -5.2f * s + glideCrouch + bodyBob), 1.3f * s, StrokeCap.Round)
+                        }
+                        CoatStyle.PUFFER -> {
+                            drawLine(coatShade.copy(alpha = 0.5f * alpha), Offset(-3.0f * s, -10.5f * s + glideCrouch + bodyBob), Offset(3.1f * s, -10.5f * s + glideCrouch + bodyBob), 0.7f * s)
+                            drawLine(coatShade.copy(alpha = 0.5f * alpha), Offset(-3.0f * s, -8.3f * s + glideCrouch + bodyBob), Offset(3.1f * s, -8.3f * s + glideCrouch + bodyBob), 0.7f * s)
+                        }
+                        CoatStyle.WOOL_COAT -> {
+                            drawCircle(Color(0xFFFFF8E1).copy(alpha = 0.9f * alpha), 0.55f * s, Offset(1.0f * s, -11.0f * s + glideCrouch + bodyBob))
+                            drawCircle(Color(0xFFFFF8E1).copy(alpha = 0.9f * alpha), 0.55f * s, Offset(1.0f * s, -8.6f * s + glideCrouch + bodyBob))
+                        }
+                        CoatStyle.VEST_LAYER -> {
+                            drawRect(Color.White.copy(alpha = 0.35f * alpha), Offset(-3.1f * s, -10.2f * s + glideCrouch + bodyBob), Size(6.4f * s, 2.0f * s))
+                        }
+                    }
+
+                    // Optional ice block carried in front at chest/hand level (never on head)
+                    if (carryingIceBlock && raise < 0.1f) {
+                        drawDetailedIceBlock(
+                            cx = 5.6f * s,
+                            cy = -10.1f * s + glideCrouch + bodyBob,
+                            s = s * 0.94f,
+                            alpha = alpha
+                        )
+                    }
+
+                    // Front arm with mitten
+                    val shFront = Offset(1.4f * s, -11.8f * s + glideCrouch + bodyBob)
+                    drawLine(outline, shFront, handFront, 2.35f * s, StrokeCap.Round)
+                    drawLine(coatPrimary.copy(alpha = alpha), shFront, handFront, 1.55f * s, StrokeCap.Round)
+                    drawCircle(mittenColor.copy(alpha = alpha), radius = 1.3f * s, center = handFront)
+
+                    // Optional colorful kite held right in hand before launch / after retrieval
+                    if (carryingKiteColors != null && scratchPath != null) {
+                        drawDetailedKite(
+                            cx = handFront.x + 2.2f * s,
+                            cy = handFront.y - 3.0f * s,
+                            s = s * 0.68f,
+                            primary = carryingKiteColors.first,
+                            secondary = carryingKiteColors.second,
+                            elapsedSec = stridePhase * 0.4f,
+                            seed = 7,
+                            alpha = alpha,
+                            path = scratchPath
+                        )
+                    }
+
+                    // Scarf neck wrap
+                    drawRoundRect(
+                        color = scarfColor.copy(alpha = alpha),
+                        topLeft = Offset(-2.8f * s, -14.1f * s + glideCrouch + bodyBob),
+                        size = Size(5.8f * s, 1.8f * s),
+                        cornerRadius = CornerRadius(0.9f * s, 0.9f * s)
+                    )
+
+                    // Animated head & randomized winter hat style
+                    val neckPivot = Offset(0.4f * s, -14.2f * s + glideCrouch + bodyBob)
+                    rotate(degrees = headTiltDeg, pivot = neckPivot) {
+                        val hy = -16.8f * s + glideCrouch + bodyBob + headBob
+                        drawCircle(outline, radius = 3.65f * s, center = Offset(0.4f * s, hy))
+                        drawCircle(skinColor.copy(alpha = alpha), radius = 3.15f * s, center = Offset(0.4f * s, hy))
+                        drawCircle(Color(0xFF1A2530).copy(alpha = alpha), radius = 0.58f * s, center = Offset(2.0f * s, hy - 0.1f * s))
+                        drawCircle(Color(0xFFFF8A80).copy(alpha = 0.55f * alpha), radius = 0.85f * s, center = Offset(1.5f * s, hy + 1.2f * s))
+
+                        when (hatStyle) {
+                            HatStyle.POM_BEANIE -> {
+                                drawArc(hatColor.copy(alpha = alpha), 180f, 180f, true, Offset(-3.2f * s, hy - 4.0f * s), Size(7.2f * s, 6.2f * s))
+                                drawArc(outline, 180f, 180f, false, Offset(-3.2f * s, hy - 4.0f * s), Size(7.2f * s, 6.2f * s), style = Stroke(width = 0.65f * s))
+                                drawRoundRect(Color.White.copy(alpha = 0.92f * alpha), Offset(-3.3f * s, hy - 1.7f * s), Size(7.4f * s, 1.35f * s), CornerRadius(0.7f * s, 0.7f * s))
+                                drawCircle(Color.White.copy(alpha = alpha), 1.32f * s, Offset(-0.6f * s + pomLagX, hy - 4.4f * s + pomLagY))
+                            }
+                            HatStyle.EARMUFFS -> {
+                                drawArc(hatColor.copy(alpha = alpha), 190f, 160f, false, Offset(-3.2f * s, hy - 3.6f * s), Size(7.2f * s, 6.4f * s), style = Stroke(width = 1.2f * s, cap = StrokeCap.Round))
+                                drawCircle(hatColor.copy(alpha = alpha), 1.55f * s, Offset(-2.6f * s, hy + 0.1f * s))
+                                drawCircle(Color.White.copy(alpha = 0.8f * alpha), 0.75f * s, Offset(-2.6f * s, hy + 0.1f * s))
+                            }
+                            HatStyle.STRIPED_KNIT -> {
+                                drawArc(hatColor.copy(alpha = alpha), 180f, 180f, true, Offset(-3.2f * s, hy - 4.2f * s), Size(7.2f * s, 6.4f * s))
+                                drawRect(scarfColor.copy(alpha = 0.9f * alpha), Offset(-2.8f * s, hy - 2.6f * s), Size(6.4f * s, 1.0f * s))
+                                drawRoundRect(hatColor.copy(alpha = alpha), Offset(-3.4f * s, hy - 1.6f * s), Size(7.6f * s, 1.3f * s), CornerRadius(0.6f * s, 0.6f * s))
+                            }
+                            HatStyle.FUR_HOOD -> {
+                                drawArc(coatShade.copy(alpha = alpha), 165f, 200f, true, Offset(-3.7f * s, hy - 4.2f * s), Size(8.0f * s, 7.6f * s))
+                                drawArc(Color.White.copy(alpha = 0.9f * alpha), 160f, 210f, false, Offset(-3.2f * s, hy - 3.6f * s), Size(7.0f * s, 6.4f * s), style = Stroke(width = 1.35f * s, cap = StrokeCap.Round))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -855,6 +950,133 @@ internal object DetailedWinterVectorArt {
             style = Stroke(width = 0.65f * s)
         )
         drawLine(Color.White.copy(alpha = 0.85f * alpha), Offset(cx - bw * 0.34f, cy - bh * 0.25f), Offset(cx + bw * 0.30f, cy - bh * 0.25f), 0.7f * s, StrokeCap.Round)
+    }
+
+    /**
+     * Small manual wooden ice sled/trolley pulled behind igloo builders with a rope,
+     * holding 1 or 2 beveled translucent ice blocks securely between side rails.
+     */
+    fun DrawScope.drawDetailedIceSled(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        facingLeft: Boolean,
+        ropeToHand: Offset,
+        blockCount: Int,
+        alpha: Float
+    ) {
+        if (alpha <= 0.01f) return
+        val dir = if (facingLeft) -1f else 1f
+        val sledLen = 13.5f * s
+        val halfLen = sledLen * 0.5f
+        val frontHook = Offset(cx + dir * (halfLen + 1.4f * s), cy - 3.3f * s)
+
+        // Contact shadow on the ice
+        drawOval(
+            color = Color(0xFF0A1E33).copy(alpha = 0.24f * alpha),
+            topLeft = Offset(cx - halfLen - 1.2f * s, cy - 0.8f * s),
+            size = Size(sledLen + 2.4f * s, 2.4f * s)
+        )
+
+        // Pulling rope from sled front hook directly to the builder's rear hand
+        drawLine(
+            color = Color(0xFF3E2723).copy(alpha = 0.55f * alpha),
+            start = frontHook,
+            end = ropeToHand,
+            strokeWidth = 1.15f * s,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color(0xFFEFEBE9).copy(alpha = 0.90f * alpha),
+            start = frontHook,
+            end = ropeToHand,
+            strokeWidth = 0.65f * s,
+            cap = StrokeCap.Round
+        )
+        // Small wooden grip bar at the builder's hand
+        drawLine(
+            color = Color(0xFF6D4C41).copy(alpha = alpha),
+            start = Offset(ropeToHand.x - 0.7f * s, ropeToHand.y - 0.9f * s),
+            end = Offset(ropeToHand.x + 0.7f * s, ropeToHand.y + 0.9f * s),
+            strokeWidth = 1.1f * s,
+            cap = StrokeCap.Round
+        )
+
+        translate(left = cx, top = cy) {
+            scale(scaleX = dir, scaleY = 1f, pivot = Offset.Zero) {
+                val deckY = -3.3f * s
+                val deckH = 1.9f * s
+
+                // Steel runners with upturned front tip
+                drawLine(
+                    color = Color(0xFF263238).copy(alpha = 0.72f * alpha),
+                    start = Offset(-halfLen - 0.6f * s, -0.3f * s),
+                    end = Offset(halfLen + 0.4f * s, -0.3f * s),
+                    strokeWidth = 1.5f * s,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFE0F7FA).copy(alpha = 0.95f * alpha),
+                    start = Offset(-halfLen - 0.4f * s, -0.4f * s),
+                    end = Offset(halfLen + 0.4f * s, -0.4f * s),
+                    strokeWidth = 0.85f * s,
+                    cap = StrokeCap.Round
+                )
+                drawArc(
+                    color = Color(0xFF263238).copy(alpha = 0.72f * alpha),
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(halfLen - 1.2f * s, -3.5f * s),
+                    size = Size(3.2f * s, 3.2f * s),
+                    style = Stroke(width = 1.45f * s, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color(0xFFE0F7FA).copy(alpha = 0.95f * alpha),
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(halfLen - 1.2f * s, -3.5f * s),
+                    size = Size(3.2f * s, 3.2f * s),
+                    style = Stroke(width = 0.8f * s, cap = StrokeCap.Round)
+                )
+
+                // Support struts between runner and wooden deck
+                drawLine(Color(0xFF4E342E).copy(alpha = alpha), Offset(-4.0f * s, -0.5f * s), Offset(-4.0f * s, deckY + 1.1f * s), 1.25f * s, StrokeCap.Round)
+                drawLine(Color(0xFF4E342E).copy(alpha = alpha), Offset(3.8f * s, -0.5f * s), Offset(3.8f * s, deckY + 1.1f * s), 1.25f * s, StrokeCap.Round)
+
+                // Wooden slatted deck
+                drawRoundRect(
+                    color = Color(0xFF4E342E).copy(alpha = alpha),
+                    topLeft = Offset(-halfLen, deckY - 0.5f * s),
+                    size = Size(sledLen, deckH + 0.5f * s),
+                    cornerRadius = CornerRadius(0.7f * s, 0.7f * s)
+                )
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFA1887F).copy(alpha = alpha), Color(0xFF6D4C41).copy(alpha = alpha)),
+                        startY = deckY - 0.3f * s,
+                        endY = deckY + deckH - 0.2f * s
+                    ),
+                    topLeft = Offset(-halfLen + 0.4f * s, deckY - 0.2f * s),
+                    size = Size(sledLen - 0.8f * s, deckH - 0.1f * s),
+                    cornerRadius = CornerRadius(0.5f * s, 0.5f * s)
+                )
+
+                // Rear push-lip & front retaining peg
+                drawLine(Color(0xFF5D4037).copy(alpha = alpha), Offset(-halfLen + 0.6f * s, deckY), Offset(-halfLen + 0.6f * s, deckY - 3.6f * s), 1.15f * s, StrokeCap.Round)
+                drawLine(Color(0xFF5D4037).copy(alpha = alpha), Offset(halfLen - 0.8f * s, deckY), Offset(halfLen - 0.8f * s, deckY - 1.9f * s), 1.0f * s, StrokeCap.Round)
+
+                // Loaded ice blocks stacked neatly on the sled deck
+                if (blockCount >= 1) {
+                    drawDetailedIceBlock(cx = -1.6f * s, cy = deckY - 2.3f * s, s = s * 0.92f, alpha = alpha)
+                }
+                if (blockCount >= 2) {
+                    drawDetailedIceBlock(cx = 2.6f * s, cy = deckY - 2.3f * s, s = s * 0.82f, alpha = alpha)
+                    drawDetailedIceBlock(cx = 0.0f * s, cy = deckY - 5.9f * s, s = s * 0.86f, alpha = alpha)
+                }
+            }
+        }
     }
 
     /**
@@ -1120,7 +1342,82 @@ internal object DetailedWinterVectorArt {
     }
 
     /**
-     * Cozy miniature ice fisher perched on a wooden crate holding a curved fishing rod.
+     * Insulated metal-rimmed fish-storage bucket displaying tiny tail fins as fish are caught & stored.
+     */
+    fun DrawScope.drawDetailedFishBucket(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        caughtCount: Int,
+        splashFrac: Float,
+        alpha: Float
+    ) {
+        if (alpha <= 0.01f) return
+        val outline = Color(0xFF0E2338).copy(alpha = 0.80f * alpha)
+        // Ground shadow
+        drawOval(Color(0xFF071A2E).copy(alpha = 0.30f * alpha), Offset(cx - 4.8f * s, cy - 1.0f * s), Size(9.6f * s, 2.4f * s))
+        // Bucket body (warm slate/blue winter pail)
+        drawRoundRect(outline, Offset(cx - 4.1f * s, cy - 7.8f * s), Size(8.2f * s, 7.6f * s), CornerRadius(1.2f * s, 1.2f * s))
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                listOf(Color(0xFF1565C0).copy(alpha = alpha), Color(0xFF42A5F5).copy(alpha = alpha), Color(0xFF0D47A1).copy(alpha = alpha)),
+                startX = cx - 3.6f * s,
+                endX = cx + 3.6f * s
+            ),
+            topLeft = Offset(cx - 3.6f * s, cy - 7.3f * s),
+            size = Size(7.2f * s, 6.6f * s),
+            cornerRadius = CornerRadius(0.9f * s, 0.9f * s)
+        )
+        // Metallic hoop & top water/ice rim
+        drawLine(Color(0xFFCFD8DC).copy(alpha = 0.92f * alpha), Offset(cx - 3.6f * s, cy - 4.8f * s), Offset(cx + 3.6f * s, cy - 4.8f * s), 0.75f * s)
+        drawOval(Color(0xFF01579B).copy(alpha = alpha), Offset(cx - 3.6f * s, cy - 8.4f * s), Size(7.2f * s, 2.4f * s))
+        drawOval(Color.White.copy(alpha = 0.88f * alpha), Offset(cx - 3.8f * s, cy - 8.6f * s), Size(7.6f * s, 2.6f * s), style = Stroke(width = 0.75f * s))
+        // Curved wire handle
+        drawArc(Color(0xFFCFD8DC).copy(alpha = 0.85f * alpha), 195f, 150f, false, Offset(cx - 3.6f * s, cy - 10.6f * s), Size(7.2f * s, 4.4f * s), style = Stroke(width = 0.65f * s, cap = StrokeCap.Round))
+
+        // Tiny peeking fish tails for stored fish
+        val visibleTails = caughtCount.coerceAtMost(4)
+        for (k in 0 until visibleTails) {
+            val tx = cx - 2.0f * s + k * 1.4f * s
+            val ty = cy - 8.6f * s - (k % 2) * 0.9f * s
+            drawLine(Color(0xFF4DD0E1).copy(alpha = alpha), Offset(tx, ty + 1.0f * s), Offset(tx - 0.7f * s, ty - 1.1f * s), 0.95f * s, StrokeCap.Round)
+            drawLine(Color(0xFFFFAB91).copy(alpha = alpha), Offset(tx, ty + 1.0f * s), Offset(tx + 0.7f * s, ty - 1.0f * s), 0.95f * s, StrokeCap.Round)
+        }
+        // Splash ring when a fresh catch is dropped into the bucket
+        if (splashFrac > 0.01f) {
+            val r = (1.5f + (1f - splashFrac) * 5.0f) * s
+            drawCircle(Color.White.copy(alpha = splashFrac * 0.88f * alpha), r, Offset(cx, cy - 8.2f * s), style = Stroke(width = 0.9f * s))
+        }
+    }
+
+    /**
+     * Compact orange/steel ice-cutting auger machine resting upright beside the fishing crate.
+     */
+    fun DrawScope.drawDetailedIceAuger(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        spinning: Boolean,
+        elapsedSec: Float,
+        alpha: Float
+    ) {
+        if (alpha <= 0.01f) return
+        val vib = if (spinning) sin(elapsedSec * 55f) * 0.45f * s else 0f
+        // Steel spiral shaft
+        drawLine(Color(0xFFCFD8DC).copy(alpha = alpha), Offset(cx + vib, cy - 11.5f * s), Offset(cx + vib, cy - 0.5f * s), 1.4f * s, StrokeCap.Round)
+        val spinOff = if (spinning) sin(elapsedSec * 36f) * 1.3f * s else 0f
+        for (k in 0..3) {
+            val sy = cy - 9.2f * s + k * 2.1f * s
+            drawLine(Color(0xFF90A4AE).copy(alpha = alpha), Offset(cx - 1.8f * s + spinOff * 0.4f + vib, sy), Offset(cx + 1.8f * s + spinOff * 0.4f + vib, sy + 0.9f * s), 0.85f * s, StrokeCap.Round)
+        }
+        // Motor head & T-handles
+        drawRoundRect(Color(0xFFE65100).copy(alpha = alpha), Offset(cx - 2.3f * s + vib, cy - 14.5f * s), Size(4.6f * s, 3.2f * s), CornerRadius(0.9f * s, 0.9f * s))
+        drawLine(Color(0xFF263238).copy(alpha = alpha), Offset(cx - 4.4f * s + vib, cy - 13.0f * s), Offset(cx + 4.4f * s + vib, cy - 13.0f * s), 1.1f * s, StrokeCap.Round)
+    }
+
+    /**
+     * Cozy miniature ice fisher with smooth sit/stand transitions, carrying auger/rod/bucket,
+     * realistic circular hole ice-cutting animation, and fish unhooking/storing into bucket.
      */
     fun DrawScope.drawDetailedIceFisher(
         cx: Float,
@@ -1130,71 +1427,158 @@ internal object DetailedWinterVectorArt {
         fishTugging: Boolean,
         elapsedSec: Float,
         alpha: Float,
-        path: Path
+        path: Path,
+        coatColor: Color = Color(0xFFD84315),
+        coatShadeColor: Color = Color(0xFF9C2E0C),
+        hatColor: Color = Color(0xFF37474F),
+        scarfColor: Color = Color(0xFFFFCA28),
+        skinColor: Color = Color(0xFFFFD6B3),
+        sitFrac: Float = 1f,
+        isCuttingIce: Boolean = false,
+        carryingGear: Boolean = false,
+        unhookingFish: Boolean = false,
+        storingFishFrac: Float = -1f, // 0..1 when lowering fish into bucket behind/beside crate
+        heightScale: Float = 1f,
+        widthScale: Float = 1f,
+        glidePhase: Float = 0f
     ): Offset {
         val dir = if (facingLeft) -1f else 1f
         val outline = Color(0xFF0E2338).copy(alpha = 0.80f * alpha)
-        val coat = Color(0xFFD84315)
-        val coatShade = Color(0xFF9C2E0C)
+        val sit = sitFrac.coerceIn(0f, 1f)
+        val standShiftY = -(1f - sit) * 2.2f * s
         var tipOffset = Offset(cx + dir * 13f * s, cy - 11f * s)
 
         translate(left = cx, top = cy) {
-            scale(scaleX = dir, scaleY = 1f, pivot = Offset.Zero) {
-                // Wooden slatted crate seat
-                drawRoundRect(Color(0xFF5D4037).copy(alpha = alpha), Offset(-6.2f * s, -6.2f * s), Size(7.4f * s, 6.2f * s), CornerRadius(0.8f * s, 0.8f * s))
-                drawLine(Color(0xFF8D6E63).copy(alpha = alpha), Offset(-5.8f * s, -4.1f * s), Offset(0.8f * s, -4.1f * s), 0.7f * s)
-                drawLine(Color(0xFF8D6E63).copy(alpha = alpha), Offset(-5.8f * s, -2.0f * s), Offset(0.8f * s, -2.0f * s), 0.7f * s)
-
-                // Subtle breathing bob, gentle head nod & cozy leg tap
-                val breathBob = sin(elapsedSec * 2.6f) * 0.45f * s
-                val headNod = sin(elapsedSec * 2.2f) * (if (fishTugging) 9f else 5f)
-                val footTap = sin(elapsedSec * 3.1f) * 0.6f * s
-
-                // Boots planted forward with gentle tap
-                drawLine(outline, Offset(0.2f * s, -5.0f * s + breathBob * 0.4f), Offset(3.4f * s, -1.2f * s - footTap * 0.4f), 2.5f * s, StrokeCap.Round)
-                drawLine(Color(0xFF2B3F52).copy(alpha = alpha), Offset(0.2f * s, -5.0f * s + breathBob * 0.4f), Offset(3.4f * s, -1.2f * s - footTap * 0.4f), 1.6f * s, StrokeCap.Round)
-                drawOval(Color(0xFF3E2723).copy(alpha = alpha), Offset(2.0f * s, -2.2f * s - footTap * 0.4f), Size(3.6f * s, 2.0f * s))
-
-                // Parka torso seated slightly hunched
-                drawRoundRect(outline, Offset(-5.0f * s, -14.2f * s + breathBob), Size(7.8f * s, 9.2f * s), CornerRadius(3.3f * s, 3.3f * s))
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(listOf(coatShade.copy(alpha = alpha), coat.copy(alpha = alpha)), startX = -4.5f * s, endX = 2.4f * s),
-                    topLeft = Offset(-4.5f * s, -13.7f * s + breathBob),
-                    size = Size(6.8f * s, 8.2f * s),
-                    cornerRadius = CornerRadius(2.9f * s, 2.9f * s)
-                )
-                // Scarf & cozy fur trim collar
-                drawRoundRect(Color(0xFFFFCA28).copy(alpha = alpha), Offset(-3.8f * s, -14.4f * s + breathBob), Size(6.0f * s, 1.8f * s), CornerRadius(0.9f * s, 0.9f * s))
-
-                // Animated head & fur-trimmed winter beanie watching the hole
-                rotate(degrees = headNod, pivot = Offset(-0.6f * s, -14.4f * s + breathBob)) {
-                    val hy = -17.2f * s + breathBob
-                    drawCircle(outline, 3.6f * s, Offset(-0.6f * s, hy))
-                    drawCircle(Color(0xFFFFD6B3).copy(alpha = alpha), 3.1f * s, Offset(-0.6f * s, hy))
-                    drawCircle(Color(0xFF1A2530).copy(alpha = alpha), 0.55f * s, Offset(1.1f * s, hy - 0.1f * s))
-                    drawArc(Color(0xFF37474F).copy(alpha = alpha), 180f, 180f, true, Offset(-4.1f * s, hy - 3.9f * s), Size(7.0f * s, 6.0f * s))
-                    drawRoundRect(Color.White.copy(alpha = 0.92f * alpha), Offset(-4.2f * s, hy - 1.6f * s), Size(7.2f * s, 1.35f * s), CornerRadius(0.6f * s, 0.6f * s))
-                    drawCircle(Color.White.copy(alpha = alpha), 1.25f * s, Offset(-1.5f * s, hy - 4.3f * s))
+            scale(scaleX = dir * widthScale, scaleY = heightScale, pivot = Offset.Zero) {
+                // Wooden slatted crate seat visible whenever fisher is sitting or near seat
+                if (sit > 0.15f) {
+                    val crateA = ((sit - 0.15f) / 0.85f).coerceIn(0f, 1f) * alpha
+                    drawRoundRect(Color(0xFF5D4037).copy(alpha = crateA), Offset(-6.2f * s, -6.2f * s), Size(7.4f * s, 6.2f * s), CornerRadius(0.8f * s, 0.8f * s))
+                    drawLine(Color(0xFF8D6E63).copy(alpha = crateA), Offset(-5.8f * s, -4.1f * s), Offset(0.8f * s, -4.1f * s), 0.7f * s)
+                    drawLine(Color(0xFF8D6E63).copy(alpha = crateA), Offset(-5.8f * s, -2.0f * s), Offset(0.8f * s, -2.0f * s), 0.7f * s)
                 }
 
-                // Arms gently jigging / tugging fishing rod
-                val idleJig = sin(elapsedSec * 2.8f) * 1.1f * s
-                val rodRaise = (if (fishTugging) -3.8f * s + sin(elapsedSec * 20f) * 1.0f * s else idleJig)
-                drawLine(outline, Offset(0.5f * s, -11.5f * s + breathBob), Offset(4.4f * s, -9.8f * s + breathBob + rodRaise * 0.45f), 2.3f * s, StrokeCap.Round)
-                drawLine(coat.copy(alpha = alpha), Offset(0.5f * s, -11.5f * s + breathBob), Offset(4.4f * s, -9.8f * s + breathBob + rodRaise * 0.45f), 1.5f * s, StrokeCap.Round)
-                drawCircle(Color(0xFFFFCA28).copy(alpha = alpha), 1.2f * s, Offset(4.7f * s, -9.8f * s + breathBob + rodRaise * 0.45f))
+                val breathBob = sin(elapsedSec * 2.6f) * 0.4f * s + (if (isCuttingIce) sin(elapsedSec * 42f) * 0.35f * s else 0f)
+                val headNod = when {
+                    isCuttingIce -> 16f
+                    unhookingFish -> 10f
+                    storingFishFrac >= 0f -> -18f
+                    fishTugging -> sin(elapsedSec * 8f) * 8f
+                    else -> sin(elapsedSec * 2.2f) * 4.5f
+                }
 
-                // Curved flexing fishing rod
-                val tipX = 14.2f * s
-                val tipY = (if (fishTugging) -14.2f else -10.8f) * s + breathBob + rodRaise * 0.55f
-                path.reset()
-                path.moveTo(4.2f * s, -9.8f * s + breathBob + rodRaise * 0.45f)
-                path.quadraticTo(
-                    9.8f * s, (if (fishTugging) -16.8f else -12.6f) * s + breathBob + rodRaise * 0.65f,
-                    tipX, tipY
-                )
-                drawPath(path, Color(0xFF4E342E).copy(alpha = alpha), style = Stroke(width = 1.15f * s, cap = StrokeCap.Round))
-                tipOffset = Offset(cx + dir * tipX, cy + tipY)
+                // Legs: smooth blend between skating glide stride (when carrying/entering/exiting) & seated boots
+                val footTap = sin(elapsedSec * 3.1f) * 0.5f * s * sit
+                val glideBackX = if (carryingGear) -sin(glidePhase) * 3.4f * s else -1.6f * s
+                val glideFrontX = if (carryingGear) sin(glidePhase) * 3.4f * s else 1.8f * s
+                val backFoot = Offset(glideBackX * (1f - sit) + 0.8f * s * sit, -1.2f * s)
+                val frontFoot = Offset(glideFrontX * (1f - sit) + 3.4f * s * sit, -1.2f * s - footTap * 0.35f)
+                val hipY = -5.4f * s + standShiftY + breathBob * 0.4f
+
+                drawLine(outline, Offset(-0.8f * s, hipY), backFoot, 2.5f * s, StrokeCap.Round)
+                drawLine(Color(0xFF233240).copy(alpha = alpha), Offset(-0.8f * s, hipY), backFoot, 1.6f * s, StrokeCap.Round)
+                drawLine(outline, Offset(0.5f * s, hipY), frontFoot, 2.5f * s, StrokeCap.Round)
+                drawLine(Color(0xFF2B3F52).copy(alpha = alpha), Offset(0.5f * s, hipY), frontFoot, 1.6f * s, StrokeCap.Round)
+                drawOval(Color(0xFF3E2723).copy(alpha = alpha), Offset(backFoot.x - 1.5f * s, backFoot.y - 1.0f * s), Size(3.6f * s, 2.0f * s))
+                drawOval(Color(0xFF3E2723).copy(alpha = alpha), Offset(frontFoot.x - 1.5f * s, frontFoot.y - 1.0f * s), Size(3.6f * s, 2.0f * s))
+
+                // If carrying gear (entering/exiting), draw dangling fish bucket in rear hand & rod over shoulder
+                if (carryingGear) {
+                    drawDetailedFishBucket(cx = -6.2f * s, cy = -1.6f * s + sin(glidePhase * 0.9f) * 0.7f * s, s = s * 0.65f, caughtCount = 0, splashFrac = 0f, alpha = alpha)
+                    // Fishing rod carried angled across shoulder
+                    drawLine(Color(0xFF4E342E).copy(alpha = alpha), Offset(-4.5f * s, -12.5f * s + standShiftY), Offset(10.5f * s, -22.0f * s + standShiftY), 1.1f * s, StrokeCap.Round)
+                }
+
+                // Torso leaning naturally forward when cutting ice or leaning back when storing fish
+                val torsoLean = when {
+                    isCuttingIce -> 16f
+                    unhookingFish -> 8f
+                    storingFishFrac >= 0f -> -18f
+                    carryingGear -> 8f
+                    else -> 0f
+                }
+                val torsoY = -14.0f * s + standShiftY + breathBob
+                rotate(degrees = torsoLean, pivot = Offset(-0.6f * s, hipY)) {
+                    drawRoundRect(outline, Offset(-4.9f * s, torsoY), Size(7.8f * s, 9.0f * s), CornerRadius(3.3f * s, 3.3f * s))
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(coatShadeColor.copy(alpha = alpha), coatColor.copy(alpha = alpha)), startX = -4.4f * s, endX = 2.5f * s),
+                        topLeft = Offset(-4.4f * s, torsoY + 0.5f * s),
+                        size = Size(6.8f * s, 8.0f * s),
+                        cornerRadius = CornerRadius(2.9f * s, 2.9f * s)
+                    )
+                    // Scarf & cozy trim collar
+                    drawRoundRect(scarfColor.copy(alpha = alpha), Offset(-3.8f * s, torsoY - 0.3f * s), Size(6.0f * s, 1.8f * s), CornerRadius(0.9f * s, 0.9f * s))
+
+                    // Animated head watching the hole / fish / bucket
+                    rotate(degrees = headNod, pivot = Offset(-0.6f * s, torsoY - 0.2f * s)) {
+                        val hy = torsoY - 3.0f * s
+                        drawCircle(outline, 3.6f * s, Offset(-0.6f * s, hy))
+                        drawCircle(skinColor.copy(alpha = alpha), 3.1f * s, Offset(-0.6f * s, hy))
+                        drawCircle(Color(0xFF1A2530).copy(alpha = alpha), 0.55f * s, Offset(1.1f * s, hy - 0.1f * s))
+                        drawArc(hatColor.copy(alpha = alpha), 180f, 180f, true, Offset(-4.1f * s, hy - 3.9f * s), Size(7.0f * s, 6.0f * s))
+                        drawRoundRect(Color.White.copy(alpha = 0.92f * alpha), Offset(-4.2f * s, hy - 1.6f * s), Size(7.2f * s, 1.35f * s), CornerRadius(0.6f * s, 0.6f * s))
+                        drawCircle(Color.White.copy(alpha = alpha), 1.25f * s, Offset(-1.5f * s, hy - 4.3f * s))
+                    }
+
+                    // Action-specific arm + equipment rendering
+                    when {
+                        isCuttingIce -> {
+                            val handX = 4.6f * s
+                            val handY = torsoY + 4.8f * s
+                            drawLine(outline, Offset(0.5f * s, torsoY + 2.4f * s), Offset(handX, handY), 2.3f * s, StrokeCap.Round)
+                            drawLine(coatColor.copy(alpha = alpha), Offset(0.5f * s, torsoY + 2.4f * s), Offset(handX, handY), 1.5f * s, StrokeCap.Round)
+                            drawCircle(scarfColor.copy(alpha = alpha), 1.25f * s, Offset(handX, handY))
+                            drawDetailedIceAuger(cx = 6.2f * s, cy = 1.6f * s, s = s, spinning = true, elapsedSec = elapsedSec, alpha = alpha)
+                        }
+                        carryingGear -> {
+                            // Front hand carries the ice-cutting auger upright
+                            val handX = 4.4f * s
+                            val handY = torsoY + 4.0f * s
+                            drawLine(outline, Offset(0.5f * s, torsoY + 2.4f * s), Offset(handX, handY), 2.3f * s, StrokeCap.Round)
+                            drawLine(coatColor.copy(alpha = alpha), Offset(0.5f * s, torsoY + 2.4f * s), Offset(handX, handY), 1.5f * s, StrokeCap.Round)
+                            drawCircle(scarfColor.copy(alpha = alpha), 1.2f * s, Offset(handX, handY))
+                            drawDetailedIceAuger(cx = handX + 1.2f * s, cy = 1.0f * s, s = s * 0.85f, spinning = false, elapsedSec = elapsedSec, alpha = alpha)
+                        }
+                        unhookingFish -> {
+                            val hand = Offset(4.8f * s, torsoY + 2.2f * s + sin(elapsedSec * 9f) * 0.7f * s)
+                            drawLine(outline, Offset(0.5f * s, torsoY + 2.4f * s), hand, 2.3f * s, StrokeCap.Round)
+                            drawLine(coatColor.copy(alpha = alpha), Offset(0.5f * s, torsoY + 2.4f * s), hand, 1.5f * s, StrokeCap.Round)
+                            drawCircle(scarfColor.copy(alpha = alpha), 1.2f * s, hand)
+                            drawDetailedFish(hand.x + 1.2f * s, hand.y - 0.6f * s, s * 0.78f, -15f, alpha, path)
+                        }
+                        storingFishFrac >= 0f -> {
+                            // Reach arm backward toward the fish bucket and lower fish into it!
+                            val reach = sin(storingFishFrac.coerceIn(0f, 1f) * PI.toFloat())
+                            val hand = Offset((-2.0f - reach * 6.5f) * s, torsoY + (2.5f + storingFishFrac * 4.5f) * s)
+                            drawLine(outline, Offset(-1.2f * s, torsoY + 2.2f * s), hand, 2.3f * s, StrokeCap.Round)
+                            drawLine(coatColor.copy(alpha = alpha), Offset(-1.2f * s, torsoY + 2.2f * s), hand, 1.5f * s, StrokeCap.Round)
+                            drawCircle(scarfColor.copy(alpha = alpha), 1.2f * s, hand)
+                            if (storingFishFrac < 0.82f) {
+                                drawDetailedFish(hand.x, hand.y + 0.8f * s, s * 0.75f, 82f, alpha, path)
+                            }
+                        }
+                        else -> {
+                            // Normal seated fishing with natural jigging / tugging rod bend
+                            val idleJig = sin(elapsedSec * 2.8f) * 1.1f * s
+                            val rodRaise = if (fishTugging) -3.8f * s + sin(elapsedSec * 20f) * 1.0f * s else idleJig
+                            val hand = Offset(4.4f * s, torsoY + 4.2f * s + rodRaise * 0.45f)
+                            drawLine(outline, Offset(0.5f * s, torsoY + 2.5f * s), hand, 2.3f * s, StrokeCap.Round)
+                            drawLine(coatColor.copy(alpha = alpha), Offset(0.5f * s, torsoY + 2.5f * s), hand, 1.5f * s, StrokeCap.Round)
+                            drawCircle(scarfColor.copy(alpha = alpha), 1.2f * s, hand)
+
+                            val tipX = 14.2f * s
+                            val tipY = (if (fishTugging) -14.2f else -10.8f) * s + standShiftY + breathBob + rodRaise * 0.55f
+                            path.reset()
+                            path.moveTo(4.2f * s, hand.y)
+                            path.quadraticTo(
+                                9.8f * s, (if (fishTugging) -16.8f else -12.6f) * s + standShiftY + breathBob + rodRaise * 0.65f,
+                                tipX, tipY
+                            )
+                            drawPath(path, Color(0xFF4E342E).copy(alpha = alpha), style = Stroke(width = 1.15f * s, cap = StrokeCap.Round))
+                            tipOffset = Offset(cx + dir * tipX, cy + tipY)
+                        }
+                    }
+                }
             }
         }
         return tipOffset
@@ -1255,8 +1639,8 @@ internal object DetailedWinterVectorArt {
     }
 
     /**
-     * Miniature detailed ice hockey player with team jersey, stripes, helmet visor, curved stick,
-     * and white-laced skates.
+     * Miniature detailed ice hockey player with true push-and-glide skating crouch,
+     * hockey-stop sideways brace, team jersey stripes, helmet visor, curved stick, and skates.
      */
     fun DrawScope.drawDetailedHockeyPlayer(
         cx: Float,
@@ -1266,89 +1650,108 @@ internal object DetailedWinterVectorArt {
         teamAccent: Color,
         facingLeft: Boolean,
         stridePhase: Float,
-        alpha: Float
+        alpha: Float,
+        stoppingFrac: Float = 0f,
+        heightScale: Float = 1f,
+        widthScale: Float = 1f
     ) {
         if (alpha <= 0.01f) return
         val outline = Color(0xFF0B1C2E).copy(alpha = 0.80f * alpha)
-        val sSin = sin(stridePhase)
-        val sCos = cos(stridePhase)
-        val bodyBob = -abs(sSin) * 1.1f * s
+        val stop = stoppingFrac.coerceIn(0f, 1f)
+        val pSin = sin(stridePhase)
+        val pCos = cos(stridePhase)
+        val crouch = 0.9f * s + stop * 1.4f * s
+        val bodyBob = -sin(stridePhase * 2f) * 0.28f * s
 
-        // Wide athletic bent-knee hockey stride
-        val backReach = -sSin * 4.2f * s
-        val frontReach = sSin * 4.2f * s
-        val backLift = (if (-sSin > 0f) -sSin * 2.0f else 0f) * s
-        val frontLift = (if (sSin > 0f) sSin * 1.3f else 0f) * s
+        // Asymmetric hockey push-and-glide stride (planted forward glide + deep rear push-off)
+        val rawPush = (pSin * 1.15f).coerceIn(-1f, 1f)
+        val backPush = (-rawPush).coerceAtLeast(0f)
+        val frontPush = rawPush.coerceAtLeast(0f)
 
-        val hipBack = Offset(-0.9f * s, -6.0f * s + bodyBob)
-        val kneeBack = Offset(-1.2f * s + backReach * 0.55f + 0.9f * s, -3.5f * s + bodyBob - backLift * 0.35f)
-        val footBack = Offset(-1.4f * s + backReach, -1.5f * s - backLift)
+        val backX = (if (stop > 0.05f) -2.8f * stop else -0.6f - backPush * 5.2f) * s
+        val frontX = (if (stop > 0.05f) 3.4f * stop else 1.5f + frontPush * 2.4f - backPush * 0.5f) * s
+        val backLift = if (stop > 0.05f) 0f else backPush * backPush * 2.0f * s
+        val frontLift = if (stop > 0.05f) 0f else if (pSin > 0.45f) (pSin - 0.45f) * 1.2f * s else 0f
 
-        val hipFront = Offset(0.9f * s, -6.0f * s + bodyBob)
-        val kneeFront = Offset(1.3f * s + frontReach * 0.55f + 1.0f * s, -3.5f * s + bodyBob - frontLift * 0.35f)
-        val footFront = Offset(1.4f * s + frontReach, -1.4f * s - frontLift)
+        val hipBack = Offset(-0.9f * s, -6.0f * s + crouch + bodyBob)
+        val kneeBack = Offset((hipBack.x + backX) * 0.5f + 1.0f * s, -3.4f * s + crouch * 0.6f + bodyBob - backLift * 0.25f)
+        val footBack = Offset(backX, -1.5f * s - backLift)
 
-        val stickSweep = sSin * 2.0f * s
-        val handShiftY = sCos * 0.9f * s
-        val headTiltDeg = sCos * 7.0f
-        val headBob = -abs(sin(stridePhase - 0.3f)) * 0.75f * s
+        val hipFront = Offset(0.9f * s, -6.0f * s + crouch + bodyBob)
+        val kneeFront = Offset((hipFront.x + frontX) * 0.5f + 1.3f * s, -3.4f * s + crouch * 0.6f + bodyBob - frontLift * 0.2f)
+        val footFront = Offset(frontX, -1.4f * s - frontLift)
+
+        val stickSweep = pSin * 2.0f * s
+        val handShiftY = pCos * 0.7f * s
+        val leanDeg = 12f - stop * 20f
+        val headTiltDeg = pCos * 3.5f
 
         translate(left = cx, top = cy) {
-            scale(scaleX = if (facingLeft) -1f else 1f, scaleY = 1f, pivot = Offset.Zero) {
-                // Back skate leg (thigh + calf) & tilted lifting blade
+            scale(scaleX = (if (facingLeft) -1f else 1f) * widthScale, scaleY = heightScale, pivot = Offset.Zero) {
+                // Back skate leg (thigh + calf) & angled push blade
                 drawLine(outline, hipBack, kneeBack, 2.55f * s, StrokeCap.Round)
                 drawLine(outline, kneeBack, footBack, 2.45f * s, StrokeCap.Round)
                 drawLine(Color(0xFF1F2D3A).copy(alpha = alpha), hipBack, kneeBack, 1.65f * s, StrokeCap.Round)
                 drawLine(Color(0xFF1F2D3A).copy(alpha = alpha), kneeBack, footBack, 1.55f * s, StrokeCap.Round)
-                val backTilt = if (backLift > 0.2f * s) -18f else 0f
+                val backTilt = when {
+                    stop > 0.1f -> 15f * stop
+                    backLift > 0.15f * s -> -24f
+                    else -> 0f
+                }
                 rotate(degrees = backTilt, pivot = footBack) {
                     drawOval(Color(0xFF263238).copy(alpha = alpha), Offset(footBack.x - 1.5f * s, footBack.y - 0.7f * s), Size(3.6f * s, 1.8f * s))
                     drawLine(Color.White.copy(alpha = alpha), Offset(footBack.x - 2.2f * s, footBack.y + 1.3f * s), Offset(footBack.x + 2.3f * s, footBack.y + 1.3f * s), 0.75f * s, StrokeCap.Round)
                 }
 
-                // Front skate leg (thigh + calf) & gliding blade
+                // Front skate leg (planted flat gliding blade)
                 drawLine(outline, hipFront, kneeFront, 2.55f * s, StrokeCap.Round)
                 drawLine(outline, kneeFront, footFront, 2.45f * s, StrokeCap.Round)
                 drawLine(Color(0xFF1F2D3A).copy(alpha = alpha), hipFront, kneeFront, 1.65f * s, StrokeCap.Round)
                 drawLine(Color(0xFF1F2D3A).copy(alpha = alpha), kneeFront, footFront, 1.55f * s, StrokeCap.Round)
-                val frontTilt = if (frontLift > 0.2f * s) -12f else 0f
+                val frontTilt = when {
+                    stop > 0.1f -> -18f * stop
+                    frontLift > 0.15f * s -> -10f
+                    else -> 0f
+                }
                 rotate(degrees = frontTilt, pivot = footFront) {
                     drawOval(Color(0xFF263238).copy(alpha = alpha), Offset(footFront.x - 1.4f * s, footFront.y - 0.7f * s), Size(3.6f * s, 1.8f * s))
                     drawLine(Color.White.copy(alpha = alpha), Offset(footFront.x - 2.0f * s, footFront.y + 1.3f * s), Offset(footFront.x + 2.6f * s, footFront.y + 1.3f * s), 0.75f * s, StrokeCap.Round)
                 }
 
-                // Back balance arm swinging opposite stride
-                val backHand = Offset(-4.0f * s - stickSweep * 0.9f, -9.2f * s + bodyBob - handShiftY)
-                drawLine(outline, Offset(-1.2f * s, -11.4f * s + bodyBob), backHand, 2.2f * s, StrokeCap.Round)
-                drawLine(teamPrimary.copy(alpha = alpha), Offset(-1.2f * s, -11.4f * s + bodyBob), backHand, 1.4f * s, StrokeCap.Round)
-                drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.2f * s, backHand)
+                rotate(degrees = leanDeg, pivot = Offset(0f, -5.8f * s + crouch + bodyBob)) {
+                    // Back balance arm swinging opposite stride
+                    val backHand = Offset(-4.0f * s - stickSweep * 0.7f, -9.2f * s + crouch + bodyBob - handShiftY)
+                    drawLine(outline, Offset(-1.2f * s, -11.4f * s + crouch + bodyBob), backHand, 2.2f * s, StrokeCap.Round)
+                    drawLine(teamPrimary.copy(alpha = alpha), Offset(-1.2f * s, -11.4f * s + crouch + bodyBob), backHand, 1.4f * s, StrokeCap.Round)
+                    drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.2f * s, backHand)
 
-                // Team jersey torso with white chest stripe
-                drawRoundRect(outline, Offset(-3.7f * s, -13.0f * s + bodyBob), Size(7.6f * s, 7.6f * s), CornerRadius(2.6f * s, 2.6f * s))
-                drawRoundRect(teamPrimary.copy(alpha = alpha), Offset(-3.2f * s, -12.5f * s + bodyBob), Size(6.6f * s, 6.6f * s), CornerRadius(2.3f * s, 2.3f * s))
-                drawRect(teamAccent.copy(alpha = 0.92f * alpha), Offset(-3.2f * s, -8.8f * s + bodyBob), Size(6.6f * s, 1.4f * s))
+                    // Team jersey torso with white chest stripe
+                    drawRoundRect(outline, Offset(-3.7f * s, -13.0f * s + crouch + bodyBob), Size(7.6f * s, 7.6f * s), CornerRadius(2.6f * s, 2.6f * s))
+                    drawRoundRect(teamPrimary.copy(alpha = alpha), Offset(-3.2f * s, -12.5f * s + crouch + bodyBob), Size(6.6f * s, 6.6f * s), CornerRadius(2.3f * s, 2.3f * s))
+                    drawRect(teamAccent.copy(alpha = 0.92f * alpha), Offset(-3.2f * s, -8.8f * s + crouch + bodyBob), Size(6.6f * s, 1.4f * s))
 
-                // Hockey stick shaft + curved blade pumping smoothly with stride
-                val stickTop = Offset(1.2f * s + stickSweep * 0.35f, -10.8f * s + bodyBob + handShiftY * 0.5f)
-                val stickHeel = Offset(8.6f * s + stickSweep, -1.0f * s + abs(stickSweep) * 0.1f)
-                val stickToe = Offset(12.2f * s + stickSweep, -0.6f * s)
-                drawLine(Color(0xFF3E2723).copy(alpha = alpha), stickTop, stickHeel, 1.05f * s, StrokeCap.Round)
-                drawLine(Color(0xFF212121).copy(alpha = alpha), stickHeel, stickToe, 1.4f * s, StrokeCap.Round)
+                    // Hockey stick shaft + curved blade
+                    val stickTop = Offset(1.2f * s + stickSweep * 0.35f, -10.8f * s + crouch + bodyBob + handShiftY * 0.5f)
+                    val stickHeel = Offset(8.6f * s + stickSweep, -1.0f * s + abs(stickSweep) * 0.1f)
+                    val stickToe = Offset(12.2f * s + stickSweep, -0.6f * s)
+                    drawLine(Color(0xFF3E2723).copy(alpha = alpha), stickTop, stickHeel, 1.05f * s, StrokeCap.Round)
+                    drawLine(Color(0xFF212121).copy(alpha = alpha), stickHeel, stickToe, 1.4f * s, StrokeCap.Round)
 
-                // Front gloved arm driving the hockey stick
-                val frontHand = Offset(4.4f * s + stickSweep * 0.55f, -7.8f * s + bodyBob + handShiftY)
-                drawLine(outline, Offset(1.0f * s, -11.6f * s + bodyBob), frontHand, 2.25f * s, StrokeCap.Round)
-                drawLine(teamPrimary.copy(alpha = alpha), Offset(1.0f * s, -11.6f * s + bodyBob), frontHand, 1.45f * s, StrokeCap.Round)
-                drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.25f * s, frontHand)
+                    // Front gloved arm driving stick
+                    val frontHand = Offset(4.4f * s + stickSweep * 0.55f, -7.8f * s + crouch + bodyBob + handShiftY)
+                    drawLine(outline, Offset(1.0f * s, -11.6f * s + crouch + bodyBob), frontHand, 2.25f * s, StrokeCap.Round)
+                    drawLine(teamPrimary.copy(alpha = alpha), Offset(1.0f * s, -11.6f * s + crouch + bodyBob), frontHand, 1.45f * s, StrokeCap.Round)
+                    drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.25f * s, frontHand)
 
-                // Animated helmeted head nodding/tracking the play
-                rotate(degrees = headTiltDeg, pivot = Offset(0.5f * s, -13.2f * s + bodyBob)) {
-                    val hy = -16.0f * s + bodyBob + headBob
-                    drawCircle(outline, 3.45f * s, Offset(0.5f * s, hy))
-                    drawCircle(Color(0xFFFFD8B8).copy(alpha = alpha), 2.95f * s, Offset(0.5f * s, hy))
-                    drawArc(teamPrimary.copy(alpha = alpha), 175f, 190f, true, Offset(-3.0f * s, hy - 3.6f * s), Size(7.0f * s, 5.8f * s))
-                    drawArc(Color.White.copy(alpha = 0.72f * alpha), 210f, 70f, false, Offset(-2.6f * s, hy - 3.2f * s), Size(6.2f * s, 5.0f * s), style = Stroke(width = 0.7f * s, cap = StrokeCap.Round))
-                    drawRect(Color(0xFF90CAF9).copy(alpha = 0.68f * alpha), Offset(1.0f * s, hy - 0.7f * s), Size(2.4f * s, 1.3f * s))
+                    // Helmeted head nodding slightly with stride
+                    rotate(degrees = headTiltDeg, pivot = Offset(0.5f * s, -13.2f * s + crouch + bodyBob)) {
+                        val hy = -16.0f * s + crouch + bodyBob
+                        drawCircle(outline, 3.45f * s, Offset(0.5f * s, hy))
+                        drawCircle(Color(0xFFFFD8B8).copy(alpha = alpha), 2.95f * s, Offset(0.5f * s, hy))
+                        drawArc(teamPrimary.copy(alpha = alpha), 175f, 190f, true, Offset(-3.0f * s, hy - 3.6f * s), Size(7.0f * s, 5.8f * s))
+                        drawArc(Color.White.copy(alpha = 0.72f * alpha), 210f, 70f, false, Offset(-2.6f * s, hy - 3.2f * s), Size(6.2f * s, 5.0f * s), style = Stroke(width = 0.7f * s, cap = StrokeCap.Round))
+                        drawRect(Color(0xFF90CAF9).copy(alpha = 0.68f * alpha), Offset(1.0f * s, hy - 0.7f * s), Size(2.4f * s, 1.3f * s))
+                    }
                 }
             }
         }

@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.effects.DetailedWinterVectorArt.drawBorderEdgeCrack
 import com.example.effects.DetailedWinterVectorArt.drawCrystalSnowflake
 import com.example.effects.DetailedWinterVectorArt.drawDetailedFish
 import com.example.effects.DetailedWinterVectorArt.drawDetailedFishingHole
@@ -49,7 +50,6 @@ import com.example.effects.DetailedWinterVectorArt.drawDetailedSkater
 import com.example.effects.DetailedWinterVectorArt.drawFineFrostWebs
 import com.example.effects.DetailedWinterVectorArt.drawFrostedGlassSheen
 import com.example.effects.DetailedWinterVectorArt.drawGlowingGlassRim
-import com.example.effects.DetailedWinterVectorArt.drawLocalizedGlassCrack
 import com.example.effects.DetailedWinterVectorArt.drawSmoothBalloon
 import com.example.effects.DetailedWinterVectorArt.drawSmoothBird
 import com.example.effects.DetailedWinterVectorArt.drawSmoothBirthdayCake
@@ -1155,23 +1155,23 @@ private fun DrawScope.drawSmoothThemeSprites(
             val sx = w * 0.10f + (w * 0.42f) * progress
             val sy = iceTopY + 5f * s
 
-            // Localized fading glass crack pinned on the ice right where the skater passed
+            // Subtle fading glass crack strictly along the outer card border edge (never in center)
             if (!reduceMotion) {
-                val crackPeriod = 2.6f
+                val crackPeriod = 2.8f
                 val cycleIdx = (elapsedSec / crackPeriod).toInt()
                 val crackStartSec = cycleIdx * crackPeriod
                 val crackAgeFrac = (elapsedSec - crackStartSec) / crackPeriod
-                val startLoop = (crackStartSec * 0.08f) % 2f
-                val startGoingRight = startLoop <= 1f
-                val startProgress = if (startGoingRight) startLoop else (2f - startLoop)
-                val crackX = (w * 0.10f + (w * 0.42f) * startProgress).coerceIn(w * 0.08f, w * 0.56f)
-                drawLocalizedGlassCrack(
-                    cx = crackX,
-                    cy = sy + 1.5f * s,
-                    baseRadius = 15f * s,
+                val edge = cycleIdx % 4
+                val anchor = 0.16f + ((cycleIdx * 37) % 68) / 100f
+                drawBorderEdgeCrack(
+                    edge = edge,
+                    anchorPos = anchor,
+                    w = w,
+                    h = h,
+                    maxInwardPx = minOf(w * 0.12f, h * 0.14f),
                     seed = cycleIdx * 79 + 13,
                     lifeFrac = crackAgeFrac,
-                    alpha = (if (isDark) 0.86f else 0.94f) * intro
+                    alpha = (if (isDark) 0.80f else 0.88f) * intro
                 )
             }
 
