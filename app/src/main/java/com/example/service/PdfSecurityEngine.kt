@@ -177,6 +177,20 @@ object PdfSecurityEngine {
                 canAnnotate = false
             )
         } catch (t: Throwable) {
+            if (isPasswordRequiredError(t)) {
+                val inferredCipher = inferCipherFromRawPdf(file)
+                return PdfSecurityInspection(
+                    isEncrypted = true,
+                    cipher = inferredCipher,
+                    requiresOpenPassword = true,
+                    hasRestrictions = true,
+                    isOwnerUnlocked = false,
+                    canPrint = false,
+                    canCopy = false,
+                    canEdit = false,
+                    canAnnotate = false
+                )
+            }
             val unsupported = isUnsupportedCryptoError(t)
             val inferredCipher = if (unsupported) inferCipherFromRawPdf(file) else PdfEncryptionCipher.NONE
             PdfSecurityInspection(
@@ -215,6 +229,14 @@ object PdfSecurityEngine {
                 errorMessage = "Source PDF file is missing or empty."
             )
         }
+        val sameFile = runCatching { sourceFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
+        if (sameFile) {
+            if (wipePassword) wipeChars(password)
+            return PdfUnlockResult(
+                status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
+                errorMessage = "Output file must be different from the source PDF."
+            )
+        }
         val pwdString = String(password)
         return try {
             PDDocument.load(sourceFile, pwdString).use { doc ->
@@ -222,7 +244,8 @@ object PdfSecurityEngine {
                 val ap = doc.currentAccessPermission
                 val isOwner = !doc.isEncrypted || (ap?.isOwnerPermission ?: false)
 
-                if (requireOwnerPermission && !isOwner) {
+                if (requireOwnerPermission && (password.isEmpty() || !isOwner)) {
+                    runCatching { outputFile.delete() }
                     return PdfUnlockResult(
                         status = PdfUnlockStatus.NOT_OWNER_PASSWORD,
                         cipher = cipher,
@@ -236,6 +259,14 @@ object PdfSecurityEngine {
                 outputFile.parentFile?.mkdirs()
                 doc.save(outputFile)
 
+                if (!outputFile.exists() || outputFile.length() <= 0L) {
+                    runCatching { outputFile.delete() }
+                    return PdfUnlockResult(
+                        status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
+                        errorMessage = "Could not write the unlocked PDF file."
+                    )
+                }
+
                 PdfUnlockResult(
                     status = PdfUnlockStatus.SUCCESS,
                     outputFile = outputFile,
@@ -245,12 +276,19 @@ object PdfSecurityEngine {
                 )
             }
         } catch (_: InvalidPasswordException) {
+            runCatching { outputFile.delete() }
             PdfUnlockResult(
                 status = PdfUnlockStatus.WRONG_PASSWORD,
                 errorMessage = "Incorrect password"
             )
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
+            if (isPasswordRequiredError(t)) {
+                return PdfUnlockResult(
+                    status = PdfUnlockStatus.WRONG_PASSWORD,
+                    errorMessage = "Incorrect password"
+                )
+            }
             val unsupported = isUnsupportedCryptoError(t)
             PdfUnlockResult(
                 status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
@@ -276,13 +314,36 @@ object PdfSecurityEngine {
         permissions: PdfPermissionConfig = PdfPermissionConfig(),
         wipePasswords: Boolean = true
     ): Int {
+        if (!sourceFile.exists() || !sourceFile.isFile || sourceFile.length() <= 0L) {
+            if (wipePasswords) {
+                wipeChars(openPassword)
+                wipeChars(ownerPassword)
+            }
+            throw IllegalArgumentException("Source PDF file is missing or empty.")
+        }
+        val sameFile = runCatching { sourceFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
+        if (sameFile) {
+            if (wipePasswords) {
+                wipeChars(openPassword)
+                wipeChars(ownerPassword)
+            }
+            throw IllegalArgumentException("Output file must be different from the source PDF.")
+        }
         val openStr = String(openPassword)
         val ownerStr = if (ownerPassword != null && ownerPassword.isNotEmpty()) String(ownerPassword) else openStr
         return try {
             if (openStr.isEmpty() && ownerStr.isEmpty()) {
                 throw IllegalArgumentException("Enter a password to protect this PDF.")
             }
-            PDDocument.load(sourceFile).use { doc ->
+            val doc = try {
+                PDDocument.load(sourceFile)
+            } catch (_: InvalidPasswordException) {
+                throw IllegalStateException("This PDF is already password-protected. Unlock it first before setting a new password.")
+            }
+            doc.use { pd ->
+                if (pd.isEncrypted) {
+                    throw IllegalStateException("This PDF is already encrypted or restricted. Remove its protection first before setting a new password.")
+                }
                 val ap = AccessPermission().apply {
                     setCanPrint(permissions.allowPrinting)
                     setCanPrintDegraded(permissions.allowPrinting)
@@ -298,11 +359,20 @@ object PdfSecurityEngine {
                     isPreferAES = true
                     this.permissions = ap
                 }
-                doc.protect(policy)
+                pd.protect(policy)
                 outputFile.parentFile?.mkdirs()
-                doc.save(outputFile)
-                doc.numberOfPages
+                pd.save(outputFile)
+                if (!outputFile.exists() || outputFile.length() <= 0L) {
+                    throw IllegalStateException("Could not save the protected PDF file.")
+                }
+                pd.numberOfPages
             }
+        } catch (t: Throwable) {
+            runCatching { outputFile.delete() }
+            if (t is InvalidPasswordException || isPasswordRequiredError(t)) {
+                throw IllegalStateException("This PDF is already password-protected. Unlock it first before setting a new password.")
+            }
+            throw t
         } finally {
             if (wipePasswords) {
                 wipeChars(openPassword)
@@ -388,6 +458,12 @@ object PdfSecurityEngine {
                 else -> PdfEncryptionCipher.UNKNOWN_ENCRYPTED
             }
         }.getOrDefault(PdfEncryptionCipher.UNKNOWN_ENCRYPTED)
+    }
+
+    private fun isPasswordRequiredError(t: Throwable): Boolean {
+        val msg = t.message.orEmpty()
+        return msg.contains("password is incorrect", ignoreCase = true) ||
+            (msg.contains("decrypt", ignoreCase = true) && msg.contains("password", ignoreCase = true))
     }
 
     private fun isUnsupportedCryptoError(t: Throwable): Boolean {

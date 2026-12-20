@@ -377,4 +377,83 @@ class PdfSecurityAndUnlockTest {
         assertTrue(IncomingIntentParser.isAllowedScheme("content"))
         assertTrue(IncomingIntentParser.isAllowedScheme("file"))
     }
+
+    @Test
+    fun protectAndUnlockEdgeCases_rejectDoubleEncryptSameFileAndPermissiveOwnerBypass() {
+        val plain = createRichSamplePdf(tempFolder.newFile("edge_plain.pdf"))
+
+        // 1. Same-file protectPdf and unlockPdf are rejected cleanly
+        var sameFileProtectFailed = false
+        try {
+            PdfSecurityEngine.protectPdf(
+                sourceFile = plain,
+                outputFile = plain,
+                openPassword = "pass".toCharArray()
+            )
+        } catch (_: IllegalArgumentException) {
+            sameFileProtectFailed = true
+        }
+        assertTrue("Same-file protectPdf must fail", sameFileProtectFailed)
+
+        val sameFileUnlock = PdfSecurityEngine.unlockPdf(
+            sourceFile = plain,
+            password = "pass".toCharArray(),
+            outputFile = plain
+        )
+        assertEquals(PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED, sameFileUnlock.status)
+
+        // 2. Re-protecting an already-protected PDF throws clear error and removes output
+        val locked = tempFolder.newFile("edge_locked.pdf")
+        PdfSecurityEngine.protectPdf(
+            sourceFile = plain,
+            outputFile = locked,
+            openPassword = "firstPassword".toCharArray()
+        )
+        val doubleLockedOut = File(tempFolder.root, "edge_double_locked.pdf")
+        var doubleEncryptMsg = ""
+        try {
+            PdfSecurityEngine.protectPdf(
+                sourceFile = locked,
+                outputFile = doubleLockedOut,
+                openPassword = "secondPassword".toCharArray()
+            )
+        } catch (e: IllegalStateException) {
+            doubleEncryptMsg = e.message.orEmpty()
+        }
+        assertTrue("Expected clear already-protected error, got: $doubleEncryptMsg", doubleEncryptMsg.contains("already", ignoreCase = true))
+        assertFalse("Partial output should be deleted", doubleLockedOut.exists())
+
+        // 3. Owner-only encrypted PDF with all 4 basic flags true still rejects wrong/empty owner password
+        val ownerOnlyPermissive = createEncryptedPdf(
+            sourcePdf = plain,
+            outFile = tempFolder.newFile("edge_owner_permissive.pdf"),
+            openPassword = "",
+            ownerPassword = "exactOwnerPassword!",
+            keyLengthBits = 256,
+            preferAes = true,
+            permissions = AccessPermission()
+        )
+        val insp = PdfSecurityEngine.inspectPdf(ownerOnlyPermissive)
+        assertTrue(insp.isEncrypted)
+        assertFalse(insp.requiresOpenPassword)
+
+        val requireOwner = insp.isEncrypted && !insp.requiresOpenPassword
+        assertTrue(requireOwner)
+
+        val emptyTry = PdfSecurityEngine.unlockPdf(
+            sourceFile = ownerOnlyPermissive,
+            password = CharArray(0),
+            outputFile = tempFolder.newFile("edge_out_empty.pdf"),
+            requireOwnerPermission = requireOwner
+        )
+        assertEquals(PdfUnlockStatus.NOT_OWNER_PASSWORD, emptyTry.status)
+
+        val validTry = PdfSecurityEngine.unlockPdf(
+            sourceFile = ownerOnlyPermissive,
+            password = "exactOwnerPassword!".toCharArray(),
+            outputFile = tempFolder.newFile("edge_out_ok.pdf"),
+            requireOwnerPermission = requireOwner
+        )
+        assertEquals(PdfUnlockStatus.SUCCESS, validTry.status)
+    }
 }

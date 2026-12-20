@@ -132,6 +132,7 @@ fun UnlockPdfToolPane(
     val singlePwdChars = remember { mutableStateListOf<Char>() }
     var singleError by remember { mutableStateOf<String?>(null) }
     var singleWrongAttempts by remember { mutableIntStateOf(0) }
+    var singleInspecting by remember { mutableStateOf(false) }
     var singleBusy by remember { mutableStateOf(false) }
     var showReplaceConfirmDialog by remember { mutableStateOf(false) }
     var singleResult by remember { mutableStateOf<SingleUnlockSuccess?>(null) }
@@ -143,6 +144,8 @@ fun UnlockPdfToolPane(
     var batchBusy by remember { mutableStateOf(false) }
     var batchError by remember { mutableStateOf<String?>(null) }
 
+    val pendingTarget by mainVm.pendingSecurityToolTarget.collectAsStateWithLifecycle()
+
     DisposableEffect(Unit) {
         onDispose {
             singlePwdChars.fill('\u0000'); singlePwdChars.clear()
@@ -152,20 +155,31 @@ fun UnlockPdfToolPane(
 
     val loadSingleFile: (File, String, String?, String?) -> Unit = { file, name, path, uri ->
         scope.launch {
-            val insp = withContext(Dispatchers.IO) { mainVm.pdfService.inspectSecurity(file) }
+            singleInspecting = true
+            singleError = null
+            singleResult = null
+            singlePwdChars.fill('\u0000'); singlePwdChars.clear()
+            val insp = withContext(Dispatchers.IO) {
+                runCatching { mainVm.pdfService.inspectSecurity(file) }
+                    .getOrElse { err ->
+                        PdfSecurityInspection(
+                            isCorrupt = true,
+                            errorMessage = err.message ?: "Unable to inspect PDF."
+                        )
+                    }
+            }
             singleSourceFile = file
             singleDisplayName = name
             singleFilePath = path
             singleUriString = uri
             singleInspection = insp
-            singleError = null
             singleWrongAttempts = 0
-            singleResult = null
             saveMode = UnlockSaveMode.KEEP_BOTH
+            singleInspecting = false
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(pendingTarget) {
         val target = mainVm.consumeSecurityToolTarget()
         if (target != null) {
             mainVm.prepareFileForAction(target.filePath, target.uriString, target.displayName) { file ->
@@ -177,9 +191,18 @@ fun UnlockPdfToolPane(
     val pickSinglePdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val info = withContext(Dispatchers.IO) { mainVm.fileHelper.inspectUri(uri) }
-                val copied = withContext(Dispatchers.IO) { mainVm.fileHelper.copyUriToTempFile(uri, info.name) }
-                loadSingleFile(copied, info.name, null, uri.toString())
+                singleInspecting = true
+                singleError = null
+                runCatching {
+                    val info = withContext(Dispatchers.IO) { mainVm.fileHelper.inspectUri(uri) }
+                    val copied = withContext(Dispatchers.IO) { mainVm.fileHelper.copyUriToTempFile(uri, info.name) }
+                    info to copied
+                }.onSuccess { (info, copied) ->
+                    loadSingleFile(copied, info.name, null, uri.toString())
+                }.onFailure { err ->
+                    singleInspecting = false
+                    singleError = err.message ?: "Unable to read the selected PDF."
+                }
             }
         }
     }
@@ -187,6 +210,7 @@ fun UnlockPdfToolPane(
     val pickBatchPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             scope.launch {
+                batchBusy = true
                 val loaded = withContext(Dispatchers.IO) {
                     uris.mapNotNull { u ->
                         runCatching {
@@ -209,7 +233,8 @@ fun UnlockPdfToolPane(
                     }
                 }
                 batchEntries = loaded
-                batchError = null
+                batchBusy = false
+                batchError = if (loaded.isEmpty()) "Unable to read the selected PDF files." else null
             }
         }
     }
@@ -227,7 +252,7 @@ fun UnlockPdfToolPane(
                 singleError = null
                 val pwdCopy = singlePwdChars.toCharArray()
                 val outTemp = mainVm.fileHelper.createDecryptedTempFile("unlocked_export", "pdf")
-                val requireOwner = singleInspection.hasRestrictions && !singleInspection.requiresOpenPassword
+                val requireOwner = singleInspection.isEncrypted && !singleInspection.requiresOpenPassword
                 val unlockRes = withContext(Dispatchers.IO) {
                     mainVm.pdfService.unlockPdf(
                         encryptedFile = src,
@@ -362,6 +387,14 @@ fun UnlockPdfToolPane(
                         Text(if (singleSourceFile == null) "Choose PDF" else "Change PDF ($singleDisplayName)")
                     }
 
+                    if (singleInspecting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    if (singleSourceFile == null && !singleError.isNullOrBlank()) {
+                        Text(singleError!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+
                     singleSourceFile?.let { srcFile ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -390,7 +423,7 @@ fun UnlockPdfToolPane(
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else {
-                            if (singleInspection.hasRestrictions && !singleInspection.requiresOpenPassword) {
+                            if (singleInspection.isEncrypted && !singleInspection.requiresOpenPassword) {
                                 Text(
                                     "This PDF has owner permissions restrictions. Enter the owner password to unlock.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -554,7 +587,7 @@ fun UnlockPdfToolPane(
                                             entry.status == BatchUnlockState.PENDING || entry.status == BatchUnlockState.WRONG_PASSWORD
                                         }
                                         if (!shouldProcess) return@map entry
-                                        val requireOwner = entry.inspection.hasRestrictions && !entry.inspection.requiresOpenPassword
+                                        val requireOwner = entry.inspection.isEncrypted && !entry.inspection.requiresOpenPassword
                                         val outTemp = mainVm.fileHelper.createDecryptedTempFile("batch_unlocked", "pdf")
                                         val res = mainVm.pdfService.unlockPdf(
                                             encryptedFile = entry.sourceFile,
@@ -709,6 +742,8 @@ fun ProtectPdfToolPane(
     val scope = rememberCoroutineScope()
     var sourceFile by remember { mutableStateOf<File?>(null) }
     var displayName by remember { mutableStateOf("") }
+    var sourceInspection by remember { mutableStateOf(PdfSecurityInspection()) }
+    var isInspecting by remember { mutableStateOf(false) }
 
     val openChars = remember { mutableStateListOf<Char>() }
     val confirmOpenChars = remember { mutableStateListOf<Char>() }
@@ -725,21 +760,49 @@ fun ProtectPdfToolPane(
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<SingleUnlockSuccess?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            openChars.fill('\u0000'); openChars.clear()
-            confirmOpenChars.fill('\u0000'); confirmOpenChars.clear()
-            ownerChars.fill('\u0000'); ownerChars.clear()
-            confirmOwnerChars.fill('\u0000'); confirmOwnerChars.clear()
+    val pendingTarget by mainVm.pendingSecurityToolTarget.collectAsStateWithLifecycle()
+
+    val clearPasswordInputs: () -> Unit = {
+        openChars.fill('\u0000'); openChars.clear()
+        confirmOpenChars.fill('\u0000'); confirmOpenChars.clear()
+        ownerChars.fill('\u0000'); ownerChars.clear()
+        confirmOwnerChars.fill('\u0000'); confirmOwnerChars.clear()
+        pwdRev++
+    }
+
+    val loadSourceForProtect: (File, String) -> Unit = { file, name ->
+        scope.launch {
+            isInspecting = true
+            errorMsg = null
+            result = null
+            clearPasswordInputs()
+            val insp = withContext(Dispatchers.IO) {
+                runCatching { mainVm.pdfService.inspectSecurity(file) }
+                    .getOrElse { err ->
+                        PdfSecurityInspection(
+                            isCorrupt = true,
+                            errorMessage = err.message ?: "Unable to inspect PDF."
+                        )
+                    }
+            }
+            sourceFile = file
+            displayName = name
+            sourceInspection = insp
+            isInspecting = false
         }
     }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(Unit) {
+        onDispose {
+            clearPasswordInputs()
+        }
+    }
+
+    LaunchedEffect(pendingTarget) {
         val target = mainVm.consumeSecurityToolTarget()
         if (target != null) {
             mainVm.prepareFileForAction(target.filePath, target.uriString, target.displayName) { file ->
-                sourceFile = file
-                displayName = target.displayName
+                loadSourceForProtect(file, target.displayName)
             }
         }
     }
@@ -747,12 +810,18 @@ fun ProtectPdfToolPane(
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val info = withContext(Dispatchers.IO) { mainVm.fileHelper.inspectUri(uri) }
-                val copied = withContext(Dispatchers.IO) { mainVm.fileHelper.copyUriToTempFile(uri, info.name) }
-                sourceFile = copied
-                displayName = info.name
-                result = null
+                isInspecting = true
                 errorMsg = null
+                runCatching {
+                    val info = withContext(Dispatchers.IO) { mainVm.fileHelper.inspectUri(uri) }
+                    val copied = withContext(Dispatchers.IO) { mainVm.fileHelper.copyUriToTempFile(uri, info.name) }
+                    info to copied
+                }.onSuccess { (info, copied) ->
+                    loadSourceForProtect(copied, info.name)
+                }.onFailure { err ->
+                    isInspecting = false
+                    errorMsg = err.message ?: "Unable to read the selected PDF."
+                }
             }
         }
     }
@@ -795,7 +864,40 @@ fun ProtectPdfToolPane(
                     Text(if (sourceFile == null) "Choose PDF" else "Change PDF ($displayName)")
                 }
 
-                if (sourceFile != null) {
+                if (isInspecting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                if (sourceFile == null && !errorMsg.isNullOrBlank()) {
+                    Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                sourceFile?.let { srcFile ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${FileHelperService.formatBytes(srcFile.length())} • Encrypted: ${sourceInspection.encryptedSummaryLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    val cannotProtect = sourceInspection.isEncrypted || sourceInspection.isCorrupt || sourceInspection.isUnsupportedEncryption
+                    if (cannotProtect) {
+                        Text(
+                            text = when {
+                                sourceInspection.isEncrypted -> "This PDF is already encrypted or restricted. Unlock it first before setting a new password."
+                                else -> sourceInspection.errorMessage ?: "This PDF appears damaged or unsupported."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
                     SecurePasswordOutlinedField(
                         chars = openChars,
                         onCharsChanged = { pwdRev++; errorMsg = null },
@@ -903,6 +1005,7 @@ fun ProtectPdfToolPane(
                                         }
                                         busy = false
                                         pagesResult.onSuccess { pages ->
+                                            clearPasswordInputs()
                                             val keepName = FileNamingEngine.keepBothVariantName(
                                                 originalFileName = displayName,
                                                 existingFileNames = mainVm.knownExistingFileNames(),
@@ -913,6 +1016,7 @@ fun ProtectPdfToolPane(
                                                 result = result?.copy(savedName = savedName)
                                             }
                                         }.onFailure { err ->
+                                            runCatching { outTemp.delete() }
                                             errorMsg = err.message ?: "Unable to protect this PDF. If it is already encrypted, unlock it first."
                                         }
                                     }
@@ -923,6 +1027,7 @@ fun ProtectPdfToolPane(
                         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("protect_tool_submit")
                     ) {
                         Text(if (busy) "Encrypting..." else "Protect & Save PDF")
+                    }
                     }
 
                     result?.let { res ->

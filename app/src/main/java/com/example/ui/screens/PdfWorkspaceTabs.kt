@@ -1106,6 +1106,14 @@ fun PdfProtectTab(
                     }
                 }
 
+                if (state.securityInspection.isEncrypted) {
+                    Text(
+                        text = "This PDF is already encrypted or restricted. Remove its protection first before setting a new password.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
                 SecurePasswordOutlinedField(
                     chars = openChars,
                     onCharsChanged = {
@@ -1250,6 +1258,11 @@ fun PdfProtectTab(
                                     )
                                     savedResultFile = encryptedFile
                                     savedResultName = suggestedName
+                                    openChars.fill('\u0000'); openChars.clear()
+                                    confirmOpenChars.fill('\u0000'); confirmOpenChars.clear()
+                                    ownerChars.fill('\u0000'); ownerChars.clear()
+                                    confirmOwnerChars.fill('\u0000'); confirmOwnerChars.clear()
+                                    pwdRevision++
                                     mainVm.requestSaveCopyKeepingName(
                                         file = encryptedFile,
                                         exactFileName = suggestedName,
@@ -1261,7 +1274,7 @@ fun PdfProtectTab(
                             }
                         }
                     },
-                    enabled = openChars.isNotEmpty(),
+                    enabled = openChars.isNotEmpty() && !state.securityInspection.isEncrypted,
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()

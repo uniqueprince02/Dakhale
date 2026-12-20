@@ -601,7 +601,11 @@ fun SecurePasswordOutlinedField(
         onDispose { }
     }
 
-    val currentValue = remember(textRevision) { String(chars.toCharArray()) }
+    // Read textRevision so plain MutableList callers trigger updates, and read chars directly
+    // so external clears (e.g., after unlock/protect) immediately clear the displayed value.
+    @Suppress("UNUSED_VARIABLE")
+    val revision = textRevision
+    val currentValue = if (chars.isEmpty()) "" else String(chars.toCharArray())
 
     OutlinedTextField(
         value = currentValue,
