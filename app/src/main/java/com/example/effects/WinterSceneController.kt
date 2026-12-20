@@ -15,7 +15,15 @@ internal enum class WinterSceneType(val defaultDurationSec: Float) {
     KITE_KIDS(48.0f),       // Randomized 42..58s per cycle (40-60 seconds)
     IGLOO_BUILDERS(14.0f),
     ICE_FISHING(84.0f),     // Randomized 68..112s per cycle (1-2 minutes)
+    PENGUIN_SQUAD(18.0f),   // 2..6 waddling penguins wandering randomly
     ICE_HOCKEY(120.0f)      // Full 2 minutes continuous match
+}
+
+internal enum class HockeyMatchPhase {
+    PLAYING,
+    GOAL_RESET,
+    TIE_HUDDLE,      // Both teams reached 4-4: discuss in a group circle
+    WIN_CELEBRATION  // One team reached 5: celebrate winning
 }
 
 internal enum class PolarBearPhase {
@@ -170,6 +178,19 @@ internal class WinterSceneController(
     var skaterBaseY = FloatArray(3)
     var skaterPhase = FloatArray(3)
 
+    // ---- Penguin Squad state (2..6 randomly walking penguins) ----
+    var penguinCount: Int = 4
+        private set
+    val penguinTargetX = FloatArray(6)
+    val penguinTargetY = FloatArray(6)
+    val penguinPauseTimer = FloatArray(6)
+    val penguinScale = FloatArray(6) { 1f }
+    val penguinHasScarf = BooleanArray(6)
+    val penguinScarfHex = LongArray(6)
+    val penguinWaddlePhase = FloatArray(6)
+    val penguinSpeed = FloatArray(6) { 0.075f }
+    private var penguinExitToRight: Boolean = true
+
     // Shared member kinematics (up to 6 members: 3 for short scenes, 6 for 3v3 hockey)
     val maxMembers = 6
     val memberX = FloatArray(maxMembers)
@@ -207,6 +228,16 @@ internal class WinterSceneController(
     var lastGoalTeam: Int = -1 // 0 = Red, 1 = Blue
         private set
     var redAttacksRight: Boolean = true
+        private set
+    var hockeyPhase: HockeyMatchPhase = HockeyMatchPhase.PLAYING
+        private set
+    var hockeyWinnerTeam: Int = -1 // 0 = Red, 1 = Blue, -1 = none
+        private set
+    var hockeyPhaseTimer: Float = 0f
+        private set
+    var hockeyPhaseDuration: Float = 0f
+        private set
+    var tieHuddleDoneThisMatch: Boolean = false
         private set
     private var kickoffResetTimer = 0f
     private var hockeyStuckTimer = 0f
@@ -433,6 +464,30 @@ internal class WinterSceneController(
                 memberVy[0] = 0f
                 memberFacingLeft[0] = !fishingEnterFromLeft
             }
+            WinterSceneType.PENGUIN_SQUAD -> {
+                currentSceneDurationSec = randRange(15.5f, 22.0f)
+                penguinCount = rng.nextInt(2, 7) // 2..6 penguins inclusive
+                val enterFromRight = rng.nextBoolean()
+                penguinExitToRight = rng.nextBoolean()
+                val baseY = randRange(0.46f, 0.72f)
+                for (i in 0 until penguinCount) {
+                    val startX = if (enterFromRight) 1.08f + i * 0.09f else -0.08f - i * 0.09f
+                    val startY = (baseY + randRange(-0.14f, 0.14f)).coerceIn(0.32f, 0.84f)
+                    memberX[i] = startX
+                    memberY[i] = startY
+                    memberVx[i] = if (enterFromRight) -0.08f else 0.08f
+                    memberVy[i] = 0f
+                    memberFacingLeft[i] = enterFromRight
+                    penguinTargetX[i] = randRange(0.18f, 0.82f)
+                    penguinTargetY[i] = randRange(0.36f, 0.82f)
+                    penguinPauseTimer[i] = 0f
+                    penguinScale[i] = randRange(0.84f, 1.15f)
+                    penguinHasScarf[i] = rng.nextFloat() < 0.65f
+                    penguinScarfHex[i] = SCARF_PALETTES[rng.nextInt(SCARF_PALETTES.size)]
+                    penguinWaddlePhase[i] = randRange(0f, PI.toFloat() * 2f)
+                    penguinSpeed[i] = randRange(0.058f, 0.096f)
+                }
+            }
             WinterSceneType.ICE_HOCKEY -> {
                 currentSceneDurationSec = scene.defaultDurationSec
                 redScore = 0
@@ -441,6 +496,11 @@ internal class WinterSceneController(
                 goalFlashTimer = 0f
                 kickoffResetTimer = 0f
                 hockeyStuckTimer = 0f
+                hockeyPhase = HockeyMatchPhase.PLAYING
+                hockeyWinnerTeam = -1
+                hockeyPhaseTimer = 0f
+                hockeyPhaseDuration = 0f
+                tieHuddleDoneThisMatch = false
                 redAttacksRight = rng.nextBoolean()
                 for (i in 0..5) {
                     playerSpeedFactor[i] = randRange(0.84f, 1.22f)
@@ -480,6 +540,7 @@ internal class WinterSceneController(
             WinterSceneType.KITE_KIDS -> randRange(18.0f, 34.0f)
             WinterSceneType.IGLOO_BUILDERS -> randRange(5.2f, 9.2f)
             WinterSceneType.ICE_FISHING -> randRange(28.0f, 56.0f)
+            WinterSceneType.PENGUIN_SQUAD -> randRange(6.5f, 12.0f)
             WinterSceneType.ICE_HOCKEY -> Float.MAX_VALUE
         }
     }
@@ -596,6 +657,7 @@ internal class WinterSceneController(
             WinterSceneType.KITE_KIDS -> updateKiteKids(dt)
             WinterSceneType.IGLOO_BUILDERS -> updateIglooBuilders(dt)
             WinterSceneType.ICE_FISHING -> updateIceFishing(dt)
+            WinterSceneType.PENGUIN_SQUAD -> updatePenguinSquad(dt)
         }
 
         updatePolarBear(dt)
@@ -605,13 +667,14 @@ internal class WinterSceneController(
             updateScaredEscape(dt)
         }
 
-        // Record smooth parallel dual-blade skate trails for moving characters
+        // Record smooth parallel dual-blade skate trails (or soft footprint trail for penguins)
         trailSampleAccum += dt
         if (trailSampleAccum >= 0.032f) {
             trailSampleAccum = 0f
             val activeCount = when (currentScene) {
                 WinterSceneType.ICE_HOCKEY -> 6
                 WinterSceneType.ICE_FISHING -> 1
+                WinterSceneType.PENGUIN_SQUAD -> penguinCount
                 else -> 3
             }
             for (i in 0 until activeCount) {
@@ -948,10 +1011,208 @@ internal class WinterSceneController(
         shortSceneOrigY[0] = ny
     }
 
+    private fun updatePenguinSquad(dt: Float) {
+        val exitStart = (currentSceneDurationSec - 3.6f).coerceAtLeast(6.0f)
+        val exiting = sceneElapsedSec >= exitStart
+
+        for (i in 0 until penguinCount) {
+            if (i < 3 && shortSceneScared[i]) continue
+            if (scareActive) continue
+
+            if (!exiting && penguinPauseTimer[i] > 0f) {
+                penguinPauseTimer[i] = (penguinPauseTimer[i] - dt).coerceAtLeast(0f)
+                memberVx[i] *= (1f - dt * 8f).coerceAtLeast(0f)
+                memberVy[i] *= (1f - dt * 8f).coerceAtLeast(0f)
+                penguinWaddlePhase[i] = (penguinWaddlePhase[i] + dt * 3.8f) % (2f * PI.toFloat() * 100f)
+                continue
+            }
+
+            val tx: Float
+            val ty: Float
+            if (exiting) {
+                tx = if (penguinExitToRight) 1.24f + i * 0.06f else -0.24f - i * 0.06f
+                ty = memberY[i] + sin(totalElapsedSec * 1.4f + i) * 0.02f
+            } else {
+                tx = penguinTargetX[i]
+                ty = penguinTargetY[i]
+            }
+
+            val dx = tx - memberX[i]
+            val dy = ty - memberY[i]
+            val dist = hypot(dx, dy).coerceAtLeast(0.0001f)
+
+            if (!exiting && dist < 0.032f) {
+                penguinPauseTimer[i] = randRange(0.45f, 1.75f)
+                penguinTargetX[i] = randRange(0.14f, 0.86f)
+                penguinTargetY[i] = randRange(0.32f, 0.83f)
+                continue
+            }
+
+            val spd = if (exiting) penguinSpeed[i] * 1.45f else penguinSpeed[i]
+            var desiredVx = (dx / dist) * spd
+            var desiredVy = (dy / dist) * spd
+
+            // Soft separation so penguins walk as a cute squad without overlapping
+            for (j in 0 until penguinCount) {
+                if (i == j) continue
+                val sx = memberX[i] - memberX[j]
+                val sy = memberY[i] - memberY[j]
+                val sd = hypot(sx, sy)
+                if (sd in 0.0001f..0.092f) {
+                    val push = ((0.092f - sd) / 0.092f) * 0.09f
+                    desiredVx += (sx / sd) * push
+                    desiredVy += (sy / sd) * push
+                }
+            }
+
+            val blend = (dt * 5.0f).coerceAtMost(1f)
+            memberVx[i] += (desiredVx - memberVx[i]) * blend
+            memberVy[i] += (desiredVy - memberVy[i]) * blend
+            memberX[i] += memberVx[i] * dt
+            memberY[i] = (memberY[i] + memberVy[i] * dt).coerceIn(0.26f, 0.88f)
+            if (!exiting) {
+                memberX[i] = memberX[i].coerceIn(0.04f, 0.96f)
+            }
+
+            if (abs(memberVx[i]) > 0.012f) {
+                memberFacingLeft[i] = memberVx[i] < 0f
+            }
+            val moveSpeed = hypot(memberVx[i], memberVy[i])
+            penguinWaddlePhase[i] = (penguinWaddlePhase[i] + dt * (5.2f + moveSpeed * 58f)) % (2f * PI.toFloat() * 100f)
+        }
+    }
+
+    private fun handleHockeyGoalScored(scoringTeam: Int) {
+        if (scoringTeam == 0) {
+            redScore++
+            lastGoalTeam = 0
+        } else {
+            blueScore++
+            lastGoalTeam = 1
+        }
+        goalFlashTimer = 1.6f
+        puckVx *= 0.15f
+        puckVy *= 0.15f
+
+        when {
+            redScore >= 5 || blueScore >= 5 -> {
+                hockeyWinnerTeam = if (redScore >= 5) 0 else 1
+                hockeyPhase = HockeyMatchPhase.WIN_CELEBRATION
+                hockeyPhaseTimer = 0f
+                hockeyPhaseDuration = 6.5f
+                goalFlashTimer = 2.6f
+                kickoffResetTimer = 0f
+            }
+            redScore == 4 && blueScore == 4 && !tieHuddleDoneThisMatch -> {
+                tieHuddleDoneThisMatch = true
+                hockeyPhase = HockeyMatchPhase.TIE_HUDDLE
+                hockeyPhaseTimer = 0f
+                hockeyPhaseDuration = 5.5f
+                kickoffResetTimer = 0f
+                puckX = 0.50f
+                puckY = 0.55f
+                puckVx = 0f
+                puckVy = 0f
+            }
+            else -> {
+                hockeyPhase = HockeyMatchPhase.GOAL_RESET
+                kickoffResetTimer = randRange(0.95f, 1.55f)
+            }
+        }
+    }
+
     private fun updateIceHockey(dt: Float) {
+        if (hockeyPhase == HockeyMatchPhase.TIE_HUDDLE && !scareActive) {
+            hockeyPhaseTimer += dt
+            puckX += (0.50f - puckX) * (dt * 4f).coerceAtMost(1f)
+            puckY += (0.55f - puckY) * (dt * 4f).coerceAtMost(1f)
+            puckVx = 0f
+            puckVy = 0f
+            val redHuddleX = if (redAttacksRight) 0.34f else 0.66f
+            val blueHuddleX = if (redAttacksRight) 0.66f else 0.34f
+            val huddleY = 0.55f
+            val rX = 0.056f
+            val rY = 0.095f
+            for (i in 0..5) {
+                val isRed = i < 3
+                val slot = i % 3
+                val cx = if (isRed) redHuddleX else blueHuddleX
+                val angle = slot * (2f * PI.toFloat() / 3f) + (if (isRed) 0.35f else -0.35f)
+                val tx = cx + cos(angle) * rX
+                val ty = huddleY + sin(angle) * rY
+                val dx = tx - memberX[i]
+                val dy = ty - memberY[i]
+                val dist = hypot(dx, dy).coerceAtLeast(0.0001f)
+                val desiredVx = if (dist > 0.008f) (dx / dist) * min(0.24f, dist * 3.2f) else 0f
+                val desiredVy = if (dist > 0.008f) (dy / dist) * min(0.24f, dist * 3.2f) else 0f
+                val blend = (dt * 6.0f).coerceAtMost(1f)
+                memberVx[i] += (desiredVx - memberVx[i]) * blend
+                memberVy[i] += (desiredVy - memberVy[i]) * blend
+                memberX[i] = (memberX[i] + memberVx[i] * dt).coerceIn(0.08f, 0.92f)
+                memberY[i] = (memberY[i] + memberVy[i] * dt).coerceIn(0.25f, 0.85f)
+                memberStopping[i] += ((if (dist < 0.03f) 0.25f else 0f) - memberStopping[i]) * (dt * 5f).coerceAtMost(1f)
+                // Face inward toward the center of the team discussion circle
+                memberFacingLeft[i] = memberX[i] > cx
+            }
+            if (hockeyPhaseTimer >= hockeyPhaseDuration) {
+                hockeyPhase = HockeyMatchPhase.PLAYING
+                hockeyPhaseTimer = 0f
+                resetHockeyPositions(randomizeSides = false)
+            }
+            return
+        }
+
+        if (hockeyPhase == HockeyMatchPhase.WIN_CELEBRATION && !scareActive) {
+            hockeyPhaseTimer += dt
+            puckVx *= (1f - dt * 6f).coerceAtLeast(0f)
+            puckVy *= (1f - dt * 6f).coerceAtLeast(0f)
+            val winnersAreRed = hockeyWinnerTeam == 0
+            for (i in 0..5) {
+                val isWinner = (i < 3) == winnersAreRed
+                val slot = i % 3
+                val tx: Float
+                val ty: Float
+                if (isWinner) {
+                    val spreadAngle = (slot - 1) * 0.95f
+                    tx = 0.50f + sin(spreadAngle) * 0.11f
+                    ty = 0.62f + (if (slot == 1) -0.05f else 0.03f)
+                } else {
+                    val sideX = if (winnersAreRed) (if (redAttacksRight) 0.80f else 0.20f) else (if (redAttacksRight) 0.20f else 0.80f)
+                    tx = sideX + (slot - 1) * 0.045f
+                    ty = 0.42f + slot * 0.14f
+                }
+                val dx = tx - memberX[i]
+                val dy = ty - memberY[i]
+                val dist = hypot(dx, dy).coerceAtLeast(0.0001f)
+                val maxSpd = if (isWinner) 0.26f else 0.14f
+                val desiredVx = if (dist > 0.01f) (dx / dist) * min(maxSpd, dist * 3.0f) else 0f
+                val desiredVy = if (dist > 0.01f) (dy / dist) * min(maxSpd, dist * 3.0f) else 0f
+                val blend = (dt * 5.5f).coerceAtMost(1f)
+                memberVx[i] += (desiredVx - memberVx[i]) * blend
+                memberVy[i] += (desiredVy - memberVy[i]) * blend
+                memberX[i] = (memberX[i] + memberVx[i] * dt).coerceIn(0.08f, 0.92f)
+                memberY[i] = (memberY[i] + memberVy[i] * dt).coerceIn(0.25f, 0.85f)
+                memberStopping[i] += (0f - memberStopping[i]) * (dt * 5f).coerceAtMost(1f)
+                memberFacingLeft[i] = memberX[i] > 0.50f
+            }
+            if (hockeyPhaseTimer >= hockeyPhaseDuration) {
+                redScore = 0
+                blueScore = 0
+                hockeyWinnerTeam = -1
+                tieHuddleDoneThisMatch = false
+                lastGoalTeam = -1
+                hockeyPhase = HockeyMatchPhase.PLAYING
+                hockeyPhaseTimer = 0f
+                redAttacksRight = !redAttacksRight
+                resetHockeyPositions(randomizeSides = true)
+            }
+            return
+        }
+
         if (kickoffResetTimer > 0f && !scareActive) {
             kickoffResetTimer = (kickoffResetTimer - dt).coerceAtLeast(0f)
             if (kickoffResetTimer == 0f) {
+                hockeyPhase = HockeyMatchPhase.PLAYING
                 resetHockeyPositions(randomizeSides = true)
             }
             return
@@ -1022,15 +1283,7 @@ internal class WinterSceneController(
         val leftGoalDefendedByRed = redAttacksRight
         if (puckX < minX + 0.02f) {
             if (puckY in goalYTop..goalYBot && !scareActive) {
-                if (leftGoalDefendedByRed) {
-                    blueScore++
-                    lastGoalTeam = 1
-                } else {
-                    redScore++
-                    lastGoalTeam = 0
-                }
-                goalFlashTimer = 1.6f
-                kickoffResetTimer = randRange(0.95f, 1.55f)
+                handleHockeyGoalScored(if (leftGoalDefendedByRed) 1 else 0)
                 return
             } else {
                 puckX = minX + 0.02f
@@ -1039,15 +1292,7 @@ internal class WinterSceneController(
             }
         } else if (puckX > maxX - 0.02f) {
             if (puckY in goalYTop..goalYBot && !scareActive) {
-                if (leftGoalDefendedByRed) {
-                    redScore++
-                    lastGoalTeam = 0
-                } else {
-                    blueScore++
-                    lastGoalTeam = 1
-                }
-                goalFlashTimer = 1.6f
-                kickoffResetTimer = randRange(0.95f, 1.55f)
+                handleHockeyGoalScored(if (leftGoalDefendedByRed) 0 else 1)
                 return
             } else {
                 puckX = maxX - 0.02f
@@ -1276,6 +1521,7 @@ internal class WinterSceneController(
                     scareCooldownAfterBear = 2.0f
                     if (currentScene == WinterSceneType.ICE_HOCKEY) {
                         bearWaitTimer = scheduleNextPolarBear(currentScene, afterVisit = true)
+                        hockeyPhase = HockeyMatchPhase.PLAYING
                         resetHockeyPositions(randomizeSides = true)
                     } else {
                         sceneEndAfterBear = true
@@ -1338,6 +1584,13 @@ internal class WinterSceneController(
         bearPhaseTimer = 0f
     }
 
+    /** Manually trigger a hockey score transition for deterministic unit tests. */
+    internal fun triggerHockeyScoreForTest(red: Int, blue: Int, scoringTeam: Int) {
+        redScore = red
+        blueScore = blue
+        handleHockeyGoalScored(scoringTeam)
+    }
+
     /** Manually trigger polar bear scare (used by unit tests to verify deterministic scatter behavior). */
     internal fun triggerPolarBearNowForTest(fromX: Float = 0.50f, fromY: Float = 0.56f) {
         bearX = fromX
@@ -1354,7 +1607,12 @@ internal class WinterSceneController(
     private fun triggerScareOnAllMembers() {
         scareActive = true
         scarePulseRadius = 0.04f
-        val count = if (currentScene == WinterSceneType.ICE_HOCKEY) 6 else 3
+        val count = when (currentScene) {
+            WinterSceneType.ICE_HOCKEY -> 6
+            WinterSceneType.ICE_FISHING -> 1
+            WinterSceneType.PENGUIN_SQUAD -> penguinCount
+            else -> 3
+        }
         for (i in 0 until count) {
             var dx = memberX[i] - bearX
             var dy = memberY[i] - bearY
@@ -1384,7 +1642,12 @@ internal class WinterSceneController(
     }
 
     private fun updateScaredEscape(dt: Float) {
-        val count = if (currentScene == WinterSceneType.ICE_HOCKEY) 6 else 3
+        val count = when (currentScene) {
+            WinterSceneType.ICE_HOCKEY -> 6
+            WinterSceneType.ICE_FISHING -> 1
+            WinterSceneType.PENGUIN_SQUAD -> penguinCount
+            else -> 3
+        }
         for (i in 0 until count) {
             memberX[i] += memberVx[i] * dt
             memberY[i] += memberVy[i] * dt

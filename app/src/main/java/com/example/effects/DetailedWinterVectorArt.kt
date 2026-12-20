@@ -1653,7 +1653,9 @@ internal object DetailedWinterVectorArt {
         alpha: Float,
         stoppingFrac: Float = 0f,
         heightScale: Float = 1f,
-        widthScale: Float = 1f
+        widthScale: Float = 1f,
+        celebrating: Boolean = false,
+        inHuddle: Boolean = false
     ) {
         if (alpha <= 0.01f) return
         val outline = Color(0xFF0B1C2E).copy(alpha = 0.80f * alpha)
@@ -1681,10 +1683,18 @@ internal object DetailedWinterVectorArt {
         val kneeFront = Offset((hipFront.x + frontX) * 0.5f + 1.3f * s, -3.4f * s + crouch * 0.6f + bodyBob - frontLift * 0.2f)
         val footFront = Offset(frontX, -1.4f * s - frontLift)
 
-        val stickSweep = pSin * 2.0f * s
-        val handShiftY = pCos * 0.7f * s
-        val leanDeg = 12f - stop * 20f
-        val headTiltDeg = pCos * 3.5f
+        val stickSweep = if (inHuddle) 0f else pSin * 2.0f * s
+        val handShiftY = if (inHuddle) 0f else pCos * 0.7f * s
+        val leanDeg = when {
+            celebrating -> -6f + sin(stridePhase * 1.4f) * 5f
+            inHuddle -> 16f + sin(stridePhase * 1.2f) * 4f
+            else -> 12f - stop * 20f
+        }
+        val headTiltDeg = when {
+            celebrating -> -10f + sin(stridePhase * 1.8f) * 6f
+            inHuddle -> sin(stridePhase * 2.4f) * 8f
+            else -> pCos * 3.5f
+        }
 
         translate(left = cx, top = cy) {
             scale(scaleX = (if (facingLeft) -1f else 1f) * widthScale, scaleY = heightScale, pivot = Offset.Zero) {
@@ -1719,8 +1729,12 @@ internal object DetailedWinterVectorArt {
                 }
 
                 rotate(degrees = leanDeg, pivot = Offset(0f, -5.8f * s + crouch + bodyBob)) {
-                    // Back balance arm swinging opposite stride
-                    val backHand = Offset(-4.0f * s - stickSweep * 0.7f, -9.2f * s + crouch + bodyBob - handShiftY)
+                    // Back balance arm (raised high cheering when celebrating!)
+                    val backHand = when {
+                        celebrating -> Offset(-3.8f * s, -18.4f * s + crouch + bodyBob + sin(stridePhase * 2.1f) * 1.1f * s)
+                        inHuddle -> Offset(-1.8f * s, -8.2f * s + crouch + bodyBob)
+                        else -> Offset(-4.0f * s - stickSweep * 0.7f, -9.2f * s + crouch + bodyBob - handShiftY)
+                    }
                     drawLine(outline, Offset(-1.2f * s, -11.4f * s + crouch + bodyBob), backHand, 2.2f * s, StrokeCap.Round)
                     drawLine(teamPrimary.copy(alpha = alpha), Offset(-1.2f * s, -11.4f * s + crouch + bodyBob), backHand, 1.4f * s, StrokeCap.Round)
                     drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.2f * s, backHand)
@@ -1730,15 +1744,36 @@ internal object DetailedWinterVectorArt {
                     drawRoundRect(teamPrimary.copy(alpha = alpha), Offset(-3.2f * s, -12.5f * s + crouch + bodyBob), Size(6.6f * s, 6.6f * s), CornerRadius(2.3f * s, 2.3f * s))
                     drawRect(teamAccent.copy(alpha = 0.92f * alpha), Offset(-3.2f * s, -8.8f * s + crouch + bodyBob), Size(6.6f * s, 1.4f * s))
 
-                    // Hockey stick shaft + curved blade
-                    val stickTop = Offset(1.2f * s + stickSweep * 0.35f, -10.8f * s + crouch + bodyBob + handShiftY * 0.5f)
-                    val stickHeel = Offset(8.6f * s + stickSweep, -1.0f * s + abs(stickSweep) * 0.1f)
-                    val stickToe = Offset(12.2f * s + stickSweep, -0.6f * s)
+                    // Hockey stick shaft + curved blade (hoisted overhead on 5-point victory!)
+                    val stickTop: Offset
+                    val stickHeel: Offset
+                    val stickToe: Offset
+                    val frontHand: Offset
+                    when {
+                        celebrating -> {
+                            val cheerWave = sin(stridePhase * 2.3f) * 1.4f * s
+                            frontHand = Offset(3.8f * s + cheerWave * 0.5f, -18.8f * s + crouch + bodyBob)
+                            stickTop = Offset(2.2f * s, -14.8f * s + crouch + bodyBob)
+                            stickHeel = Offset(5.6f * s + cheerWave, -25.4f * s + crouch + bodyBob)
+                            stickToe = Offset(9.2f * s + cheerWave, -26.2f * s + crouch + bodyBob)
+                        }
+                        inHuddle -> {
+                            frontHand = Offset(3.4f * s, -8.4f * s + crouch + bodyBob)
+                            stickTop = Offset(2.6f * s, -10.8f * s + crouch + bodyBob)
+                            stickHeel = Offset(5.2f * s, -1.0f * s)
+                            stickToe = Offset(8.0f * s, -0.8f * s)
+                        }
+                        else -> {
+                            stickTop = Offset(1.2f * s + stickSweep * 0.35f, -10.8f * s + crouch + bodyBob + handShiftY * 0.5f)
+                            stickHeel = Offset(8.6f * s + stickSweep, -1.0f * s + abs(stickSweep) * 0.1f)
+                            stickToe = Offset(12.2f * s + stickSweep, -0.6f * s)
+                            frontHand = Offset(4.4f * s + stickSweep * 0.55f, -7.8f * s + crouch + bodyBob + handShiftY)
+                        }
+                    }
                     drawLine(Color(0xFF3E2723).copy(alpha = alpha), stickTop, stickHeel, 1.05f * s, StrokeCap.Round)
                     drawLine(Color(0xFF212121).copy(alpha = alpha), stickHeel, stickToe, 1.4f * s, StrokeCap.Round)
 
-                    // Front gloved arm driving stick
-                    val frontHand = Offset(4.4f * s + stickSweep * 0.55f, -7.8f * s + crouch + bodyBob + handShiftY)
+                    // Front gloved arm driving stick or cheering
                     drawLine(outline, Offset(1.0f * s, -11.6f * s + crouch + bodyBob), frontHand, 2.25f * s, StrokeCap.Round)
                     drawLine(teamPrimary.copy(alpha = alpha), Offset(1.0f * s, -11.6f * s + crouch + bodyBob), frontHand, 1.45f * s, StrokeCap.Round)
                     drawCircle(Color(0xFF263238).copy(alpha = alpha), 1.25f * s, frontHand)
@@ -1816,6 +1851,226 @@ internal object DetailedWinterVectorArt {
         drawLine(post, Offset(x, top + height), Offset(x + depth, top + height), postW, StrokeCap.Round)
         drawLine(post, Offset(backX, top), Offset(backX, top + height), postW, StrokeCap.Round)
         drawLine(Color.White.copy(alpha = 0.55f * alpha), Offset(frontX, top), Offset(frontX, top + height), 1.1.dp.toPx())
+    }
+
+    /**
+     * Adorable miniature waddling penguin with plump teardrop coat, white belly, orange webbed feet,
+     * flapping flippers, pointed beak, glossy eyes, rosy cheek, and optional colorful winter scarf.
+     */
+    fun DrawScope.drawDetailedPenguin(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        facingLeft: Boolean,
+        waddlePhase: Float,
+        isMoving: Boolean,
+        isFlapping: Boolean,
+        alpha: Float,
+        scarfColor: Color? = null,
+        scaleMul: Float = 1f,
+        path: Path
+    ) {
+        if (alpha <= 0.01f) return
+        val ps = s * scaleMul
+        val rockDeg = if (isMoving) sin(waddlePhase) * 9.5f else sin(waddlePhase * 0.5f) * 2.5f
+        val hopY = if (isMoving) -abs(sin(waddlePhase)) * 1.45f * ps else 0f
+        val leftFootShift = if (isMoving) sin(waddlePhase) * 1.6f * ps else 0f
+        val rightFootShift = if (isMoving) -sin(waddlePhase) * 1.6f * ps else 0f
+        val flipSwing = when {
+            isFlapping -> sin(waddlePhase * 2.8f) * 38f - 48f
+            isMoving -> sin(waddlePhase) * 14f - 8f
+            else -> sin(waddlePhase * 0.9f) * 6f
+        }
+        val outline = Color(0xFF0A1624).copy(alpha = 0.78f * alpha)
+        val coatTop = Color(0xFF2C3E50).copy(alpha = alpha)
+        val coatBot = Color(0xFF141E2B).copy(alpha = alpha)
+        val footColor = Color(0xFFFF9800).copy(alpha = alpha)
+        val beakColor = Color(0xFFFFA726).copy(alpha = alpha)
+
+        // Contact shadow beneath penguin
+        drawOval(
+            color = Color(0xFF0A1E33).copy(alpha = 0.28f * alpha),
+            topLeft = Offset(cx - 5.4f * ps, cy - 1.1f * ps),
+            size = Size(10.8f * ps, 2.6f * ps)
+        )
+
+        translate(left = cx, top = cy + hopY) {
+            scale(scaleX = if (facingLeft) -1f else 1f, scaleY = 1f, pivot = Offset.Zero) {
+                rotate(degrees = rockDeg, pivot = Offset(0f, -2.5f * ps)) {
+                    // Alternating orange webbed feet
+                    drawOval(footColor, Offset(-3.2f * ps + leftFootShift, -1.6f * ps), Size(3.8f * ps, 1.85f * ps))
+                    drawOval(footColor, Offset(0.4f * ps + rightFootShift, -1.5f * ps), Size(4.0f * ps, 1.9f * ps))
+
+                    // Cute small tail bump at back
+                    path.reset()
+                    path.moveTo(-3.4f * ps, -4.4f * ps)
+                    path.lineTo(-6.2f * ps, -2.6f * ps)
+                    path.lineTo(-2.8f * ps, -2.2f * ps)
+                    path.close()
+                    drawPath(path, coatBot)
+
+                    // Back flipper
+                    rotate(degrees = -flipSwing * 0.6f, pivot = Offset(-2.4f * ps, -8.8f * ps)) {
+                        drawOval(coatBot, Offset(-5.4f * ps, -9.2f * ps), Size(3.2f * ps, 5.8f * ps))
+                    }
+
+                    // Plump oval penguin body
+                    drawOval(outline, Offset(-5.1f * ps, -13.0f * ps), Size(10.2f * ps, 12.0f * ps))
+                    drawOval(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(coatTop, coatBot),
+                            startY = -12.6f * ps,
+                            endY = -1.2f * ps
+                        ),
+                        topLeft = Offset(-4.6f * ps, -12.5f * ps),
+                        size = Size(9.2f * ps, 11.0f * ps)
+                    )
+
+                    // Soft white belly patch
+                    drawOval(
+                        color = Color(0xFFF5FAFF).copy(alpha = 0.96f * alpha),
+                        topLeft = Offset(-1.8f * ps, -10.8f * ps),
+                        size = Size(6.0f * ps, 8.8f * ps)
+                    )
+
+                    // Optional cozy colorful winter scarf
+                    if (scarfColor != null) {
+                        val sc = scarfColor.copy(alpha = alpha)
+                        val tailWave = sin(waddlePhase * 1.1f) * 1.0f * ps
+                        drawLine(outline, Offset(-2.6f * ps, -11.4f * ps), Offset(-6.2f * ps, -9.4f * ps + tailWave), 2.1f * ps, StrokeCap.Round)
+                        drawLine(sc, Offset(-2.6f * ps, -11.4f * ps), Offset(-6.2f * ps, -9.4f * ps + tailWave), 1.4f * ps, StrokeCap.Round)
+                        drawRoundRect(sc, Offset(-3.9f * ps, -12.2f * ps), Size(8.0f * ps, 1.8f * ps), CornerRadius(0.9f * ps, 0.9f * ps))
+                    }
+
+                    // Front flapping flipper
+                    rotate(degrees = flipSwing, pivot = Offset(0.4f * ps, -9.0f * ps)) {
+                        drawOval(outline, Offset(-2.1f * ps, -9.2f * ps), Size(3.3f * ps, 6.2f * ps))
+                        drawOval(coatTop, Offset(-1.6f * ps, -8.8f * ps), Size(2.4f * ps, 5.4f * ps))
+                    }
+
+                    // Rounded head
+                    val hy = -14.2f * ps
+                    drawCircle(outline, 4.15f * ps, Offset(0.3f * ps, hy))
+                    drawCircle(coatTop, 3.65f * ps, Offset(0.3f * ps, hy))
+                    // White cheek mask
+                    drawOval(Color(0xFFF5FAFF).copy(alpha = 0.96f * alpha), Offset(0.0f * ps, hy - 2.1f * ps), Size(3.7f * ps, 4.1f * ps))
+                    // Glossy eye + tiny sparkle highlight
+                    drawCircle(Color(0xFF0E1722).copy(alpha = alpha), 0.78f * ps, Offset(2.0f * ps, hy - 0.6f * ps))
+                    drawCircle(Color.White.copy(alpha = alpha), 0.28f * ps, Offset(2.25f * ps, hy - 0.85f * ps))
+                    // Soft rosy cheek
+                    drawCircle(Color(0xFFFF8A80).copy(alpha = 0.50f * alpha), 0.72f * ps, Offset(1.3f * ps, hy + 0.95f * ps))
+
+                    // Pointed orange beak
+                    path.reset()
+                    path.moveTo(3.4f * ps, hy - 0.4f * ps)
+                    path.lineTo(6.6f * ps, hy + 0.35f * ps)
+                    path.lineTo(3.4f * ps, hy + 1.3f * ps)
+                    path.close()
+                    drawPath(path, beakColor)
+                    drawLine(Color(0xFFE65100).copy(alpha = 0.6f * alpha), Offset(3.5f * ps, hy + 0.45f * ps), Offset(5.8f * ps, hy + 0.40f * ps), 0.45f * ps)
+                }
+            }
+        }
+    }
+
+    /**
+     * Compact golden championship trophy shown during the 5-point ice hockey win celebration.
+     */
+    fun DrawScope.drawDetailedTrophy(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        pulse: Float,
+        alpha: Float,
+        path: Path
+    ) {
+        if (alpha <= 0.01f) return
+        val goldBright = Color(0xFFFFE082).copy(alpha = alpha)
+        val goldMain = Color(0xFFFFC107).copy(alpha = alpha)
+        val goldShade = Color(0xFFF57F17).copy(alpha = alpha)
+
+        // Radiant golden celebration halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(goldBright.copy(alpha = 0.48f * pulse * alpha), goldMain.copy(alpha = 0.14f * alpha), Color.Transparent),
+                center = Offset(cx, cy - 2f * s),
+                radius = 15f * s * (0.9f + 0.15f * pulse)
+            ),
+            radius = 15f * s * (0.9f + 0.15f * pulse),
+            center = Offset(cx, cy - 2f * s)
+        )
+
+        // Handles
+        drawArc(goldMain, 90f, 180f, false, Offset(cx - 7.0f * s, cy - 6.8f * s), Size(4.2f * s, 5.2f * s), style = Stroke(width = 1.15f * s, cap = StrokeCap.Round))
+        drawArc(goldMain, -90f, 180f, false, Offset(cx + 2.8f * s, cy - 6.8f * s), Size(4.2f * s, 5.2f * s), style = Stroke(width = 1.15f * s, cap = StrokeCap.Round))
+
+        // Cup bowl
+        path.reset()
+        path.moveTo(cx - 4.4f * s, cy - 7.6f * s)
+        path.lineTo(cx + 4.4f * s, cy - 7.6f * s)
+        path.quadraticTo(cx + 3.8f * s, cy + 0.4f * s, cx, cy + 0.8f * s)
+        path.quadraticTo(cx - 3.8f * s, cy + 0.4f * s, cx - 4.4f * s, cy - 7.6f * s)
+        path.close()
+        drawPath(path, Brush.horizontalGradient(listOf(goldShade, goldBright, goldMain), startX = cx - 4.4f * s, endX = cx + 4.4f * s))
+        drawPath(path, Color(0xFF5D4037).copy(alpha = 0.45f * alpha), style = Stroke(width = 0.65f * s))
+
+        // Stem & pedestal base
+        drawRect(goldShade, Offset(cx - 1.1f * s, cy + 0.6f * s), Size(2.2f * s, 3.6f * s))
+        drawRoundRect(goldMain, Offset(cx - 3.8f * s, cy + 3.8f * s), Size(7.6f * s, 2.2f * s), CornerRadius(0.7f * s, 0.7f * s))
+        drawRoundRect(Color(0xFF4E342E).copy(alpha = alpha), Offset(cx - 4.5f * s, cy + 5.6f * s), Size(9.0f * s, 2.0f * s), CornerRadius(0.6f * s, 0.6f * s))
+    }
+
+    /**
+     * Small frosted speech bubble with animated discussion dots above 4-4 hockey team huddles.
+     */
+    fun DrawScope.drawHuddleSpeechBubble(
+        cx: Float,
+        cy: Float,
+        s: Float,
+        teamColor: Color,
+        elapsedSec: Float,
+        seedOffset: Float,
+        alpha: Float,
+        path: Path
+    ) {
+        if (alpha <= 0.01f) return
+        val bw = 13.4f * s
+        val bh = 7.4f * s
+        val left = cx - bw * 0.5f
+        val top = cy - bh
+        val bob = sin(elapsedSec * 3.8f + seedOffset) * 1.1f * s
+
+        // Pointer triangle
+        path.reset()
+        path.moveTo(cx - 1.8f * s, top + bh - 0.5f * s + bob)
+        path.lineTo(cx, top + bh + 2.8f * s + bob)
+        path.lineTo(cx + 1.8f * s, top + bh - 0.5f * s + bob)
+        path.close()
+        drawPath(path, Color.White.copy(alpha = 0.92f * alpha))
+
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.94f * alpha),
+            topLeft = Offset(left, top + bob),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(3.5f * s, 3.5f * s)
+        )
+        drawRoundRect(
+            color = teamColor.copy(alpha = 0.78f * alpha),
+            topLeft = Offset(left, top + bob),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(3.5f * s, 3.5f * s),
+            style = Stroke(width = 0.85f * s)
+        )
+        // Animated chatting ellipsis dots
+        for (d in 0..2) {
+            val wave = ((sin(elapsedSec * 7.2f + seedOffset - d * 0.9f) + 1f) * 0.5f)
+            val dy = -wave * 1.1f * s
+            drawCircle(
+                color = teamColor.copy(alpha = (0.50f + 0.50f * wave) * alpha),
+                radius = 1.0f * s,
+                center = Offset(cx + (d - 1) * 3.2f * s, top + bh * 0.5f + bob + dy)
+            )
+        }
     }
 
     /**

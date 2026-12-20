@@ -445,6 +445,95 @@ class FestivalsCalendarAndEngineTest {
             assertTrue(ctrl.memberAppearances[i].widthScale in 0.92f..1.11f)
         }
     }
+
+    @Test
+    fun penguinSquad_spawnsTwoToSixPenguinsWaddlingRandomlyAndFleesBear() {
+        val counts = mutableSetOf<Int>()
+        for (seed in 1L..40L) {
+            val ctrl = WinterSceneController(seed = seed)
+            ctrl.startScene(WinterSceneType.PENGUIN_SQUAD)
+            assertTrue(
+                "Penguin count must stay in 2..6 (got ${ctrl.penguinCount})",
+                ctrl.penguinCount in 2..6
+            )
+            counts.add(ctrl.penguinCount)
+        }
+        assertTrue("Expected varied squad sizes across seeds (got $counts)", counts.size >= 4)
+
+        val ctrl = WinterSceneController(seed = 1234L)
+        ctrl.startScene(WinterSceneType.PENGUIN_SQUAD)
+        val n = ctrl.penguinCount
+        val startX = FloatArray(n) { ctrl.memberX[it] }
+        repeat(60) { ctrl.update(0.05f) } // 3s of random walking
+        var movedCount = 0
+        for (i in 0 until n) {
+            if (kotlin.math.abs(ctrl.memberX[i] - startX[i]) > 0.03f) movedCount++
+        }
+        assertTrue("Expected penguins to walk onto and across the card ($movedCount/$n moved)", movedCount >= n - 1)
+
+        // Polar bear scares every penguin in the squad
+        val preScareX = FloatArray(n) { ctrl.memberX[it] }
+        val preScareY = FloatArray(n) { ctrl.memberY[it] }
+        ctrl.triggerPolarBearNowForTest(fromX = 0.50f, fromY = 0.55f)
+        repeat(20) { ctrl.update(0.05f) }
+        for (i in 0 until n) {
+            val d = kotlin.math.hypot(ctrl.memberX[i] - preScareX[i], ctrl.memberY[i] - preScareY[i])
+            assertTrue("Penguin $i must flee from polar bear (moved=$d)", d > 0.25f)
+        }
+    }
+
+    @Test
+    fun iceHockey_triggersHuddleAt4To4AndWinCelebrationAt5Points() {
+        val ctrl = WinterSceneController(seed = 2026L)
+        ctrl.startScene(WinterSceneType.ICE_HOCKEY)
+        assertEquals(HockeyMatchPhase.PLAYING, ctrl.hockeyPhase)
+
+        // 1. Score reaching 4-4 triggers TIE_HUDDLE where each team forms a tight circle
+        ctrl.triggerHockeyScoreForTest(red = 4, blue = 3, scoringTeam = 1)
+        assertEquals(4, ctrl.redScore)
+        assertEquals(4, ctrl.blueScore)
+        assertEquals(HockeyMatchPhase.TIE_HUDDLE, ctrl.hockeyPhase)
+        assertTrue(ctrl.tieHuddleDoneThisMatch)
+
+        repeat(60) { ctrl.update(0.05f) } // 3s into huddle
+        assertEquals(HockeyMatchPhase.TIE_HUDDLE, ctrl.hockeyPhase)
+        val redHuddleCenterX = if (ctrl.redAttacksRight) 0.34f else 0.66f
+        val blueHuddleCenterX = if (ctrl.redAttacksRight) 0.66f else 0.34f
+        for (i in 0..2) {
+            assertTrue(
+                "Red player $i should gather in red huddle circle",
+                kotlin.math.hypot(ctrl.memberX[i] - redHuddleCenterX, ctrl.memberY[i] - 0.55f) < 0.14f
+            )
+            assertTrue(
+                "Blue player ${i + 3} should gather in blue huddle circle",
+                kotlin.math.hypot(ctrl.memberX[i + 3] - blueHuddleCenterX, ctrl.memberY[i + 3] - 0.55f) < 0.14f
+            )
+        }
+
+        // Huddle finishes automatically and returns to PLAYING for sudden death
+        repeat(70) { ctrl.update(0.05f) }
+        assertEquals(HockeyMatchPhase.PLAYING, ctrl.hockeyPhase)
+
+        // 2. Reaching 5 points triggers WIN_CELEBRATION for the winning team
+        ctrl.triggerHockeyScoreForTest(red = 4, blue = 4, scoringTeam = 0)
+        assertEquals(5, ctrl.redScore)
+        assertEquals(HockeyMatchPhase.WIN_CELEBRATION, ctrl.hockeyPhase)
+        assertEquals(0, ctrl.hockeyWinnerTeam)
+
+        repeat(50) { ctrl.update(0.05f) } // 2.5s into celebration
+        assertEquals(HockeyMatchPhase.WIN_CELEBRATION, ctrl.hockeyPhase)
+        for (i in 0..2) {
+            assertTrue(
+                "Winning red player $i should celebrate near center ice",
+                kotlin.math.abs(ctrl.memberX[i] - 0.50f) < 0.22f
+            )
+        }
+
+        // After celebration finishes, scores reset to 0-0 for a fresh match
+        repeat(100) { ctrl.update(0.05f) }
+        assertEquals(HockeyMatchPhase.PLAYING, ctrl.hockeyPhase)
+        assertEquals(0, ctrl.redScore)
+        assertEquals(0, ctrl.blueScore)
+        assertEquals(-1, ctrl.hockeyWinnerTeam)
+    }
 }
-
-

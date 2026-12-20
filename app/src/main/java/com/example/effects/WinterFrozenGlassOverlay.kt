@@ -63,11 +63,14 @@ import com.example.effects.DetailedWinterVectorArt.drawDetailedIceSled
 import com.example.effects.DetailedWinterVectorArt.drawDetailedIceFisher
 import com.example.effects.DetailedWinterVectorArt.drawDetailedIgloo
 import com.example.effects.DetailedWinterVectorArt.drawDetailedKite
+import com.example.effects.DetailedWinterVectorArt.drawDetailedPenguin
 import com.example.effects.DetailedWinterVectorArt.drawDetailedPolarBear
 import com.example.effects.DetailedWinterVectorArt.drawDetailedSkater
+import com.example.effects.DetailedWinterVectorArt.drawDetailedTrophy
 import com.example.effects.DetailedWinterVectorArt.drawFineFrostWebs
 import com.example.effects.DetailedWinterVectorArt.drawFrostedGlassSheen
 import com.example.effects.DetailedWinterVectorArt.drawGlowingGlassRim
+import com.example.effects.DetailedWinterVectorArt.drawHuddleSpeechBubble
 import com.example.effects.DetailedWinterVectorArt.drawPanicBadge
 import com.example.effects.DetailedWinterVectorArt.drawStarFlare
 import kotlin.math.PI
@@ -219,12 +222,11 @@ internal fun WinterFrozenGlassOverlay(
                             }
                             // Exponentially smooth character lean and advance stride strictly by actual speed
                             val tiltBlend = (step * 7.5f).coerceIn(0f, 1f)
-                            val activeMembers = if (controller.currentScene == WinterSceneType.ICE_HOCKEY) {
-                                6
-                            } else if (controller.currentScene == WinterSceneType.ICE_FISHING) {
-                                1
-                            } else {
-                                3
+                            val activeMembers = when (controller.currentScene) {
+                                WinterSceneType.ICE_HOCKEY -> 6
+                                WinterSceneType.ICE_FISHING -> 1
+                                WinterSceneType.PENGUIN_SQUAD -> controller.penguinCount
+                                else -> 3
                             }
                             for (i in 0..5) {
                                 val targetLean = (controller.memberVx[i] * 44f).coerceIn(-12f, 12f)
@@ -553,6 +555,7 @@ internal fun WinterFrozenGlassOverlay(
                         WinterSceneType.KITE_KIDS -> drawControlledKiteKids(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
                         WinterSceneType.IGLOO_BUILDERS -> drawControlledIglooBuilders(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
                         WinterSceneType.ICE_FISHING -> drawControlledIceFishing(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
+                        WinterSceneType.PENGUIN_SQUAD -> drawControlledPenguinSquad(w, h, scaleUnit, controller, elapsedSec, sceneAlpha, scratchPath)
                         WinterSceneType.ICE_HOCKEY -> drawControlledIceHockey(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
                     }
 
@@ -1183,6 +1186,9 @@ private fun DrawScope.drawControlledIceHockey(
     val pillW = 46f * s
     val pillH = 7.4f * s
     val pillTop = h * 0.10f
+    val isCelebrating = ctrl.hockeyPhase == HockeyMatchPhase.WIN_CELEBRATION && !ctrl.scareActive
+    val isHuddle = ctrl.hockeyPhase == HockeyMatchPhase.TIE_HUDDLE && !ctrl.scareActive
+    val winPulse = 0.7f + 0.3f * sin(elapsedSec * 7.5f)
     drawRoundRect(
         color = Color(0xFF0A1E33).copy(alpha = 0.44f * alpha),
         topLeft = Offset(rinkMidX - pillW * 0.5f, pillTop),
@@ -1190,30 +1196,76 @@ private fun DrawScope.drawControlledIceHockey(
         cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f)
     )
     drawRoundRect(
-        color = Color.White.copy(alpha = 0.35f * alpha),
+        color = when {
+            isCelebrating -> Color(0xFFFFD54F).copy(alpha = (0.72f + 0.28f * winPulse) * alpha)
+            isHuddle -> Color(0xFFFFE082).copy(alpha = 0.70f * alpha)
+            else -> Color.White.copy(alpha = 0.35f * alpha)
+        },
         topLeft = Offset(rinkMidX - pillW * 0.5f, pillTop),
         size = Size(pillW, pillH),
         cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f),
-        style = Stroke(width = 0.7.dp.toPx())
+        style = Stroke(width = if (isCelebrating) 1.4.dp.toPx() else 0.7.dp.toPx())
     )
     val pipR = 1.65f * s
     val pipGap = 3.8f * s
     val pipY = pillTop + pillH * 0.5f
     for (r in 0 until 5) {
         val lit = r < ctrl.redScore.coerceAtMost(5)
+        val pipColor = when {
+            lit && isCelebrating && ctrl.hockeyWinnerTeam == 0 -> Color(0xFFFFD54F)
+            lit -> Color(0xFFEF5350)
+            else -> Color.White.copy(alpha = 0.18f)
+        }
         drawCircle(
-            color = (if (lit) Color(0xFFEF5350) else Color.White.copy(alpha = 0.18f)).copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
-            radius = pipR,
+            color = pipColor.copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
+            radius = if (lit && isCelebrating && ctrl.hockeyWinnerTeam == 0) pipR * (1.0f + 0.18f * winPulse) else pipR,
             center = Offset(rinkMidX - 4.2f * s - r * pipGap, pipY)
         )
     }
     drawLine(Color.White.copy(alpha = 0.65f * alpha), Offset(rinkMidX, pillTop + 1.5f * s), Offset(rinkMidX, pillTop + pillH - 1.5f * s), 0.9.dp.toPx(), StrokeCap.Round)
     for (b in 0 until 5) {
         val lit = b < ctrl.blueScore.coerceAtMost(5)
+        val pipColor = when {
+            lit && isCelebrating && ctrl.hockeyWinnerTeam == 1 -> Color(0xFFFFD54F)
+            lit -> Color(0xFF42A5F5)
+            else -> Color.White.copy(alpha = 0.18f)
+        }
         drawCircle(
-            color = (if (lit) Color(0xFF42A5F5) else Color.White.copy(alpha = 0.18f)).copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
-            radius = pipR,
+            color = pipColor.copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
+            radius = if (lit && isCelebrating && ctrl.hockeyWinnerTeam == 1) pipR * (1.0f + 0.18f * winPulse) else pipR,
             center = Offset(rinkMidX + 4.2f * s + b * pipGap, pipY)
+        )
+    }
+
+    // Subtle team-circle huddle rings on the ice when score is tied 4-4
+    val redHuddleX = (if (ctrl.redAttacksRight) 0.34f else 0.66f) * w
+    val blueHuddleX = (if (ctrl.redAttacksRight) 0.66f else 0.34f) * w
+    val huddleCy = 0.55f * h
+    if (isHuddle) {
+        val ringPulse = 0.88f + 0.12f * sin(elapsedSec * 4.5f)
+        val ringRx = w * 0.088f * ringPulse
+        val ringRy = h * 0.125f * ringPulse
+        drawOval(
+            color = Color(0xFFEF5350).copy(alpha = 0.18f * alpha),
+            topLeft = Offset(redHuddleX - ringRx, huddleCy - ringRy),
+            size = Size(ringRx * 2f, ringRy * 2f)
+        )
+        drawOval(
+            color = Color(0xFFEF5350).copy(alpha = 0.56f * alpha),
+            topLeft = Offset(redHuddleX - ringRx, huddleCy - ringRy),
+            size = Size(ringRx * 2f, ringRy * 2f),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+        drawOval(
+            color = Color(0xFF42A5F5).copy(alpha = 0.18f * alpha),
+            topLeft = Offset(blueHuddleX - ringRx, huddleCy - ringRy),
+            size = Size(ringRx * 2f, ringRy * 2f)
+        )
+        drawOval(
+            color = Color(0xFF42A5F5).copy(alpha = 0.56f * alpha),
+            topLeft = Offset(blueHuddleX - ringRx, huddleCy - ringRy),
+            size = Size(ringRx * 2f, ringRy * 2f),
+            style = Stroke(width = 1.25.dp.toPx())
         )
     }
 
@@ -1233,23 +1285,27 @@ private fun DrawScope.drawControlledIceHockey(
         val cx = ctrl.memberX[i] * w
         val cy = ctrl.memberY[i] * h
         if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.30f * alpha), Offset(cx - 6.6f * s, cy - 1.1f * s), Size(13.2f * s, 2.8f * s))
         val isRed = i < 3
+        val isWinner = isCelebrating && ((isRed && ctrl.hockeyWinnerTeam == 0) || (!isRed && ctrl.hockeyWinnerTeam == 1))
+        val celebrateHop = if (isWinner) abs(sin(elapsedSec * 7.2f + i * 1.4f)) * 4.5f * s else 0f
+        drawOval(Color(0xFF0A1E33).copy(alpha = (0.30f - celebrateHop / (25f * s)) * alpha), Offset(cx - 6.6f * s, cy - 1.1f * s), Size(13.2f * s, 2.8f * s))
         val teamPrimary = if (isRed) Color(0xFFE53935) else Color(0xFF1E88E5)
         val teamAccent = if (isRed) Color(0xFFFFEBEE) else Color(0xFFE3F2FD)
-        rotate(degrees = smoothTiltDeg[i] * 0.8f, pivot = Offset(cx, cy)) {
+        rotate(degrees = if (isWinner) 0f else smoothTiltDeg[i] * 0.8f, pivot = Offset(cx, cy)) {
             drawDetailedHockeyPlayer(
                 cx = cx,
-                cy = cy,
+                cy = cy - celebrateHop,
                 s = s * 0.92f,
                 teamPrimary = teamPrimary,
                 teamAccent = teamAccent,
                 facingLeft = ctrl.memberFacingLeft[i],
-                stridePhase = smoothStridePhase[i] + app.phaseOffset,
+                stridePhase = if (isWinner || isHuddle) elapsedSec * (if (isWinner) 4.4f else 2.2f) + app.phaseOffset else smoothStridePhase[i] + app.phaseOffset,
                 alpha = alpha,
                 stoppingFrac = ctrl.memberStopping[i],
                 heightScale = app.heightScale,
-                widthScale = app.widthScale
+                widthScale = app.widthScale,
+                celebrating = isWinner,
+                inHuddle = isHuddle
             )
         }
         if (ctrl.scareActive) {
@@ -1257,7 +1313,62 @@ private fun DrawScope.drawControlledIceHockey(
         }
     }
 
-    if (ctrl.goalFlashTimer > 0f) {
+    // Animated discussion bubbles floating over each team's 4-4 huddle circle
+    if (isHuddle) {
+        drawHuddleSpeechBubble(
+            cx = redHuddleX,
+            cy = huddleCy - h * 0.165f - 10f * s,
+            s = s * 0.95f,
+            teamColor = Color(0xFFE53935),
+            elapsedSec = elapsedSec,
+            seedOffset = 0f,
+            alpha = alpha,
+            path = path
+        )
+        drawHuddleSpeechBubble(
+            cx = blueHuddleX,
+            cy = huddleCy - h * 0.165f - 10f * s,
+            s = s * 0.95f,
+            teamColor = Color(0xFF1E88E5),
+            elapsedSec = elapsedSec,
+            seedOffset = 1.9f,
+            alpha = alpha,
+            path = path
+        )
+    }
+
+    // Golden trophy & falling/bursting celebration confetti when a team achieves 5 points
+    if (isCelebrating) {
+        val winColor = if (ctrl.hockeyWinnerTeam == 0) Color(0xFFEF5350) else Color(0xFF42A5F5)
+        val trophyY = h * 0.44f + sin(elapsedSec * 3.6f) * 2.5f * s
+        drawDetailedTrophy(
+            cx = rinkMidX,
+            cy = trophyY,
+            s = s * 1.15f,
+            pulse = winPulse,
+            alpha = alpha,
+            path = path
+        )
+        for (k in 0..17) {
+            val fall = ((elapsedSec * 0.34f + k * 0.137f) % 1f)
+            val sway = sin(elapsedSec * 3.2f + k * 1.7f) * 14f * s
+            val cxConf = w * (0.20f + (k * 37 % 60) / 100f) + sway
+            val cyConf = h * (0.14f + fall * 0.68f)
+            val cAlpha = (1f - abs(fall - 0.5f) * 1.7f).coerceIn(0f, 1f) * alpha
+            val col = when (k % 3) {
+                0 -> Color(0xFFFFD54F)
+                1 -> winColor
+                else -> Color.White
+            }
+            if (k % 2 == 0) {
+                drawStarFlare(cxConf, cyConf, 2.5f * s, col, cAlpha, path)
+            } else {
+                drawCircle(col.copy(alpha = cAlpha), 1.45f * s, Offset(cxConf, cyConf))
+            }
+        }
+    }
+
+    if (ctrl.goalFlashTimer > 0f && !isCelebrating) {
         val flashFrac = (ctrl.goalFlashTimer / 1.6f).coerceIn(0f, 1f)
         val goalColor = if (ctrl.lastGoalTeam == 0) Color(0xFFFF8A80) else Color(0xFF81D4FA)
         val redScoredRight = ctrl.redAttacksRight && ctrl.lastGoalTeam == 0
@@ -1276,6 +1387,78 @@ private fun DrawScope.drawControlledIceHockey(
                 alpha = flashFrac * alpha,
                 path = path
             )
+        }
+    }
+}
+
+private fun DrawScope.drawControlledPenguinSquad(
+    w: Float,
+    h: Float,
+    s: Float,
+    ctrl: WinterSceneController,
+    elapsedSec: Float,
+    alpha: Float,
+    path: Path
+) {
+    val count = ctrl.penguinCount.coerceIn(2, 6)
+    val cap = ctrl.trailCapacity
+
+    // Draw subtle tiny waddle footprints behind each penguin instead of skate blades
+    for (i in 0 until count) {
+        val trailLen = ctrl.trailCount[i]
+        val base = i * cap
+        val oldest = (ctrl.trailHead[i] - trailLen + cap) % cap
+        for (k in 0 until trailLen step 2) {
+            val idx = (oldest + k) % cap
+            val fx = ctrl.trailX[base + idx] * w
+            val fy = ctrl.trailY[base + idx] * h
+            val frac = (k + 1).toFloat() / trailLen.coerceAtLeast(1)
+            val sideOffset = if ((k / 2) % 2 == 0) -2.0f * s else 2.0f * s
+            drawOval(
+                color = Color(0xFF0A1E33).copy(alpha = 0.14f * frac * alpha),
+                topLeft = Offset(fx + sideOffset - 1.1f * s, fy - 0.7f * s),
+                size = Size(2.2f * s, 1.4f * s)
+            )
+        }
+    }
+
+    // Draw penguins sorted back-to-front by Y so closer penguins overlap farther ones cleanly
+    val order = IntArray(count) { it }
+    for (a in 0 until count - 1) {
+        for (b in a + 1 until count) {
+            if (ctrl.memberY[order[b]] < ctrl.memberY[order[a]]) {
+                val tmp = order[a]
+                order[a] = order[b]
+                order[b] = tmp
+            }
+        }
+    }
+
+    for (o in 0 until count) {
+        val i = order[o]
+        val px = ctrl.memberX[i] * w
+        val py = ctrl.memberY[i] * h
+        if (px < -30 * s || px > w + 30 * s || py < -30 * s || py > h + 30 * s) continue
+        val speed = hypot(ctrl.memberVx[i], ctrl.memberVy[i])
+        val isMoving = speed > 0.015f || ctrl.scareActive
+        val isFlapping = ctrl.scareActive || ctrl.penguinPauseTimer[i] > 0.2f
+        val scarfCol = if (ctrl.penguinHasScarf[i]) Color(ctrl.penguinScarfHex[i]) else null
+
+        drawDetailedPenguin(
+            cx = px,
+            cy = py,
+            s = s * 0.96f,
+            facingLeft = ctrl.memberFacingLeft[i],
+            waddlePhase = ctrl.penguinWaddlePhase[i] + if (ctrl.scareActive) elapsedSec * 12f else 0f,
+            isMoving = isMoving,
+            isFlapping = isFlapping,
+            alpha = alpha,
+            scarfColor = scarfCol,
+            scaleMul = ctrl.penguinScale[i],
+            path = path
+        )
+        if (ctrl.scareActive) {
+            drawPanicBadge(px, py - 21f * s * ctrl.penguinScale[i], s, elapsedSec, i, alpha)
         }
     }
 }
