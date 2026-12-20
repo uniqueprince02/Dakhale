@@ -440,7 +440,7 @@ internal class WinterSceneController(
             val targetY = (skaterBaseY[i] + carveWave).coerceIn(0.24f, 0.86f)
             memberVx[i] = ((targetX - memberX[i]) / dt).coerceIn(-0.45f, 0.45f)
             memberVy[i] = ((targetY - memberY[i]) / dt).coerceIn(-0.45f, 0.45f)
-            if (abs(memberVx[i]) > 0.005f) {
+            if (abs(memberVx[i]) > 0.018f) {
                 memberFacingLeft[i] = memberVx[i] < 0f
             }
             memberX[i] = targetX
@@ -466,7 +466,7 @@ internal class WinterSceneController(
             val ny = (kiteBaseY + dys[i] + carveY).coerceIn(0.46f, 0.82f)
             memberVx[i] = ((nx - memberX[i]) / dt).coerceIn(-0.45f, 0.45f)
             memberVy[i] = ((ny - memberY[i]) / dt).coerceIn(-0.45f, 0.45f)
-            if (abs(memberVx[i]) > 0.005f) {
+            if (abs(memberVx[i]) > 0.018f) {
                 memberFacingLeft[i] = memberVx[i] < 0f
             }
             memberX[i] = nx
@@ -495,9 +495,9 @@ internal class WinterSceneController(
             val ny = (iglooY + sin(totalElapsedSec * 2.4f + i * 1.5f) * (if (celebrate) 0.03f else 0.015f)).coerceIn(0.60f, 0.86f)
             memberVx[i] = ((nx - memberX[i]) / dt).coerceIn(-0.45f, 0.45f)
             memberVy[i] = ((ny - memberY[i]) / dt).coerceIn(-0.45f, 0.45f)
-            if (abs(memberVx[i]) > 0.005f) {
+            if (abs(memberVx[i]) > 0.018f) {
                 memberFacingLeft[i] = memberVx[i] < 0f
-            } else {
+            } else if (abs(memberVx[i]) < 0.004f) {
                 memberFacingLeft[i] = (sides[i] > 0f && carryCycle < 0.5f) || (sides[i] < 0f && carryCycle >= 0.5f)
             }
             memberX[i] = nx
@@ -689,8 +689,8 @@ internal class WinterSceneController(
                 }
                 else -> {
                     when (playerIntent[i]) {
-                        1 -> { // Open passing lane ahead on the wing
-                            tx = (puckX + attackDir * randRange(0.14f, 0.26f) + playerRoleOffsetX[i] * 0.5f).coerceIn(minX + 0.08f, maxX - 0.08f)
+                        1 -> { // Open passing lane ahead on the wing (steady offset — avoids per-frame jitter)
+                            tx = (puckX + attackDir * 0.20f + playerRoleOffsetX[i] * 0.5f).coerceIn(minX + 0.08f, maxX - 0.08f)
                             ty = (if (puckY > 0.55f) 0.34f else 0.74f) + playerRoleOffsetY[i] * 0.25f
                         }
                         2 -> { // Screen the opposing goalie in front of the crease
@@ -740,7 +740,7 @@ internal class WinterSceneController(
 
             memberX[i] = (memberX[i] + memberVx[i] * dt).coerceIn(minX, maxX)
             memberY[i] = (memberY[i] + memberVy[i] * dt).coerceIn(minY, maxY)
-            if (abs(memberVx[i]) > 0.015f) {
+            if (abs(memberVx[i]) > 0.032f) {
                 memberFacingLeft[i] = memberVx[i] < 0f
             }
 

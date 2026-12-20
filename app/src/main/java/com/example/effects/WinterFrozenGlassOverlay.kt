@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,16 +51,33 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.example.effects.DetailedWinterVectorArt.drawCrystalSnowflake
+import com.example.effects.DetailedWinterVectorArt.drawDetailedFish
+import com.example.effects.DetailedWinterVectorArt.drawDetailedFishingHole
+import com.example.effects.DetailedWinterVectorArt.drawDetailedHockeyGoal
+import com.example.effects.DetailedWinterVectorArt.drawDetailedHockeyPlayer
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIceBlock
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIceFisher
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIgloo
+import com.example.effects.DetailedWinterVectorArt.drawDetailedKite
+import com.example.effects.DetailedWinterVectorArt.drawDetailedPolarBear
+import com.example.effects.DetailedWinterVectorArt.drawDetailedSkater
+import com.example.effects.DetailedWinterVectorArt.drawFineFrostWebs
+import com.example.effects.DetailedWinterVectorArt.drawFrostedGlassSheen
+import com.example.effects.DetailedWinterVectorArt.drawGlowingGlassRim
+import com.example.effects.DetailedWinterVectorArt.drawLocalizedGlassCrack
+import com.example.effects.DetailedWinterVectorArt.drawPanicBadge
+import com.example.effects.DetailedWinterVectorArt.drawStarFlare
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 private const val WINTER_FREEZE_INTRO_SEC = 2.4f
+private const val SNOW_COUNT = 68
+private const val GLITTER_COUNT = 16
+private const val MAX_LOCAL_CRACKS = 12
 
 /**
  * Helper applied to the Home card content underneath the frozen winter glass pane so it appears
@@ -95,16 +113,16 @@ private fun createWinterContentBlur(radiusPx: Float) =
         .asComposeRenderEffect()
 
 /**
- * Full-card frosted frozen-glass winter overlay with live, non-repeating randomized pixel-art scenes:
- * - Edge-to-center jagged freeze-over intro with glowing ice rim & cobweb corner cracks.
- * - Randomized order & positions across 5 scenes:
- *   1) Skaters gliding with fading trails
- *   2) Kite kids hopping with colorful kites
- *   3) 3 ice igloo builders stacking frosty bricks & celebrating with a glowing lantern
- *   4) Circular frozen-glass cut ice fishing hole & leaping fish
- *   5) 2-team × 3-player continuous 2-minute Ice Hockey match (with goals, puck physics & score pips)
- * - Random Polar Bear roaming from unpredictable edges/times that roars and scares EVERY active
- *   member so they panic with `!` markers and sprint off-screen.
+ * Full-card frosted frozen-glass winter overlay with luminous glowing rim & travelling edge glints,
+ * authentic shattered-glass crack lines (no spiderweb effect), multi-depth falling snow & diamond
+ * ice glitter, and butter-smooth randomized miniature vector scenes:
+ *   1) Skaters gliding with steady dual parallel blade-carve lines
+ *   2) Kite kids gliding with colorful bowed-tail kites
+ *   3) 3 ice igloo builders stacking shaded curved blocks & glowing lantern celebration
+ *   4) Smooth beveled cut frozen-glass ice fishing hole & leaping fish
+ *   5) 2-team × 3-player continuous 2-minute Ice Hockey match (with goals, puck physics & pill scoreboard)
+ * - Occasional random Polar Bear roaming from unpredictable edges that roars and scares EVERY
+ *   active member so they panic with `!` badges and sprint off-screen.
  */
 @Composable
 internal fun WinterFrozenGlassOverlay(
@@ -131,13 +149,39 @@ internal fun WinterFrozenGlassOverlay(
     // Frame tick forces smooth Canvas redraw after mutating controller arrays in-place (zero GC)
     var frameTick by remember { mutableIntStateOf(0) }
 
-    // Pre-allocated paths & speckle coords so Canvas.onDraw makes zero GC allocations
+    // Smoothed per-member render state eliminates tilt snap & idle leg-twitch jitter
+    val smoothTiltDeg = remember { FloatArray(6) }
+    val smoothStridePhase = remember { FloatArray(6) { it * 1.4f } }
+
+    // Fixed zero-GC pool of localized character-triggered glass cracks that appear and fade out
+    val crackX = remember { FloatArray(MAX_LOCAL_CRACKS) }
+    val crackY = remember { FloatArray(MAX_LOCAL_CRACKS) }
+    val crackAge = remember { FloatArray(MAX_LOCAL_CRACKS) { 99f } }
+    val crackDuration = remember { FloatArray(MAX_LOCAL_CRACKS) { 2.0f } }
+    val crackRadiusMul = remember { FloatArray(MAX_LOCAL_CRACKS) { 1f } }
+    val crackSeed = remember { IntArray(MAX_LOCAL_CRACKS) }
+    val lastMemberCrackX = remember { FloatArray(6) { -1f } }
+    val lastMemberCrackY = remember { FloatArray(6) { -1f } }
+    val memberCrackCooldown = remember { FloatArray(6) { it * 0.18f } }
+    val bearCrackCooldown = remember { mutableFloatStateOf(0.4f) }
+    val crackWriteIdx = remember { mutableIntStateOf(0) }
+    val crackSeq = remember { mutableIntStateOf(1) }
+
+    // Pre-allocated paths & snow/glitter particle pools (zero GC per frame)
     val outerCardPath = remember { Path() }
     val innerCutPath = remember { Path() }
     val frostRingPath = remember { Path() }
-    val specksX = remember { FloatArray(38) { winterHashFloat(it * 19 + 7, 1) } }
-    val specksY = remember { FloatArray(38) { winterHashFloat(it * 31 + 11, 2) } }
-    val specksSize = remember { FloatArray(38) { 0.8f + winterHashFloat(it * 43 + 3, 3) * 1.1f } }
+    val scratchPath = remember { Path() }
+
+    val snowX = remember { FloatArray(SNOW_COUNT) { winterHashFloat(it * 19 + 7, 1) } }
+    val snowY = remember { FloatArray(SNOW_COUNT) { winterHashFloat(it * 31 + 11, 2) } }
+    val snowDepth = remember { FloatArray(SNOW_COUNT) { 0.35f + winterHashFloat(it * 43 + 3, 3) * 0.85f } }
+    val snowPhase = remember { FloatArray(SNOW_COUNT) { winterHashFloat(it * 53 + 17, 4) * (2f * PI.toFloat()) } }
+
+    val glitterX = remember { FloatArray(GLITTER_COUNT) { winterHashFloat(it * 29 + 5, 5) } }
+    val glitterY = remember { FloatArray(GLITTER_COUNT) { winterHashFloat(it * 37 + 13, 6) } }
+    val glitterPhase = remember { FloatArray(GLITTER_COUNT) { winterHashFloat(it * 61 + 23, 7) * (2f * PI.toFloat()) } }
+    val glitterSpeed = remember { FloatArray(GLITTER_COUNT) { 1.4f + winterHashFloat(it * 71 + 31, 8) * 2.2f } }
 
     LaunchedEffect(isVisible, reduceMotion, isLightQuality) {
         if (reduceMotion) {
@@ -155,7 +199,7 @@ internal fun WinterFrozenGlassOverlay(
                 if (lastFrameNs == 0L) {
                     lastFrameNs = frameNs
                 } else {
-                    val dt = ((frameNs - lastFrameNs) / 1_000_000_000f).coerceAtMost(0.06f)
+                    val dt = ((frameNs - lastFrameNs) / 1_000_000_000f).coerceAtMost(0.04f)
                     lastFrameNs = frameNs
                     accumStep += dt
                     if (accumStep >= minStep) {
@@ -166,6 +210,76 @@ internal fun WinterFrozenGlassOverlay(
                         val eased = 1f - (1f - rawFreeze) * (1f - rawFreeze)
                         if (!isLightQuality && eased > 0.72f) {
                             controller.update(step)
+                            // Age existing localized cracks and clear completed ones naturally
+                            for (c in 0 until MAX_LOCAL_CRACKS) {
+                                if (crackAge[c] < crackDuration[c]) {
+                                    crackAge[c] += step
+                                }
+                            }
+                            // Exponentially smooth character lean and advance stride strictly by actual speed
+                            val tiltBlend = (step * 7.5f).coerceIn(0f, 1f)
+                            val activeMembers = if (controller.currentScene == WinterSceneType.ICE_HOCKEY) {
+                                6
+                            } else if (controller.currentScene == WinterSceneType.ICE_FISHING) {
+                                1
+                            } else {
+                                3
+                            }
+                            for (i in 0..5) {
+                                val targetLean = (controller.memberVx[i] * 44f).coerceIn(-12f, 12f)
+                                smoothTiltDeg[i] += (targetLean - smoothTiltDeg[i]) * tiltBlend
+                                val speed = hypot(controller.memberVx[i], controller.memberVy[i])
+                                val rate = if (controller.scareActive) {
+                                    15f
+                                } else {
+                                    (speed * 42f).coerceIn(2.0f, 9.5f)
+                                }
+                                smoothStridePhase[i] = (smoothStridePhase[i] + step * rate) % (2f * PI.toFloat() * 100f)
+
+                                if (i < activeMembers) {
+                                    memberCrackCooldown[i] = (memberCrackCooldown[i] - step).coerceAtLeast(0f)
+                                    val mx = controller.memberX[i]
+                                    val my = controller.memberY[i]
+                                    val onCard = mx in 0.04f..0.96f && my in 0.08f..0.95f
+                                    val movedDist = if (lastMemberCrackX[i] < 0f) 1f else hypot(mx - lastMemberCrackX[i], my - lastMemberCrackY[i])
+                                    if (onCard && speed > 0.032f && memberCrackCooldown[i] <= 0f && movedDist > 0.085f) {
+                                        val slot = crackWriteIdx.intValue
+                                        crackWriteIdx.intValue = (slot + 1) % MAX_LOCAL_CRACKS
+                                        crackX[slot] = mx
+                                        crackY[slot] = my
+                                        crackAge[slot] = 0f
+                                        crackDuration[slot] = if (controller.scareActive) 1.85f else 2.25f
+                                        crackRadiusMul[slot] = if (controller.scareActive) 1.18f else 0.85f + (crackSeq.intValue % 4) * 0.12f
+                                        crackSeed[slot] = crackSeq.intValue * 137 + i * 29
+                                        crackSeq.intValue++
+                                        lastMemberCrackX[i] = mx
+                                        lastMemberCrackY[i] = my
+                                        memberCrackCooldown[i] = if (controller.scareActive) 0.38f else 0.72f + (i % 3) * 0.22f
+                                    }
+                                }
+                            }
+
+                            // Heavy polar bear footsteps / roar spawn a bigger dramatic crack under the bear
+                            if (controller.bearPhase != PolarBearPhase.WAITING) {
+                                bearCrackCooldown.floatValue = (bearCrackCooldown.floatValue - step).coerceAtLeast(0f)
+                                val bx = controller.bearX
+                                val by = controller.bearY + 0.04f
+                                if (bx in 0.05f..0.95f && by in 0.08f..0.95f && bearCrackCooldown.floatValue <= 0f) {
+                                    val slot = crackWriteIdx.intValue
+                                    crackWriteIdx.intValue = (slot + 1) % MAX_LOCAL_CRACKS
+                                    crackX[slot] = bx
+                                    crackY[slot] = by
+                                    crackAge[slot] = 0f
+                                    val roaring = controller.bearPhase == PolarBearPhase.ROARING
+                                    crackDuration[slot] = if (roaring) 2.7f else 2.2f
+                                    crackRadiusMul[slot] = if (roaring) 1.85f else 1.32f
+                                    crackSeed[slot] = crackSeq.intValue * 193 + 17
+                                    crackSeq.intValue++
+                                    bearCrackCooldown.floatValue = if (roaring) 0.55f else 0.65f
+                                }
+                            } else {
+                                bearCrackCooldown.floatValue = 0.25f
+                            }
                         }
                         frameTick++
                         onFreezeProgressChanged((eased * (1f - dismissProgress.value)).coerceIn(0f, 1f))
@@ -186,7 +300,6 @@ internal fun WinterFrozenGlassOverlay(
 
     val rawIntro = if (reduceMotion) 1f else (elapsedSec / WINTER_FREEZE_INTRO_SEC).coerceIn(0f, 1f)
     val freezeEased = (1f - (1f - rawIntro) * (1f - rawIntro)) * (1f - dismissProgress.value)
-    val animFrame = if (reduceMotion) 0 else ((elapsedSec * 6f).toInt() and 1)
 
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(
@@ -201,7 +314,7 @@ internal fun WinterFrozenGlassOverlay(
             val h = size.height
             if (w <= 4f || h <= 4f || freezeEased <= 0.005f) return@Canvas
 
-            val px = (2.2.dp.toPx()).roundToInt().coerceAtLeast(2).toFloat()
+            val scaleUnit = (1.18.dp.toPx()).coerceAtLeast(1.85f)
             val cornerPx = 28.dp.toPx()
 
             outerCardPath.reset()
@@ -213,18 +326,18 @@ internal fun WinterFrozenGlassOverlay(
             )
 
             val isFullyFrozen = freezeEased >= 0.985f
-            val baseFrostAlpha = if (reduceTransparency) 0.56f else if (isDark) 0.62f else 0.54f
-            val iceBaseTop = if (isDark) Color(0xFF4F7EA5) else Color(0xFF90C4E8)
-            val iceBaseMid = if (isDark) Color(0xFF2E5475) else Color(0xFF5FA2CE)
-            val iceBaseBot = if (isDark) Color(0xFF1F3D5C) else Color(0xFF4C8BB5)
+            val baseFrostAlpha = if (reduceTransparency) 0.54f else if (isDark) 0.58f else 0.48f
+            val iceBaseTop = if (isDark) Color(0xFF6DA6CE) else Color(0xFFA8D7F2)
+            val iceBaseMid = if (isDark) Color(0xFF396991) else Color(0xFF6CAED8)
+            val iceBaseBot = if (isDark) Color(0xFF1E4164) else Color(0xFF4F92BF)
 
             if (isFullyFrozen) {
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            iceBaseTop.copy(alpha = baseFrostAlpha),
-                            iceBaseMid.copy(alpha = baseFrostAlpha * 0.94f),
-                            iceBaseBot.copy(alpha = baseFrostAlpha * 0.98f)
+                            iceBaseTop.copy(alpha = baseFrostAlpha * 0.96f),
+                            iceBaseMid.copy(alpha = baseFrostAlpha * 0.88f),
+                            iceBaseBot.copy(alpha = baseFrostAlpha * 0.96f)
                         )
                     ),
                     cornerRadius = CornerRadius(cornerPx, cornerPx)
@@ -246,87 +359,187 @@ internal fun WinterFrozenGlassOverlay(
                     path = frostRingPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            iceBaseTop.copy(alpha = baseFrostAlpha * (0.5f + 0.5f * freezeEased)),
-                            iceBaseMid.copy(alpha = baseFrostAlpha * 0.92f),
-                            iceBaseBot.copy(alpha = baseFrostAlpha)
+                            iceBaseTop.copy(alpha = baseFrostAlpha * (0.55f + 0.45f * freezeEased)),
+                            iceBaseMid.copy(alpha = baseFrostAlpha * 0.88f),
+                            iceBaseBot.copy(alpha = baseFrostAlpha * 0.96f)
                         )
                     )
                 )
+                val frontAlpha = (1f - freezeEased * 0.15f).coerceIn(0f, 1f)
                 drawPath(
                     path = innerCutPath,
-                    color = Color(0xFF81D4FA).copy(alpha = 0.55f * (1f - freezeEased * 0.2f)),
-                    style = Stroke(width = 8.dp.toPx())
+                    color = Color(0xFF4FC3F7).copy(alpha = 0.28f * frontAlpha),
+                    style = Stroke(width = 14.dp.toPx())
                 )
                 drawPath(
                     path = innerCutPath,
-                    color = Color(0xFFE1F5FE).copy(alpha = 0.92f),
-                    style = Stroke(width = 2.2.dp.toPx())
+                    color = Color(0xFF81D4FA).copy(alpha = 0.58f * frontAlpha),
+                    style = Stroke(width = 6.dp.toPx())
+                )
+                drawPath(
+                    path = innerCutPath,
+                    color = Color.White.copy(alpha = 0.94f * frontAlpha),
+                    style = Stroke(width = 1.7.dp.toPx())
                 )
             }
 
             clipPath(if (isFullyFrozen) outerCardPath else frostRingPath) {
+                // Soft translucent condensation blooms
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFB3E5FC).copy(alpha = 0.20f * freezeEased), Color.Transparent),
-                        center = Offset(w * 0.20f, h * 0.22f),
-                        radius = w * 0.34f
-                    ),
-                    radius = w * 0.34f,
-                    center = Offset(w * 0.20f, h * 0.22f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFE1F5FE).copy(alpha = 0.16f * freezeEased), Color.Transparent),
-                        center = Offset(w * 0.80f, h * 0.72f),
+                        colors = listOf(Color(0xFFE1F5FE).copy(alpha = 0.22f * freezeEased), Color.Transparent),
+                        center = Offset(w * 0.18f, h * 0.20f),
                         radius = w * 0.36f
                     ),
                     radius = w * 0.36f,
-                    center = Offset(w * 0.80f, h * 0.72f)
+                    center = Offset(w * 0.18f, h * 0.20f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFB3E5FC).copy(alpha = 0.18f * freezeEased), Color.Transparent),
+                        center = Offset(w * 0.82f, h * 0.74f),
+                        radius = w * 0.38f
+                    ),
+                    radius = w * 0.38f,
+                    center = Offset(w * 0.82f, h * 0.74f)
                 )
 
-                drawSpiderwebIceCracks(w = w, h = h, alpha = freezeEased * 0.74f)
+                // Diagonal frosted glass light sheen
+                drawFrostedGlassSheen(
+                    w = w,
+                    h = h,
+                    cornerPx = cornerPx,
+                    alpha = freezeEased,
+                    elapsedSec = elapsedSec,
+                    reduceMotion = reduceMotion
+                )
 
-                // Smooth drifting frost sparkles
-                for (i in specksX.indices) {
-                    val driftX = (specksX[i] + elapsedSec * 0.014f * (if (i % 2 == 0) 1f else 0.65f)) % 1f
-                    val driftY = (specksY[i] + elapsedSec * 0.018f * (if (i % 3 == 0) 1.1f else 0.7f)) % 1f
-                    val twinkle = if (reduceMotion) 0.55f else 0.32f + 0.58f * abs(sin(elapsedSec * 2.2f + i))
-                    val sz = px * specksSize[i] * 0.68f
-                    drawRect(
-                        color = (if (i % 4 == 0) Color(0xFF81D4FA) else Color.White)
-                            .copy(alpha = twinkle * freezeEased * 0.85f),
-                        topLeft = Offset(driftX * w, driftY * h),
-                        size = Size(sz, sz)
+                // Soft corner condensation bloom + tapered top icicles (no permanent border cracks)
+                drawFineFrostWebs(
+                    w = w,
+                    h = h,
+                    alpha = freezeEased * 0.94f,
+                    intensity = 1f,
+                    includeIcicles = true,
+                    includeCracks = false,
+                    scratchPath = scratchPath
+                )
+
+                // Multi-depth falling snow with gentle sine sway + rotating crystal flakes
+                val snowActive = if (isLightQuality) SNOW_COUNT / 2 else SNOW_COUNT
+                for (i in 0 until snowActive) {
+                    val d = snowDepth[i]
+                    val fallSpeed = 0.048f + d * 0.082f
+                    val driftSpeed = 0.012f + d * 0.014f
+                    val tY = (snowY[i] + elapsedSec * fallSpeed) % 1.12f - 0.06f
+                    val sway = sin(elapsedSec * (0.9f + d * 0.8f) + snowPhase[i]) * (0.022f + d * 0.015f)
+                    val tX = (snowX[i] + elapsedSec * driftSpeed + sway + 1.2f) % 1.10f - 0.05f
+                    val px = tX * w
+                    val py = tY * h
+                    val fade = (0.36f + d * 0.54f) * freezeEased
+
+                    when {
+                        i % 9 == 0 -> {
+                            // Crisp rotating 6-branch crystalline snowflake
+                            drawCrystalSnowflake(
+                                cx = px,
+                                cy = py,
+                                radius = (2.8f + d * 2.5f).dp.toPx(),
+                                alpha = fade * 0.84f,
+                                rotationDeg = if (reduceMotion) 0f else elapsedSec * (14f + d * 18f) + i * 27f,
+                                color = if (i % 18 == 0) Color(0xFFE1F5FE) else Color.White
+                            )
+                        }
+                        d > 0.95f -> {
+                            // Soft near-camera bokeh snow puff
+                            val r = (2.2f + d * 1.4f).dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(Color.White.copy(alpha = fade * 0.72f), Color.Transparent),
+                                    center = Offset(px, py),
+                                    radius = r
+                                ),
+                                radius = r,
+                                center = Offset(px, py)
+                            )
+                        }
+                        else -> {
+                            // Delicate crisp falling snow dot
+                            val r = (0.75f + d * 0.85f).dp.toPx()
+                            val col = if (i % 4 == 0) Color(0xFFCAE9FF) else Color.White
+                            drawCircle(col.copy(alpha = fade * 0.88f), r, Offset(px, py))
+                        }
+                    }
+                }
+
+                // Shimmering 4-point diamond ice glitter flares across the frosted pane
+                val glitterActive = if (isLightQuality) GLITTER_COUNT / 2 else GLITTER_COUNT
+                for (i in 0 until glitterActive) {
+                    val twinkle = if (reduceMotion) {
+                        0.52f
+                    } else {
+                        val s = sin(elapsedSec * glitterSpeed[i] + glitterPhase[i])
+                        (s * s * s).coerceAtLeast(0f)
+                    }
+                    if (twinkle < 0.08f) continue
+                    val gx = glitterX[i] * w
+                    val gy = glitterY[i] * h
+                    val gr = (2.6f + (i % 3) * 1.1f).dp.toPx() * (0.65f + twinkle * 0.55f)
+                    drawStarFlare(
+                        cx = gx,
+                        cy = gy,
+                        r = gr,
+                        color = if (i % 3 == 0) Color(0xFFE1F5FE) else Color.White,
+                        alpha = twinkle * freezeEased * 0.92f,
+                        path = scratchPath
                     )
                 }
 
                 if (!isLightQuality && freezeEased > 0.72f) {
                     val sceneAlpha = ((freezeEased - 0.72f) / 0.28f).coerceIn(0f, 1f)
-                    when (controller.currentScene) {
-                        WinterSceneType.SKATERS -> drawControlledSkaters(w, h, px, controller, animFrame, elapsedSec, sceneAlpha)
-                        WinterSceneType.KITE_KIDS -> drawControlledKiteKids(w, h, px, controller, elapsedSec, sceneAlpha)
-                        WinterSceneType.IGLOO_BUILDERS -> drawControlledIglooBuilders(w, h, px, controller, elapsedSec, sceneAlpha)
-                        WinterSceneType.ICE_FISHING -> drawControlledIceFishing(w, h, px, controller, elapsedSec, animFrame, sceneAlpha)
-                        WinterSceneType.ICE_HOCKEY -> drawControlledIceHockey(w, h, px, controller, elapsedSec, animFrame, sceneAlpha)
+
+                    // Localized character-triggered glass cracks that snap outward and fade away cleanly
+                    val baseCrackR = 19f * scaleUnit
+                    for (c in 0 until MAX_LOCAL_CRACKS) {
+                        val dur = crackDuration[c]
+                        val age = crackAge[c]
+                        if (age >= 0f && age < dur) {
+                            drawLocalizedGlassCrack(
+                                cx = crackX[c] * w,
+                                cy = crackY[c] * h,
+                                baseRadius = baseCrackR * crackRadiusMul[c],
+                                seed = crackSeed[c],
+                                lifeFrac = age / dur,
+                                alpha = sceneAlpha * 0.96f
+                            )
+                        }
                     }
 
-                    // Random polar bear roaming & roaring scare event across ANY active scene
+                    when (controller.currentScene) {
+                        WinterSceneType.SKATERS -> drawControlledSkaters(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha)
+                        WinterSceneType.KITE_KIDS -> drawControlledKiteKids(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
+                        WinterSceneType.IGLOO_BUILDERS -> drawControlledIglooBuilders(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
+                        WinterSceneType.ICE_FISHING -> drawControlledIceFishing(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
+                        WinterSceneType.ICE_HOCKEY -> drawControlledIceHockey(w, h, scaleUnit, controller, smoothTiltDeg, smoothStridePhase, elapsedSec, sceneAlpha, scratchPath)
+                    }
+
+                    // Occasional random polar bear roaming & roaring scare event across ANY active scene
                     if (controller.bearPhase != PolarBearPhase.WAITING) {
-                        drawPolarBearVisitor(w, h, px, controller, animFrame, sceneAlpha)
+                        drawPolarBearVisitor(w, h, scaleUnit, controller, elapsedSec, sceneAlpha)
                     }
                 }
             }
 
-            // Crisp icy rim light along rounded card border
-            drawRoundRect(
-                color = Color(0xFFB3E5FC).copy(alpha = 0.72f * freezeEased),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 2.0.dp.toPx())
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.48f * freezeEased),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 0.9.dp.toPx())
+            // Luminous multi-layer frosted icy rim + travelling diamond edge glints
+            val rimPulse = if (reduceMotion) 0.92f else 0.84f + 0.16f * sin(elapsedSec * 1.4f)
+            drawGlowingGlassRim(
+                cornerPx = cornerPx,
+                rimColor = Color(0xFF81D4FA),
+                coreColor = Color(0xFFE1F5FE),
+                alpha = freezeEased,
+                pulse = rimPulse,
+                elapsedSec = elapsedSec,
+                enableGlint = !reduceMotion
             )
         }
 
@@ -352,14 +565,14 @@ internal fun WinterFrozenGlassOverlay(
                     modifier = Modifier
                         .size(24.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0E1D2E).copy(alpha = 0.56f * freezeEased))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.55f * freezeEased), CircleShape),
+                        .background(Color(0xFF0E1D2E).copy(alpha = 0.52f * freezeEased))
+                        .border(0.85.dp, Color(0xFFE1F5FE).copy(alpha = 0.72f * freezeEased), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Melt winter frost effect",
-                        tint = Color.White.copy(alpha = 0.92f * freezeEased),
+                        tint = Color.White.copy(alpha = 0.94f * freezeEased),
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -377,37 +590,18 @@ private fun buildJaggedIceOpening(
     elapsedSec: Float
 ) {
     path.reset()
-    val steps = 36
+    val steps = 48
     for (i in 0 until steps) {
         val a = (i.toFloat() / steps) * (2f * PI.toFloat())
         val jag = 1f +
-            0.10f * sin(a * 5f + 0.4f) +
-            0.06f * cos(a * 9f - elapsedSec * 0.4f) +
-            0.04f * sin(a * 13f)
+            0.09f * sin(a * 5f + 0.4f) +
+            0.055f * cos(a * 9f - elapsedSec * 0.4f) +
+            0.035f * sin(a * 14f)
         val px = cx + cos(a) * rx * jag
         val py = cy + sin(a) * ry * jag
         if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
     }
     path.close()
-}
-
-private fun DrawScope.drawSpiderwebIceCracks(w: Float, h: Float, alpha: Float) {
-    val whiteCrack = Color.White.copy(alpha = alpha * 0.62f)
-    val iceCrack = Color(0xFFB3E5FC).copy(alpha = alpha * 0.45f)
-    val strokeW = 1.dp.toPx()
-
-    drawLine(whiteCrack, Offset(0f, h * 0.72f), Offset(w * 0.28f, h * 0.95f), strokeW)
-    drawLine(whiteCrack, Offset(w * 0.08f, h * 0.92f), Offset(w * 0.20f, h * 0.64f), strokeW)
-    drawLine(iceCrack, Offset(w * 0.13f, h * 0.84f), Offset(w * 0.14f, h * 0.60f), strokeW * 0.8f)
-    drawLine(iceCrack, Offset(w * 0.06f, h * 0.78f), Offset(w * 0.22f, h * 0.86f), strokeW * 0.8f)
-
-    drawLine(whiteCrack, Offset(w * 0.82f, 0f), Offset(w * 0.98f, h * 0.34f), strokeW)
-    drawLine(iceCrack, Offset(w * 0.90f, h * 0.10f), Offset(w * 0.74f, h * 0.24f), strokeW * 0.8f)
-    drawLine(iceCrack, Offset(w * 0.88f, h * 0.14f), Offset(w, h * 0.18f), strokeW * 0.8f)
-    drawLine(iceCrack, Offset(w * 0.82f, h * 0.18f), Offset(w * 0.91f, h * 0.32f), strokeW * 0.7f)
-
-    drawLine(iceCrack, Offset(0f, h * 0.26f), Offset(w * 0.16f, h * 0.10f), strokeW * 0.8f)
-    drawLine(iceCrack, Offset(w * 0.08f, h * 0.18f), Offset(w * 0.12f, h * 0.34f), strokeW * 0.7f)
 }
 
 private fun DrawScope.drawMemberTrail(
@@ -417,7 +611,8 @@ private fun DrawScope.drawMemberTrail(
     h: Float,
     alpha: Float,
     tint: Color = Color(0xFFE1F5FE),
-    bladeSeparationDp: Float = 2.1f
+    bladeSeparationDp: Float = 2.4f,
+    scratchPath: Path? = null
 ) {
     val count = ctrl.trailCount[memberIdx]
     if (count < 2) return
@@ -425,7 +620,7 @@ private fun DrawScope.drawMemberTrail(
     val base = memberIdx * cap
     val oldest = (ctrl.trailHead[memberIdx] - count + cap) % cap
     val halfSep = bladeSeparationDp.dp.toPx() * 0.5f
-    val outerW = 1.45.dp.toPx()
+    val outerW = 1.6.dp.toPx()
     val coreW = 0.8.dp.toPx()
     var lastPx = 0f
     var lastPy = 0f
@@ -444,331 +639,313 @@ private fun DrawScope.drawMemberTrail(
         // Skip wrap-around jumps between scenes or stationary duplicates
         if (segLen < 0.35f || abs(dx) > w * 0.22f || abs(dy) > h * 0.22f) continue
 
-        // Normal perpendicular vector creates 2 parallel skate-blade carve lines moving behind each member
+        // Constant perpendicular offset (no sliding-buffer wobble jitter!)
         val nx = -dy / segLen
         val ny = dx / segLen
         val frac = (k + 1).toFloat() / count
         val segAlpha = frac * frac * alpha
-        val shimmerWobble = sin(k * 0.9f + memberIdx * 1.4f) * (halfSep * 0.14f)
-        val sep = halfSep + shimmerWobble
 
-        val l0 = Offset(x0 + nx * sep, y0 + ny * sep)
-        val l1 = Offset(x1 + nx * sep, y1 + ny * sep)
-        val r0 = Offset(x0 - nx * sep, y0 - ny * sep)
-        val r1 = Offset(x1 - nx * sep, y1 - ny * sep)
+        val l0 = Offset(x0 + nx * halfSep, y0 + ny * halfSep)
+        val l1 = Offset(x1 + nx * halfSep, y1 + ny * halfSep)
+        val r0 = Offset(x0 - nx * halfSep, y0 - ny * halfSep)
+        val r1 = Offset(x1 - nx * halfSep, y1 - ny * halfSep)
 
-        // Outer frosty etched groove (both parallel blades)
-        drawLine(color = tint.copy(alpha = 0.52f * segAlpha), start = l0, end = l1, strokeWidth = outerW)
-        drawLine(color = tint.copy(alpha = 0.52f * segAlpha), start = r0, end = r1, strokeWidth = outerW)
+        // Outer soft frosty etched groove (both parallel blades)
+        drawLine(color = tint.copy(alpha = 0.44f * segAlpha), start = l0, end = l1, strokeWidth = outerW, cap = StrokeCap.Round)
+        drawLine(color = tint.copy(alpha = 0.44f * segAlpha), start = r0, end = r1, strokeWidth = outerW, cap = StrokeCap.Round)
         // Crisp bright ice blade core highlight (both parallel blades)
-        drawLine(color = Color.White.copy(alpha = 0.86f * segAlpha), start = l0, end = l1, strokeWidth = coreW)
-        drawLine(color = Color.White.copy(alpha = 0.86f * segAlpha), start = r0, end = r1, strokeWidth = coreW)
+        drawLine(color = Color.White.copy(alpha = 0.88f * segAlpha), start = l0, end = l1, strokeWidth = coreW, cap = StrokeCap.Round)
+        drawLine(color = Color.White.copy(alpha = 0.88f * segAlpha), start = r0, end = r1, strokeWidth = coreW, cap = StrokeCap.Round)
 
         lastPx = x1
         lastPy = y1
         hasLast = true
     }
 
-    // Tiny glittering ice-shaving spray right behind the moving blades
-    if (hasLast && hypot(ctrl.memberVx[memberIdx], ctrl.memberVy[memberIdx]) > 0.04f) {
-        val spSize = 1.2.dp.toPx()
+    // Glittering ice-spray mist right behind fast-moving skate blades
+    val speed = hypot(ctrl.memberVx[memberIdx], ctrl.memberVy[memberIdx])
+    if (hasLast && speed > 0.05f) {
         val dirSign = if (ctrl.memberFacingLeft[memberIdx]) 1f else -1f
-        val shimmer = 0.55f + 0.45f * sin(ctrl.totalElapsedSec * 16f + memberIdx * 2.2f)
-        drawRect(
-            color = Color.White.copy(alpha = 0.78f * shimmer * alpha),
-            topLeft = Offset(lastPx + dirSign * 3.dp.toPx(), lastPy - 1.5.dp.toPx()),
-            size = Size(spSize, spSize)
+        val shimmer = 0.55f + 0.45f * sin(ctrl.totalElapsedSec * 12f + memberIdx * 2.2f)
+        drawCircle(
+            color = Color.White.copy(alpha = 0.72f * shimmer * alpha),
+            radius = 1.2.dp.toPx(),
+            center = Offset(lastPx + dirSign * 3.4.dp.toPx(), lastPy - 1.1.dp.toPx())
         )
-        drawRect(
-            color = tint.copy(alpha = 0.65f * (1f - shimmer * 0.4f) * alpha),
-            topLeft = Offset(lastPx + dirSign * 5.dp.toPx(), lastPy + 0.6.dp.toPx()),
-            size = Size(spSize * 0.9f, spSize * 0.9f)
+        drawCircle(
+            color = tint.copy(alpha = 0.56f * (1f - shimmer * 0.30f) * alpha),
+            radius = 0.9.dp.toPx(),
+            center = Offset(lastPx + dirSign * 6.0.dp.toPx(), lastPy + 0.6.dp.toPx())
         )
+        if (scratchPath != null && shimmer > 0.76f) {
+            drawStarFlare(
+                cx = lastPx + dirSign * 4.8.dp.toPx(),
+                cy = lastPy - 1.8.dp.toPx(),
+                r = 2.4.dp.toPx() * shimmer,
+                color = Color.White,
+                alpha = 0.78f * alpha,
+                path = scratchPath
+            )
+        }
     }
-}
-
-private fun DrawScope.drawPanicMarkerIfScared(
-    centerX: Float,
-    headTopY: Float,
-    px: Float,
-    elapsedSec: Float,
-    idx: Int,
-    isScared: Boolean,
-    alpha: Float
-) {
-    if (!isScared) return
-    val bounce = abs(sin(elapsedSec * 14f + idx * 1.1f)) * 2.2f * px
-    PixelArtSprites.panicExclamation.draw(
-        scope = this,
-        originX = centerX - 1.5f * px,
-        originY = headTopY - 7.5f * px - bounce,
-        pixelSize = px * 0.85f,
-        alpha = alpha
-    )
 }
 
 private fun DrawScope.drawControlledSkaters(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
-    animFrame: Int,
+    smoothTiltDeg: FloatArray,
+    smoothStridePhase: FloatArray,
     elapsedSec: Float,
     alpha: Float
 ) {
-    val sp = px * 1.18f
+    val coats = arrayOf(
+        Color(0xFFF5EFE6) to Color(0xFFD6C7B2),
+        Color(0xFF42A5F5) to Color(0xFF1565C0),
+        Color(0xFF8D6E63) to Color(0xFF5D4037)
+    )
+    val hats = arrayOf(Color(0xFFE53935), Color(0xFF26A69A), Color(0xFFFFB300))
+    val scarves = arrayOf(Color(0xFFD32F2F), Color(0xFFFFCA28), Color(0xFF66BB6A))
+    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFFAD1AF), Color(0xFFDFB08C))
+
     for (idx in 0..2) {
-        // 2 crisp parallel ice-blade carve lines moving behind every skater
         drawMemberTrail(idx, ctrl, w, h, alpha, bladeSeparationDp = 2.6f)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
-        if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
+        if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
+
         drawOval(
-            color = Color(0xFF0A1E33).copy(alpha = 0.32f * alpha),
-            topLeft = Offset(cx - 5.2f * sp, cy - 1.0f * sp),
-            size = Size(10.4f * sp, 2.5f * sp)
+            color = Color(0xFF0A1E33).copy(alpha = 0.30f * alpha),
+            topLeft = Offset(cx - 7.0f * s, cy - 1.2f * s),
+            size = Size(14.0f * s, 3.0f * s)
         )
-        val pair = when (idx) {
-            0 -> PixelArtSprites.miniSkaterCream
-            1 -> PixelArtSprites.miniSkaterBlue
-            else -> PixelArtSprites.miniSkaterBrown
+        val glideBob = sin(smoothStridePhase[idx] * 0.9f) * 0.5f * s
+
+        rotate(degrees = smoothTiltDeg[idx], pivot = Offset(cx, cy)) {
+            drawDetailedSkater(
+                cx = cx,
+                cy = cy + glideBob,
+                s = s,
+                coatPrimary = coats[idx].first,
+                coatShade = coats[idx].second,
+                hatColor = hats[idx],
+                scarfColor = scarves[idx],
+                skinColor = skins[idx],
+                facingLeft = ctrl.memberFacingLeft[idx],
+                stridePhase = smoothStridePhase[idx],
+                alpha = alpha
+            )
         }
-        // Long graceful glide hold instead of rapid walking leg flipping
-        val glidePose = if (ctrl.scareActive) {
-            ((elapsedSec * 13f).toInt() + idx) and 1
-        } else {
-            ((elapsedSec * 1.45f).toInt() + idx) and 1
+        if (ctrl.scareActive) {
+            drawPanicBadge(cx, cy - 23f * s, s, elapsedSec, idx, alpha)
         }
-        val sprite = if (glidePose == 0) pair.first else pair.second
-        val baseLean = if (ctrl.memberFacingLeft[idx]) -10f else 10f
-        val carveSway = sin(elapsedSec * 2.3f + idx * 1.7f) * 3.5f
-        val skateTilt = (baseLean + carveSway).coerceIn(-16f, 16f)
-        val glideBob = sin(elapsedSec * 2.8f + idx * 1.4f) * 0.55f * sp
-        rotate(degrees = skateTilt, pivot = Offset(cx, cy)) {
-            sprite.draw(this, cx - 5 * sp, cy - 8 * sp + glideBob, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
-        }
-        drawPanicMarkerIfScared(cx, cy - 8 * sp, px, elapsedSec, idx, ctrl.scareActive, alpha)
     }
 }
 
 private fun DrawScope.drawControlledKiteKids(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
+    smoothTiltDeg: FloatArray,
+    smoothStridePhase: FloatArray,
     elapsedSec: Float,
-    alpha: Float
+    alpha: Float,
+    path: Path
 ) {
-    val sp = px * 1.12f
-    val sprites = arrayOf(
-        PixelArtSprites.miniKidCreamRed,
-        PixelArtSprites.miniKidCreamBlue,
-        PixelArtSprites.miniKidBrownGreen
+    val coats = arrayOf(
+        Color(0xFFEF5350) to Color(0xFFC62828),
+        Color(0xFF29B6F6) to Color(0xFF0277BD),
+        Color(0xFF66BB6A) to Color(0xFF2E7D32)
     )
-    val kites = arrayOf(
-        PixelArtSprites.miniKiteRed,
-        PixelArtSprites.miniKiteAmber,
-        PixelArtSprites.miniKiteTeal
+    val hats = arrayOf(Color(0xFFFFCA28), Color(0xFFEC407A), Color(0xFFAB47BC))
+    val scarves = arrayOf(Color(0xFFFFFFFF), Color(0xFFFFD54F), Color(0xFFFF8A65))
+    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFF5C9A5), Color(0xFFDAAD86))
+    val kiteColors = arrayOf(
+        Color(0xFFE53935) to Color(0xFFFFCA28),
+        Color(0xFFFFA726) to Color(0xFFFFEE58),
+        Color(0xFF26C6DA) to Color(0xFFAB47BC)
     )
     val stringCol = Color.White.copy(alpha = 0.78f * alpha)
+
     for (i in 0..2) {
-        // Every moving member glides on 2 parallel skate lines across the frozen card
-        drawMemberTrail(i, ctrl, w, h, alpha * 0.85f, bladeSeparationDp = 2.2f)
+        drawMemberTrail(i, ctrl, w, h, alpha * 0.85f, bladeSeparationDp = 2.2f, scratchPath = path)
         val kx = ctrl.memberX[i] * w
         val baseY = ctrl.memberY[i] * h
-        if (kx < -20 * sp || kx > w + 20 * sp || baseY < -20 * sp || baseY > h + 20 * sp) continue
+        if (kx < -36 * s || kx > w + 36 * s || baseY < -36 * s || baseY > h + 36 * s) continue
         val glideBob = if (ctrl.scareActive) {
-            abs(sin(elapsedSec * 14f + i * 1.7f)) * 1.8f * sp
+            abs(sin(elapsedSec * 13f + i * 1.7f)) * 2.2f * s
         } else {
-            sin(elapsedSec * 2.5f + i * 1.6f) * 0.55f * sp
+            sin(smoothStridePhase[i] * 0.85f) * 0.55f * s
         }
         val ky = baseY - glideBob
 
         drawOval(
-            color = Color(0xFF0A1E33).copy(alpha = 0.30f * alpha),
-            topLeft = Offset(kx - 4.5f * sp, baseY + 0.6f * sp),
-            size = Size(9.4f * sp, 2.4f * sp)
+            color = Color(0xFF0A1E33).copy(alpha = 0.28f * alpha),
+            topLeft = Offset(kx - 6.4f * s, baseY - 0.9f * s),
+            size = Size(12.8f * s, 2.8f * s)
         )
-        // Kites stream behind while fleeing or soar calmly overhead!
         if (!ctrl.scareActive) {
-            val kiteX = kx + (if (ctrl.kiteEnterFromRight) 10 + i * 3 else -(14 + i * 3)) * sp + sin(elapsedSec * 2.4f + i) * 3f * sp
-            val kiteY = (ky - 24 * sp).coerceAtLeast(h * 0.05f) + cos(elapsedSec * 2.1f + i) * 1.5f * sp
-            drawLine(
-                color = stringCol,
-                start = Offset(kx + 2 * sp, ky - 2 * sp),
-                end = Offset(kiteX + 3.5f * sp, kiteY + 3.5f * sp),
-                strokeWidth = 1.1.dp.toPx()
+            val kiteX = kx + (if (ctrl.kiteEnterFromRight) 18 + i * 5 else -(18 + i * 5)) * s + sin(elapsedSec * 2.1f + i) * 4.0f * s
+            val kiteY = (ky - 36 * s).coerceAtLeast(h * 0.08f) + cos(elapsedSec * 1.8f + i) * 2.0f * s
+            val handX = kx + (if (ctrl.memberFacingLeft[i]) -4.5f else 4.5f) * s
+            val handY = ky - 10.5f * s
+            path.reset()
+            path.moveTo(handX, handY)
+            path.quadraticTo((handX + kiteX) * 0.5f, handY - 8f * s, kiteX, kiteY + 4.5f * s)
+            drawPath(path, stringCol, style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round))
+            drawDetailedKite(
+                cx = kiteX,
+                cy = kiteY,
+                s = s * 0.95f,
+                primary = kiteColors[i].first,
+                secondary = kiteColors[i].second,
+                elapsedSec = elapsedSec,
+                seed = i,
+                alpha = alpha,
+                path = path
             )
-            kites[i].draw(this, kiteX, kiteY, sp * 0.92f, alpha = alpha)
         }
-        val leanDeg = (ctrl.memberVx[i] * 55f).coerceIn(-12f, 12f)
-        rotate(degrees = leanDeg, pivot = Offset(kx, baseY)) {
-            sprites[i].draw(this, kx - 4 * sp, ky - 7 * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
+        rotate(degrees = smoothTiltDeg[i], pivot = Offset(kx, baseY)) {
+            drawDetailedSkater(
+                cx = kx,
+                cy = ky,
+                s = s * 0.96f,
+                coatPrimary = coats[i].first,
+                coatShade = coats[i].second,
+                hatColor = hats[i],
+                scarfColor = scarves[i],
+                skinColor = skins[i],
+                facingLeft = ctrl.memberFacingLeft[i],
+                stridePhase = smoothStridePhase[i],
+                alpha = alpha
+            )
         }
-        drawPanicMarkerIfScared(kx, ky - 7 * sp, px, elapsedSec, i, ctrl.scareActive, alpha)
+        if (ctrl.scareActive) {
+            drawPanicBadge(kx, ky - 22f * s, s, elapsedSec, i, alpha)
+        }
     }
 }
 
 private fun DrawScope.drawControlledIglooBuilders(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
+    smoothTiltDeg: FloatArray,
+    smoothStridePhase: FloatArray,
     elapsedSec: Float,
-    alpha: Float
+    alpha: Float,
+    path: Path
 ) {
-    val sp = px * 1.12f
     val iglooCx = ctrl.iglooX * w
     val iglooBaseY = ctrl.iglooY * h
-    val iceWhite = Color(0xFFFFFFFF)
-    val iceLight = Color(0xFFB3E5FC)
-    val iceBlue = Color(0xFF4FC3F7)
-    val iceOutline = Color(0xFF1F4E75)
-    val doorDark = Color(0xFF0B1F36)
-
     val p = (ctrl.sceneElapsedSec / ctrl.currentScene.defaultDurationSec).coerceIn(0f, 1f)
     val buildFrac = ((p - 0.04f) / 0.62f).coerceIn(0f, 1f)
-    val domeRadius = 11
-    val totalRows = 8
-    val visibleRows = (buildFrac * totalRows).toInt().coerceIn(0, totalRows)
-    val partialRowFrac = (buildFrac * totalRows) - visibleRows
 
-    drawOval(
-        color = Color(0xFF0A1E33).copy(alpha = 0.28f * alpha),
-        topLeft = Offset(iglooCx - 13 * px, iglooBaseY - 1.5f * px),
-        size = Size(26 * px, 5.5f * px)
+    drawDetailedIgloo(
+        cx = iglooCx,
+        baseY = iglooBaseY,
+        radius = 19.5f * s,
+        buildFrac = buildFrac,
+        elapsedSec = elapsedSec,
+        alpha = alpha,
+        clipPath = path
     )
 
-    for (rowIdx in 0 until totalRows) {
-        if (rowIdx > visibleRows) break
-        val ry = iglooBaseY - (rowIdx + 1) * px * 1.35f
-        val normY = (rowIdx + 0.5f) / totalRows
-        val halfSpan = (domeRadius * sqrt((1f - normY * normY).coerceAtLeast(0f))).roundToInt()
-        val bricksInRow = (halfSpan * 2).coerceAtLeast(1)
-        val maxCol = if (rowIdx < visibleRows) bricksInRow else (bricksInRow * partialRowFrac).roundToInt()
-        for (k in 0 until maxCol) {
-            val dx = k - halfSpan
-            val bx = iglooCx + dx * px
-            val isEdge = k == 0 || k == bricksInRow - 1 || rowIdx == totalRows - 1
-            val isMortar = (k + rowIdx % 2) % 3 == 0
-            val col = when {
-                isEdge -> iceOutline
-                isMortar -> iceBlue
-                dx < 0 -> iceWhite
-                else -> iceLight
-            }
-            drawRect(col.copy(alpha = 0.94f * alpha), Offset(bx, ry), Size(px + 0.35f, px * 1.38f))
-        }
-    }
-
-    if (buildFrac >= 0.45f) {
-        val doorAlpha = ((buildFrac - 0.45f) / 0.25f).coerceIn(0f, 1f) * alpha
-        val doorW = 5 * px
-        val doorH = 4.6f * px
-        drawRect(iceWhite.copy(alpha = 0.95f * doorAlpha), Offset(iglooCx - doorW * 0.65f, iglooBaseY - doorH - 0.8f * px), Size(doorW * 1.3f, doorH + 0.8f * px))
-        drawRect((if (buildFrac >= 0.95f) Color(0xFFFFA000) else doorDark).copy(alpha = 0.90f * doorAlpha), Offset(iglooCx - doorW * 0.45f, iglooBaseY - doorH * 0.82f), Size(doorW * 0.9f, doorH * 0.85f))
-        if (buildFrac >= 0.95f) {
-            val flicker = 0.72f + 0.22f * sin(elapsedSec * 7f)
-            drawCircle(Color(0xFFFFCA28).copy(alpha = 0.32f * flicker * doorAlpha), 7 * px, Offset(iglooCx, iglooBaseY - 2 * px))
-        }
-    }
-
-    val sprites = arrayOf(
-        PixelArtSprites.miniKidCreamRed,
-        PixelArtSprites.miniKidCreamBlue,
-        PixelArtSprites.miniKidBrownGreen
+    val coats = arrayOf(
+        Color(0xFFF5EFE6) to Color(0xFFD6C7B2),
+        Color(0xFF42A5F5) to Color(0xFF1565C0),
+        Color(0xFF8D6E63) to Color(0xFF5D4037)
     )
+    val hats = arrayOf(Color(0xFFE53935), Color(0xFFFFCA28), Color(0xFF26A69A))
+    val scarves = arrayOf(Color(0xFFEF5350), Color(0xFF4FC3F7), Color(0xFF66BB6A))
+    val skins = arrayOf(Color(0xFFFFDBBE), Color(0xFFF5C9A5), Color(0xFFDAAD86))
+
     for (idx in 0..2) {
-        drawMemberTrail(idx, ctrl, w, h, alpha * 0.78f, bladeSeparationDp = 2.0f)
+        drawMemberTrail(idx, ctrl, w, h, alpha * 0.78f, bladeSeparationDp = 2.1f, scratchPath = path)
         val cx = ctrl.memberX[idx] * w
         val cy = ctrl.memberY[idx] * h
-        if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
+        if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
         val scared = ctrl.shortSceneScared[idx]
         val carryCycle = (elapsedSec * 0.56f + idx * 0.37f) % 1f
         val celebrate = buildFrac >= 0.95f && !scared
         val glideBob = when {
-            scared -> abs(sin(elapsedSec * 14f + idx)) * 1.8f * sp
-            celebrate -> sin(elapsedSec * 3.8f + idx * 1.4f) * 1.0f * sp
-            else -> sin(elapsedSec * 2.6f + idx) * 0.45f * sp
+            scared -> abs(sin(elapsedSec * 13f + idx)) * 2.2f * s
+            celebrate -> abs(sin(elapsedSec * 4.2f + idx * 1.4f)) * 2.0f * s
+            else -> sin(smoothStridePhase[idx] * 0.85f) * 0.45f * s
         }
-        val by = cy - 8 * sp - glideBob
         val carryingBlock = !celebrate && !scared && carryCycle >= 0.5f
 
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.30f * alpha), Offset(cx - 4.4f * sp, cy - 1.1f * sp), Size(9.0f * sp, 2.4f * sp))
-        val leanDeg = (ctrl.memberVx[idx] * 55f).coerceIn(-12f, 12f)
-        rotate(degrees = leanDeg, pivot = Offset(cx, cy)) {
-            sprites[idx].draw(this, cx - 4 * sp, by, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[idx])
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.28f * alpha), Offset(cx - 6.2f * s, cy - 1.1f * s), Size(12.4f * s, 2.8f * s))
+        rotate(degrees = smoothTiltDeg[idx], pivot = Offset(cx, cy)) {
+            drawDetailedSkater(
+                cx = cx,
+                cy = cy - glideBob,
+                s = s * 0.95f,
+                coatPrimary = coats[idx].first,
+                coatShade = coats[idx].second,
+                hatColor = hats[idx],
+                scarfColor = scarves[idx],
+                skinColor = skins[idx],
+                facingLeft = ctrl.memberFacingLeft[idx],
+                stridePhase = smoothStridePhase[idx],
+                alpha = alpha
+            )
             if (carryingBlock) {
-                PixelArtSprites.iceBlockCarry.draw(this, cx - 3 * sp, by - 3.6f * sp, sp * 0.92f, alpha = alpha)
+                drawDetailedIceBlock(cx, cy - glideBob - 23.0f * s, s * 1.05f, alpha)
             }
         }
-        drawPanicMarkerIfScared(cx, by, px, elapsedSec, idx, scared, alpha)
+        if (scared) {
+            drawPanicBadge(cx, cy - glideBob - 22f * s, s, elapsedSec, idx, alpha)
+        }
     }
 }
 
 private fun DrawScope.drawControlledIceFishing(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
+    smoothTiltDeg: FloatArray,
+    smoothStridePhase: FloatArray,
     elapsedSec: Float,
-    animFrame: Int,
-    alpha: Float
+    alpha: Float,
+    path: Path
 ) {
-    val sp = px * 1.15f
     val holeCx = ctrl.fishingHoleX * w
     val holeCy = ctrl.fishingHoleY * h
     val side = ctrl.fishingSideSign
     val p = (ctrl.sceneElapsedSec / ctrl.currentScene.defaultDurationSec).coerceIn(0f, 1f)
-    val waterDark = Color(0xFF042238)
-    val waterMid = Color(0xFF0277BD)
-    val iceRim = Color(0xFFE1F5FE)
 
     val cutEase = (p / 0.22f).coerceIn(0f, 1f)
-    val holeRx = (9.5f * cutEase).roundToInt()
-    val holeRy = (4.5f * cutEase).roundToInt()
-    val ripple = (elapsedSec * 3f).toInt() % 3
+    val holeRx = 16.5f * s * cutEase
+    val holeRy = 7.4f * s * cutEase
+    val slideOffset = ((p - 0.12f) / 0.20f).coerceIn(0f, 1f) * 32f * s * side
 
-    if (holeRx >= 1 && holeRy >= 1) {
-        val slideOffset = ((p - 0.12f) / 0.20f).coerceIn(0f, 1f) * 20 * px * side
-        val lidCx = holeCx + slideOffset
-        val lidCy = holeCy - 1.5f * px
-        if (abs(slideOffset) > 2f) {
-            drawOval(Color(0xFF0A1E33).copy(alpha = 0.30f * alpha), Offset(lidCx - 8 * px, lidCy - 2 * px), Size(16 * px, 6.5f * px))
-            for (dy in -holeRy..holeRy) {
-                for (dx in -holeRx..holeRx) {
-                    val nd = (dx * dx) / (holeRx * holeRx + 0.1f) + (dy * dy) / (holeRy * holeRy + 0.1f)
-                    if (nd <= 1.0f) {
-                        drawRect(
-                            color = (if (dy < 0) iceRim else Color(0xFF81D4FA)).copy(alpha = 0.88f * alpha),
-                            topLeft = Offset(floor((lidCx + dx * px) / px) * px, floor((lidCy + dy * px) / px) * px),
-                            size = Size(px + 0.3f, px + 0.3f)
-                        )
-                    }
-                }
-            }
-        }
-
-        for (dy in -holeRy..holeRy) {
-            for (dx in -holeRx..holeRx) {
-                val nd = (dx * dx) / (holeRx * holeRx + 0.1f) + (dy * dy) / (holeRy * holeRy + 0.1f)
-                val sx = floor((holeCx + dx * px) / px) * px
-                val sy = floor((holeCy + dy * px) / px) * px
-                if (nd <= 0.78f) {
-                    val isWave = (abs(dx) + ripple) % 4 == 0 && dy == 0
-                    drawRect((if (isWave) waterMid else waterDark).copy(alpha = 0.92f * alpha), Offset(sx, sy), Size(px + 0.3f, px + 0.3f))
-                } else if (nd <= 1.18f) {
-                    drawRect((if (dy < 0) iceRim else Color(0xFFB3E5FC)).copy(alpha = 0.96f * alpha), Offset(sx, sy), Size(px + 0.3f, px + 0.3f))
-                }
-            }
-        }
-    }
+    drawDetailedFishingHole(
+        cx = holeCx,
+        cy = holeCy,
+        rx = holeRx,
+        ry = holeRy,
+        slideOffsetX = slideOffset,
+        elapsedSec = elapsedSec,
+        alpha = alpha
+    )
 
     if (p in 0.02f..0.24f) {
         val sparkA = (1f - abs(p - 0.13f) / 0.11f).coerceIn(0f, 1f) * alpha
         for (k in 0..7) {
             val a = k * (PI.toFloat() / 4f) + elapsedSec * 5f
-            drawRect(Color.White.copy(alpha = sparkA), Offset(holeCx + cos(a) * (holeRx + 2) * px, holeCy + sin(a) * (holeRy + 1.5f) * px), Size(px * 1.1f, px * 1.1f))
+            drawStarFlare(
+                cx = holeCx + cos(a) * (holeRx + 3.5f * s),
+                cy = holeCy + sin(a) * (holeRy + 2.2f * s),
+                r = 2.6f * s,
+                color = Color.White,
+                alpha = sparkA,
+                path = path
+            )
         }
     }
 
@@ -778,123 +955,180 @@ private fun DrawScope.drawControlledIceFishing(
     val fishCycle = ((p - 0.36f) / 0.46f).coerceIn(0f, 1f)
     val fishJumping = !scared && p in 0.48f..0.82f
 
-    drawMemberTrail(0, ctrl, w, h, alpha * 0.80f, bladeSeparationDp = 2.0f)
+    drawMemberTrail(0, ctrl, w, h, alpha * 0.80f, bladeSeparationDp = 2.1f, scratchPath = path)
 
-    if (fisherCx > -20 * sp && fisherCx < w + 20 * sp && fisherCy > -20 * sp && fisherCy < h + 20 * sp) {
-        val hop = if (scared) abs(sin(elapsedSec * 14f)) * 1.8f * sp else 0f
-        val drawX = fisherCx - 5.5f * sp
-        val drawY = fisherCy - 9f * sp - hop
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.34f * alpha), Offset(drawX, fisherCy + 1.5f * sp), Size(11f * sp, 2.8f * sp))
-        val sprite = if (scared) {
-            PixelArtSprites.miniKidCreamRed
-        } else if (fishJumping && animFrame == 1) {
-            PixelArtSprites.iceFisherFrameB
+    if (fisherCx > -36 * s && fisherCx < w + 36 * s && fisherCy > -36 * s && fisherCy < h + 36 * s) {
+        val hop = if (scared) abs(sin(elapsedSec * 13f)) * 2.2f * s else 0f
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.32f * alpha), Offset(fisherCx - 7.8f * s, fisherCy - 1.2f * s), Size(15.6f * s, 3.2f * s))
+
+        if (scared) {
+            rotate(degrees = smoothTiltDeg[0], pivot = Offset(fisherCx, fisherCy)) {
+                drawDetailedSkater(
+                    cx = fisherCx,
+                    cy = fisherCy - hop,
+                    s = s,
+                    coatPrimary = Color(0xFFD84315),
+                    coatShade = Color(0xFF9C2E0C),
+                    hatColor = Color(0xFF37474F),
+                    scarfColor = Color(0xFFFFCA28),
+                    skinColor = Color(0xFFFFD6B3),
+                    facingLeft = ctrl.memberFacingLeft[0],
+                    stridePhase = smoothStridePhase[0],
+                    alpha = alpha
+                )
+            }
+            drawPanicBadge(fisherCx, fisherCy - hop - 22f * s, s, elapsedSec, 0, alpha)
         } else {
-            PixelArtSprites.iceFisherFrameA
+            val rodTip = drawDetailedIceFisher(
+                cx = fisherCx,
+                cy = fisherCy,
+                s = s,
+                facingLeft = ctrl.memberFacingLeft[0],
+                fishTugging = fishJumping,
+                elapsedSec = elapsedSec,
+                alpha = alpha,
+                path = path
+            )
+            if (p in 0.22f..0.88f) {
+                val waterTarget = if (fishJumping) {
+                    val jumpP = ((fishCycle - 0.26f) / 0.74f).coerceIn(0f, 1f)
+                    val arc = sin(jumpP * PI.toFloat())
+                    Offset(holeCx, holeCy - (2.5f + arc * 19f) * s)
+                } else {
+                    Offset(holeCx, holeCy)
+                }
+                drawLine(Color.White.copy(alpha = 0.82f * alpha), rodTip, waterTarget, 0.85.dp.toPx(), StrokeCap.Round)
+            }
         }
-        val leanDeg = if (scared || abs(ctrl.memberVx[0]) > 0.03f) {
-            (ctrl.memberVx[0] * 48f).coerceIn(-12f, 12f)
-        } else 0f
-        rotate(degrees = leanDeg, pivot = Offset(fisherCx, fisherCy)) {
-            sprite.draw(this, drawX, drawY, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[0])
-        }
-        if (!scared && p in 0.22f..0.88f) {
-            val rodTipX = if (side > 0f) drawX + 10.5f * sp else drawX + 0.5f * sp
-            val rodTipY = drawY + (if (fishJumping && animFrame == 1) 3 else 7) * sp
-            drawLine(Color.White.copy(alpha = 0.85f * alpha), Offset(rodTipX, rodTipY), Offset(holeCx, holeCy), 1.dp.toPx())
-        }
-        drawPanicMarkerIfScared(fisherCx, drawY, px, elapsedSec, 0, scared, alpha)
     }
 
     if (fishJumping) {
         val jumpP = ((fishCycle - 0.26f) / 0.74f).coerceIn(0f, 1f)
         val arc = sin(jumpP * PI.toFloat())
-        PixelArtSprites.pixelFish.draw(this, holeCx - 3.5f * sp, holeCy - (2 + arc * 12) * sp, sp * 0.95f, alpha = alpha)
-        val splashCol = Color(0xFF81D4FA).copy(alpha = (1f - jumpP) * 0.95f * alpha)
-        drawRect(splashCol, Offset(holeCx - 5 * sp, holeCy - (2 + arc * 6) * sp), Size(px * 1.1f, px * 1.1f))
-        drawRect(splashCol, Offset(holeCx + 5 * sp, holeCy - (2 + arc * 5) * sp), Size(px * 1.1f, px * 1.1f))
+        val fishY = holeCy - (2.5f + arc * 19f) * s
+        val tilt = -cos(jumpP * PI.toFloat()) * 42f
+        drawDetailedFish(holeCx, fishY, s * 1.05f, tilt, alpha, path)
+        val dropA = (1f - jumpP) * 0.90f * alpha
+        val dropCol = Color(0xFF81D4FA).copy(alpha = dropA)
+        drawCircle(dropCol, 1.3f * s, Offset(holeCx - (6.5f + jumpP * 4f) * s, holeCy - (2.5f + arc * 7f) * s))
+        drawCircle(dropCol, 1.1f * s, Offset(holeCx + (6.8f + jumpP * 3.5f) * s, holeCy - (2.0f + arc * 6f) * s))
+        drawCircle(Color.White.copy(alpha = dropA), 0.9f * s, Offset(holeCx - 3f * s, holeCy - (3f + arc * 9f) * s))
     }
 }
 
 private fun DrawScope.drawControlledIceHockey(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
+    smoothTiltDeg: FloatArray,
+    smoothStridePhase: FloatArray,
     elapsedSec: Float,
-    animFrame: Int,
-    alpha: Float
+    alpha: Float,
+    path: Path
 ) {
-    val sp = px * 1.05f
     val rinkTop = h * 0.24f
     val rinkBot = h * 0.86f
     val rinkMidX = w * 0.50f
     val rinkMidY = (rinkTop + rinkBot) * 0.5f
 
-    // Crisp subtle ice-rink markings (center red line, faceoff circle, blue lines, goal creases)
-    val lineStroke = 1.2.dp.toPx()
+    // Crisp subtle ice-rink markings (center red line, faceoff circle, blue lines)
+    val lineStroke = 1.25.dp.toPx()
     drawLine(Color(0xFFEF5350).copy(alpha = 0.28f * alpha), Offset(rinkMidX, rinkTop), Offset(rinkMidX, rinkBot), lineStroke)
     drawCircle(Color(0xFFEF5350).copy(alpha = 0.26f * alpha), radius = h * 0.13f, center = Offset(rinkMidX, rinkMidY), style = Stroke(lineStroke))
-    drawCircle(Color(0xFFEF5350).copy(alpha = 0.40f * alpha), radius = 2.2.dp.toPx(), center = Offset(rinkMidX, rinkMidY))
+    drawCircle(Color(0xFFEF5350).copy(alpha = 0.42f * alpha), radius = 2.4.dp.toPx(), center = Offset(rinkMidX, rinkMidY))
     drawLine(Color(0xFF1E88E5).copy(alpha = 0.24f * alpha), Offset(w * 0.30f, rinkTop), Offset(w * 0.30f, rinkBot), lineStroke)
     drawLine(Color(0xFF1E88E5).copy(alpha = 0.24f * alpha), Offset(w * 0.70f, rinkTop), Offset(w * 0.70f, rinkBot), lineStroke)
 
-    // Left & right miniature hockey goal nets
+    // Left & right detailed hockey goal nets
     val goalTop = h * 0.45f
     val goalBot = h * 0.67f
     val goalH = goalBot - goalTop
-    val goalDepth = 7 * px
+    val goalDepth = 11.5f * s
     val leftGoalX = w * 0.06f
     val rightGoalX = w * 0.94f - goalDepth
 
-    drawHockeyGoal(leftGoalX, goalTop, goalDepth, goalH, px, isLeft = true, alpha = alpha)
-    drawHockeyGoal(rightGoalX, goalTop, goalDepth, goalH, px, isLeft = false, alpha = alpha)
+    drawDetailedHockeyGoal(leftGoalX, goalTop, goalDepth, goalH, isLeft = true, alpha = alpha)
+    drawDetailedHockeyGoal(rightGoalX, goalTop, goalDepth, goalH, isLeft = false, alpha = alpha)
 
-    // Minimal pixel score pips at top-center (Team Red vs Team Blue)
-    val pipSize = px * 1.1f
-    val pipGap = px * 1.8f
-    drawRect(Color(0xFF0A1E33).copy(alpha = 0.35f * alpha), Offset(rinkMidX - 13 * px, h * 0.11f), Size(26 * px, 3.8f * px))
-    for (r in 0 until ctrl.redScore.coerceAtMost(5)) {
-        drawRect(Color(0xFFEF5350).copy(alpha = 0.95f * alpha), Offset(rinkMidX - 3.5f * px - r * pipGap, h * 0.12f), Size(pipSize, pipSize * 1.4f))
+    // Sleek frosted pill scoreboard at top-center (Team Red vs Team Blue)
+    val pillW = 46f * s
+    val pillH = 7.4f * s
+    val pillTop = h * 0.10f
+    drawRoundRect(
+        color = Color(0xFF0A1E33).copy(alpha = 0.44f * alpha),
+        topLeft = Offset(rinkMidX - pillW * 0.5f, pillTop),
+        size = Size(pillW, pillH),
+        cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f)
+    )
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.35f * alpha),
+        topLeft = Offset(rinkMidX - pillW * 0.5f, pillTop),
+        size = Size(pillW, pillH),
+        cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f),
+        style = Stroke(width = 0.7.dp.toPx())
+    )
+    val pipR = 1.65f * s
+    val pipGap = 3.8f * s
+    val pipY = pillTop + pillH * 0.5f
+    for (r in 0 until 5) {
+        val lit = r < ctrl.redScore.coerceAtMost(5)
+        drawCircle(
+            color = (if (lit) Color(0xFFEF5350) else Color.White.copy(alpha = 0.18f)).copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
+            radius = pipR,
+            center = Offset(rinkMidX - 4.2f * s - r * pipGap, pipY)
+        )
     }
-    drawRect(Color.White.copy(alpha = 0.85f * alpha), Offset(rinkMidX - 0.5f * px, h * 0.12f), Size(px * 0.8f, pipSize * 1.4f))
-    for (b in 0 until ctrl.blueScore.coerceAtMost(5)) {
-        drawRect(Color(0xFF42A5F5).copy(alpha = 0.95f * alpha), Offset(rinkMidX + 2.5f * px + b * pipGap, h * 0.12f), Size(pipSize, pipSize * 1.4f))
+    drawLine(Color.White.copy(alpha = 0.65f * alpha), Offset(rinkMidX, pillTop + 1.5f * s), Offset(rinkMidX, pillTop + pillH - 1.5f * s), 0.9.dp.toPx(), StrokeCap.Round)
+    for (b in 0 until 5) {
+        val lit = b < ctrl.blueScore.coerceAtMost(5)
+        drawCircle(
+            color = (if (lit) Color(0xFF42A5F5) else Color.White.copy(alpha = 0.18f)).copy(alpha = (if (lit) 0.96f else 0.35f) * alpha),
+            radius = pipR,
+            center = Offset(rinkMidX + 4.2f * s + b * pipGap, pipY)
+        )
     }
 
-    // 2-line parallel fading skate tracks behind all 6 hockey players
+    // Rock-steady 2-line parallel fading skate tracks behind all 6 hockey players
     for (i in 0..5) {
         val tint = if (i < 3) Color(0xFFFFCDD2) else Color(0xFFBBDEFB)
-        drawMemberTrail(i, ctrl, w, h, alpha * 0.80f, tint = tint, bladeSeparationDp = 2.1f)
+        drawMemberTrail(i, ctrl, w, h, alpha * 0.80f, tint = tint, bladeSeparationDp = 2.1f, scratchPath = path)
     }
 
-    // Sliding black hockey puck with soft halo so it stays crisp against frosted glass
+    // Sliding black hockey puck with soft glowing halo
     val puckPxX = ctrl.puckX * w
     val puckPxY = ctrl.puckY * h
-    drawCircle(Color.White.copy(alpha = 0.45f * alpha), radius = px * 2.0f, center = Offset(puckPxX, puckPxY))
-    drawOval(Color(0xFF101820).copy(alpha = 0.96f * alpha), Offset(puckPxX - 1.5f * px, puckPxY - px), Size(3.0f * px, 2.0f * px))
+    drawCircle(Color.White.copy(alpha = 0.56f * alpha), radius = 3.5f * s, center = Offset(puckPxX, puckPxY))
+    drawOval(Color(0xFF101820).copy(alpha = 0.96f * alpha), Offset(puckPxX - 2.3f * s, puckPxY - 1.4f * s), Size(4.6f * s, 2.8f * s))
+    drawOval(Color.White.copy(alpha = 0.42f * alpha), Offset(puckPxX - 1.5f * s, puckPxY - 1.0f * s), Size(2.2f * s, 0.9f * s))
 
-    // Draw all 6 hockey players (0..2 = Team Red, 3..5 = Team Blue) with gliding skate lean
+    // Draw all 6 hockey players with exponentially smoothed tilt & velocity-scaled stride
     for (i in 0..5) {
         val cx = ctrl.memberX[i] * w
         val cy = ctrl.memberY[i] * h
-        if (cx < -16 * sp || cx > w + 16 * sp || cy < -16 * sp || cy > h + 16 * sp) continue
-        drawOval(Color(0xFF0A1E33).copy(alpha = 0.32f * alpha), Offset(cx - 5.0f * sp, cy - 1.0f * sp), Size(10.0f * sp, 2.5f * sp))
-        val pair = if (i < 3) PixelArtSprites.hockeyRed else PixelArtSprites.hockeyBlue
-        val glidePose = if (ctrl.scareActive) {
-            ((elapsedSec * 14f).toInt() + i) and 1
-        } else {
-            ((elapsedSec * 1.9f).toInt() + i) and 1
+        if (cx < -32 * s || cx > w + 32 * s || cy < -32 * s || cy > h + 32 * s) continue
+        drawOval(Color(0xFF0A1E33).copy(alpha = 0.30f * alpha), Offset(cx - 6.6f * s, cy - 1.1f * s), Size(13.2f * s, 2.8f * s))
+        val isRed = i < 3
+        val teamPrimary = if (isRed) Color(0xFFE53935) else Color(0xFF1E88E5)
+        val teamAccent = if (isRed) Color(0xFFFFEBEE) else Color(0xFFE3F2FD)
+        rotate(degrees = smoothTiltDeg[i], pivot = Offset(cx, cy)) {
+            drawDetailedHockeyPlayer(
+                cx = cx,
+                cy = cy,
+                s = s * 0.92f,
+                teamPrimary = teamPrimary,
+                teamAccent = teamAccent,
+                facingLeft = ctrl.memberFacingLeft[i],
+                stridePhase = smoothStridePhase[i],
+                alpha = alpha
+            )
         }
-        val sprite = if (glidePose == 0) pair.first else pair.second
-        val leanDeg = (ctrl.memberVx[i] * 48f).coerceIn(-14f, 14f)
-        rotate(degrees = leanDeg, pivot = Offset(cx, cy)) {
-            sprite.draw(this, cx - 5.2f * sp, cy - 8f * sp, sp, alpha = alpha, flipX = ctrl.memberFacingLeft[i])
+        if (ctrl.scareActive) {
+            drawPanicBadge(cx, cy - 21f * s, s, elapsedSec, i, alpha)
         }
-        drawPanicMarkerIfScared(cx, cy - 8f * sp, px, elapsedSec, i, ctrl.scareActive, alpha)
     }
 
-    // Goal celebration sparkle burst (matches randomized attacking ends!)
+    // Goal celebration twinkling diamond star burst
     if (ctrl.goalFlashTimer > 0f) {
         val flashFrac = (ctrl.goalFlashTimer / 1.6f).coerceIn(0f, 1f)
         val goalColor = if (ctrl.lastGoalTeam == 0) Color(0xFFFF8A80) else Color(0xFF81D4FA)
@@ -905,78 +1139,54 @@ private fun DrawScope.drawControlledIceHockey(
         val burstY = rinkMidY
         for (k in 0..11) {
             val a = k * (PI.toFloat() / 6f) + elapsedSec * 4f
-            val r = (1f - flashFrac) * 24 * px + 4 * px
-            drawRect(goalColor.copy(alpha = flashFrac * alpha), Offset(burstX + cos(a) * r, burstY + sin(a) * r), Size(px * 1.4f, px * 1.4f))
+            val r = (1f - flashFrac) * 38 * s + 6 * s
+            drawStarFlare(
+                cx = burstX + cos(a) * r,
+                cy = burstY + sin(a) * r,
+                r = (2.8f + flashFrac * 2.4f) * s,
+                color = if (k % 2 == 0) Color.White else goalColor,
+                alpha = flashFrac * alpha,
+                path = path
+            )
         }
     }
-}
-
-private fun DrawScope.drawHockeyGoal(
-    x: Float,
-    top: Float,
-    depth: Float,
-    height: Float,
-    px: Float,
-    isLeft: Boolean,
-    alpha: Float
-) {
-    // Semi-translucent white net mesh
-    drawRect(Color.White.copy(alpha = 0.22f * alpha), Offset(x, top), Size(depth, height))
-    var ny = top + px * 2f
-    while (ny < top + height) {
-        drawLine(Color.White.copy(alpha = 0.38f * alpha), Offset(x, ny), Offset(x + depth, ny), 0.7.dp.toPx())
-        ny += px * 2.2f
-    }
-    // Red steel goal posts
-    val post = Color(0xFFE53935).copy(alpha = 0.90f * alpha)
-    val postW = 1.8.dp.toPx()
-    drawLine(post, Offset(x, top), Offset(x + depth, top), postW)
-    drawLine(post, Offset(x, top + height), Offset(x + depth, top + height), postW)
-    val backX = if (isLeft) x else x + depth
-    drawLine(post, Offset(backX, top), Offset(backX, top + height), postW)
 }
 
 private fun DrawScope.drawPolarBearVisitor(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     ctrl: WinterSceneController,
-    animFrame: Int,
+    elapsedSec: Float,
     alpha: Float
 ) {
-    val sp = px * 1.25f
     val bx = ctrl.bearX * w
     val by = ctrl.bearY * h
-    if (bx < -28 * sp || bx > w + 28 * sp || by < -20 * sp || by > h + 20 * sp) return
+    if (bx < -48 * s || bx > w + 48 * s || by < -36 * s || by > h + 36 * s) return
 
-    // Expanding icy roar shockwave ring when the polar bear scares everyone!
     if (ctrl.bearPhase == PolarBearPhase.ROARING || ctrl.scarePulseRadius < 0.75f) {
         val pulseR = ctrl.scarePulseRadius * minOf(w, h) * 0.72f
         if (pulseR > 4f) {
-            val ringAlpha = ((1f - ctrl.scarePulseRadius / 1.0f).coerceIn(0f, 1f)) * 0.75f * alpha
-            drawCircle(Color(0xFFE1F5FE).copy(alpha = ringAlpha), radius = pulseR, center = Offset(bx, by), style = Stroke(2.4.dp.toPx()))
-            drawCircle(Color(0xFFFF8A80).copy(alpha = ringAlpha * 0.65f), radius = pulseR * 0.78f, center = Offset(bx, by), style = Stroke(1.4.dp.toPx()))
+            val ringAlpha = ((1f - ctrl.scarePulseRadius / 1.0f).coerceIn(0f, 1f)) * 0.78f * alpha
+            drawCircle(Color(0xFFE1F5FE).copy(alpha = ringAlpha), radius = pulseR, center = Offset(bx, by), style = Stroke(2.6.dp.toPx()))
+            drawCircle(Color(0xFFFF8A80).copy(alpha = ringAlpha * 0.60f), radius = pulseR * 0.78f, center = Offset(bx, by), style = Stroke(1.3.dp.toPx()))
         }
     }
 
     drawOval(
-        color = Color(0xFF0A1E33).copy(alpha = 0.40f * alpha),
-        topLeft = Offset(bx - 11 * sp, by + 3.2f * sp),
-        size = Size(22 * sp, 4.6f * sp)
+        color = Color(0xFF0A1E33).copy(alpha = 0.36f * alpha),
+        topLeft = Offset(bx - 16f * s, by + 5.2f * s),
+        size = Size(32f * s, 6.2f * s)
     )
 
-    val bearSprite = when {
-        ctrl.bearPhase == PolarBearPhase.ROARING -> PixelArtSprites.polarBearRoar
-        animFrame == 0 -> PixelArtSprites.polarBearWalkA
-        else -> PixelArtSprites.polarBearWalkB
-    }
-    bearSprite.draw(
-        scope = this,
-        originX = bx - 10 * sp,
-        originY = by - 5.5f * sp,
-        pixelSize = sp,
-        alpha = alpha,
-        flipX = ctrl.bearFacingLeft
+    drawDetailedPolarBear(
+        cx = bx,
+        cy = by,
+        s = s * 1.15f,
+        facingLeft = ctrl.bearFacingLeft,
+        isRoaring = ctrl.bearPhase == PolarBearPhase.ROARING,
+        walkPhase = elapsedSec * 7.2f,
+        alpha = alpha
     )
 }
 

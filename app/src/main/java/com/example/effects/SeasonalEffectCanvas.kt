@@ -29,21 +29,61 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.effects.DetailedWinterVectorArt.drawCrystalSnowflake
+import com.example.effects.DetailedWinterVectorArt.drawDetailedFish
+import com.example.effects.DetailedWinterVectorArt.drawDetailedFishingHole
+import com.example.effects.DetailedWinterVectorArt.drawDetailedIceFisher
+import com.example.effects.DetailedWinterVectorArt.drawDetailedKite
+import com.example.effects.DetailedWinterVectorArt.drawDetailedSkater
+import com.example.effects.DetailedWinterVectorArt.drawFineFrostWebs
+import com.example.effects.DetailedWinterVectorArt.drawFrostedGlassSheen
+import com.example.effects.DetailedWinterVectorArt.drawGlowingGlassRim
+import com.example.effects.DetailedWinterVectorArt.drawLocalizedGlassCrack
+import com.example.effects.DetailedWinterVectorArt.drawSmoothBalloon
+import com.example.effects.DetailedWinterVectorArt.drawSmoothBird
+import com.example.effects.DetailedWinterVectorArt.drawSmoothBirthdayCake
+import com.example.effects.DetailedWinterVectorArt.drawSmoothBlossom
+import com.example.effects.DetailedWinterVectorArt.drawSmoothButterfly
+import com.example.effects.DetailedWinterVectorArt.drawSmoothCloud
+import com.example.effects.DetailedWinterVectorArt.drawSmoothCodeLaptop
+import com.example.effects.DetailedWinterVectorArt.drawSmoothCozyCabin
+import com.example.effects.DetailedWinterVectorArt.drawSmoothCrescentMoon
+import com.example.effects.DetailedWinterVectorArt.drawSmoothDiya
+import com.example.effects.DetailedWinterVectorArt.drawSmoothElephantSilhouette
+import com.example.effects.DetailedWinterVectorArt.drawSmoothFanousLantern
+import com.example.effects.DetailedWinterVectorArt.drawSmoothGaneshEmblem
+import com.example.effects.DetailedWinterVectorArt.drawSmoothLeaf
+import com.example.effects.DetailedWinterVectorArt.drawSmoothMarigold
+import com.example.effects.DetailedWinterVectorArt.drawSmoothOpenBook
+import com.example.effects.DetailedWinterVectorArt.drawSmoothPaperBoat
+import com.example.effects.DetailedWinterVectorArt.drawSmoothPaperLantern
+import com.example.effects.DetailedWinterVectorArt.drawSmoothPaperPlane
+import com.example.effects.DetailedWinterVectorArt.drawSmoothPetal
+import com.example.effects.DetailedWinterVectorArt.drawSmoothPineTree
+import com.example.effects.DetailedWinterVectorArt.drawSmoothRakhiMedallion
+import com.example.effects.DetailedWinterVectorArt.drawSmoothSacredHalo
+import com.example.effects.DetailedWinterVectorArt.drawSmoothSantaSleighAndReindeer
+import com.example.effects.DetailedWinterVectorArt.drawSmoothShivaEmblem
+import com.example.effects.DetailedWinterVectorArt.drawSmoothSnakeBoat
+import com.example.effects.DetailedWinterVectorArt.drawSmoothSnowman
+import com.example.effects.DetailedWinterVectorArt.drawStarFlare
 import com.example.model.HomeEffectQuality
 import com.example.ui.components.GlassAccessibilityPrefs
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val MAX_PARTICLE_POOL = 60
@@ -255,7 +295,7 @@ internal fun SeasonalEffectBackdropLayer(
         palette.supportsFrostedBlur
     ) {
         Modifier.graphicsLayer {
-            renderEffect = createFrostedBlurEffect(10f)
+            renderEffect = createFrostedBlurEffect(12f)
         }
     } else {
         Modifier
@@ -293,6 +333,8 @@ internal fun SeasonalEffectForegroundCanvas(
 ) {
     val isLightQuality = powerProfile.effectiveLightMode
     val particlePool = remember { ParticlePool() }
+    val scratchPath = remember { Path() }
+    val scratchCutPath = remember { Path() }
 
     if (particlePool.configuredThemeId != theme.id ||
         particlePool.activeCount != (if (isLightQuality) min(theme.maxParticles / 2, 22) else min(theme.maxParticles, MAX_PARTICLE_POOL))
@@ -338,7 +380,7 @@ internal fun SeasonalEffectForegroundCanvas(
     val accentColor = Color(if (isDark) palette.accentDarkArgb else palette.accentLightArgb)
     val scrimColor = if (isDark) Color(0xFF0C1018) else Color(0xFFFFFFFF)
     val scrimAlpha = if (reduceTransparency) {
-        if (isDark) 0.50f else 0.58f
+        if (isDark) 0.48f else 0.54f
     } else {
         if (isDark) palette.scrimAlphaDark else palette.scrimAlphaLight
     }
@@ -352,662 +394,556 @@ internal fun SeasonalEffectForegroundCanvas(
         val h = size.height
         if (w <= 2f || h <= 2f) return@Canvas
 
-        // Crisp shared pixel-art unit (~2.4 dp snapped to integer device pixels)
-        val px = (2.4.dp.toPx()).roundToInt().coerceAtLeast(2).toFloat()
+        val s = (1.12.dp.toPx()).coerceAtLeast(1.7f)
+        val cornerPx = 28.dp.toPx()
         val rawIntro = (elapsedSec / INTRO_DURATION_SEC).coerceIn(0f, 1f)
         val inv = 1f - rawIntro
         val intro = 1f - inv * inv * inv
-        val animFrame = if (reduceMotion) 0 else ((elapsedSec * 4.5f).toInt() and 1)
 
-        // Layer A: Subtle pixel-dithered edge framing + central readability scrim
-        drawPixelDitherBackdropAndScrim(
+        // Layer A: Smooth frosted glass edge wash + diagonal specular sheen + center readability scrim
+        drawFrostedBackdropAndScrim(
             w = w,
             h = h,
-            px = px,
+            cornerPx = cornerPx,
             rimColor = rimColor,
             scrimColor = scrimColor,
             scrimAlpha = scrimAlpha,
             intro = intro,
-            isDark = isDark
+            isDark = isDark,
+            elapsedSec = elapsedSec,
+            reduceMotion = reduceMotion
         )
 
-        // Layer A2: Theme-specific scenic backgrounds (Christmas starry night sky, Winter frozen sea horizon)
+        // Layer A2: Theme-specific scenic backgrounds (smooth twilight sky, smooth frozen sea ice)
         if (theme.spriteType == SpriteType.SANTA_SLEIGH) {
-            drawChristmasNightSkyBackground(w = w, h = h, px = px, intro = intro, animFrame = animFrame, isDark = isDark)
+            drawChristmasNightSkyBackground(w, h, s, intro, elapsedSec, isDark, scratchPath)
         } else if (theme.spriteType == SpriteType.SKATER_AND_KITE) {
-            drawWinterFrozenSeaBackground(w = w, h = h, px = px, intro = intro, elapsedSec = elapsedSec, isDark = isDark)
+            drawWinterFrozenSeaBackground(w, h, s, intro, elapsedSec, isDark, scratchPath)
         }
 
-        // Layer B: Crisp pixel-art corner & border scenes
-        drawPixelBorderArt(
+        // Layer B: Fine crystalline frost webs & smooth seasonal borders
+        drawSmoothBorderArt(
             borderStyle = theme.borderStyle,
             w = w,
             h = h,
-            px = px,
+            s = s,
             intro = intro,
             elapsedSec = elapsedSec,
-            animFrame = animFrame,
             isDark = isDark,
             rimColor = rimColor,
-            accentColor = accentColor
+            scratchPath = scratchPath,
+            scratchCutPath = scratchCutPath
         )
 
-        // Layer C: Pixel-grid ambient particles (zero heap allocations)
-        drawPixelParticles(
+        // Layer C: Smooth anti-aliased ambient particles (zero heap allocations)
+        drawSmoothParticles(
             pool = particlePool,
             style = theme.particleStyle,
             w = w,
             h = h,
-            px = px,
+            s = s,
             intro = intro,
             elapsedSec = elapsedSec,
+            reduceMotion = reduceMotion,
             isDark = isDark,
             rimColor = rimColor,
-            accentColor = accentColor
+            accentColor = accentColor,
+            scratchPath = scratchPath
         )
 
-        // Layer D: Handcrafted pixel-art scenes, centered idols & animated sprites
+        // Layer D: Tiny detailed smooth vector characters, icons & festival scenes
         if (!isLightQuality && theme.spriteType != SpriteType.NONE) {
-            drawPixelThemeSprites(
+            drawSmoothThemeSprites(
                 spriteType = theme.spriteType,
                 w = w,
                 h = h,
-                px = px,
+                s = s,
                 intro = intro,
                 elapsedSec = elapsedSec,
-                animFrame = animFrame,
                 reduceMotion = reduceMotion,
                 isDark = isDark,
-                rimColor = rimColor
+                rimColor = rimColor,
+                scratchPath = scratchPath,
+                scratchCutPath = scratchCutPath
             )
         }
 
-        // Layer E: Illuminated pixel-accented rim glow matching 28dp rounded card edge
-        val rimPulse = if (reduceMotion) 0.58f else 0.50f + 0.16f * sin(elapsedSec * 1.4f)
-        val cornerPx = 28.dp.toPx()
-        drawRoundRect(
-            color = rimColor.copy(alpha = rimPulse * intro),
-            cornerRadius = CornerRadius(cornerPx, cornerPx),
-            style = Stroke(width = 1.6.dp.toPx())
+        // Layer E: Multi-layer luminous glowing glass rim matching 28dp rounded card edge
+        val rimPulse = if (reduceMotion) 0.90f else 0.80f + 0.20f * sin(elapsedSec * 1.4f)
+        val coreGlow = Color(
+            red = (rimColor.red * 0.45f + 0.55f).coerceIn(0f, 1f),
+            green = (rimColor.green * 0.45f + 0.55f).coerceIn(0f, 1f),
+            blue = (rimColor.blue * 0.45f + 0.55f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+        drawGlowingGlassRim(
+            cornerPx = cornerPx,
+            rimColor = rimColor,
+            coreColor = coreGlow,
+            alpha = intro,
+            pulse = rimPulse,
+            elapsedSec = elapsedSec,
+            enableGlint = !reduceMotion && theme.borderStyle == BorderStyle.FROST_CRACKS
         )
     }
 }
 
-private fun DrawScope.drawPix(x: Float, y: Float, px: Float, color: Color, wCells: Int = 1, hCells: Int = 1) {
-    if (color.alpha <= 0.01f) return
-    val sx = floor(x / px) * px
-    val sy = floor(y / px) * px
-    drawRect(
-        color = color,
-        topLeft = Offset(sx, sy),
-        size = Size(wCells * px + 0.3f, hCells * px + 0.3f)
-    )
-}
-
-private fun DrawScope.drawPixelLine(
-    x0: Float,
-    y0: Float,
-    x1: Float,
-    y1: Float,
-    px: Float,
-    color: Color,
-    stepEvery: Int = 1
-) {
-    if (color.alpha <= 0.01f) return
-    val c0 = (x0 / px).roundToInt()
-    val r0 = (y0 / px).roundToInt()
-    val c1 = (x1 / px).roundToInt()
-    val r1 = (y1 / px).roundToInt()
-    var dx = kotlin.math.abs(c1 - c0)
-    val sx = if (c0 < c1) 1 else -1
-    var dy = -kotlin.math.abs(r1 - r0)
-    val sy = if (r0 < r1) 1 else -1
-    var err = dx + dy
-    var cx = c0
-    var cy = r0
-    var steps = 0
-    val maxSteps = 240
-    while (steps < maxSteps) {
-        if (steps % stepEvery == 0) {
-            drawRect(
-                color = color,
-                topLeft = Offset(cx * px, cy * px),
-                size = Size(px + 0.3f, px + 0.3f)
-            )
-        }
-        if (cx == c1 && cy == r1) break
-        val e2 = 2 * err
-        if (e2 >= dy) {
-            err += dy
-            cx += sx
-        }
-        if (e2 <= dx) {
-            err += dx
-            cy += sy
-        }
-        steps++
-    }
-}
-
-private fun DrawScope.drawPixelDitherBackdropAndScrim(
+private fun DrawScope.drawFrostedBackdropAndScrim(
     w: Float,
     h: Float,
-    px: Float,
+    cornerPx: Float,
     rimColor: Color,
     scrimColor: Color,
     scrimAlpha: Float,
     intro: Float,
-    isDark: Boolean
+    isDark: Boolean,
+    elapsedSec: Float,
+    reduceMotion: Boolean
 ) {
-    val cols = (w / px).toInt()
-    val rows = (h / px).toInt()
-    val topCol = rimColor.copy(alpha = (if (isDark) 0.14f else 0.11f) * intro)
-    // Stepped 2x2 checkerboard pixel tint band along top 5 rows & bottom 5 rows
-    val bandRows = 5
-    for (r in 0 until bandRows) {
-        val density = if (r < 2) 1 else if (r < 4) 2 else 3
-        var c = 0
-        while (c <= cols) {
-            if ((c + r) % density == 0) {
-                drawRect(topCol, Offset(c * px, r * px), Size(px + 0.25f, px + 0.25f))
-                val br = rows - r
-                if (br >= 0) {
-                    drawRect(topCol, Offset(c * px, br * px), Size(px + 0.25f, px + 0.25f))
-                }
-            }
-            c++
-        }
-    }
+    // Soft translucent top & bottom ambient frost glow bands (no checkerboard dither!)
+    val bandAlpha = (if (isDark) 0.18f else 0.14f) * intro
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                rimColor.copy(alpha = bandAlpha),
+                Color.Transparent,
+                Color.Transparent,
+                rimColor.copy(alpha = bandAlpha * 0.85f)
+            )
+        ),
+        cornerRadius = CornerRadius(cornerPx, cornerPx)
+    )
 
-    // Center readability scrim keeps Home card title, subtitle, and buttons crisp (>= 4.5:1)
+    // Subtle diagonal glass specular reflection sheen
+    drawFrostedGlassSheen(
+        w = w,
+        h = h,
+        cornerPx = cornerPx,
+        alpha = intro * (if (isDark) 0.72f else 0.62f),
+        elapsedSec = elapsedSec,
+        reduceMotion = reduceMotion
+    )
+
+    // Center readability scrim keeps Home card title, subtitle, and buttons crisp
     drawRoundRect(
         brush = Brush.radialGradient(
             colors = listOf(
                 scrimColor.copy(alpha = scrimAlpha),
-                scrimColor.copy(alpha = scrimAlpha * 0.65f),
+                scrimColor.copy(alpha = scrimAlpha * 0.62f),
                 Color.Transparent
             ),
             center = Offset(w * 0.5f, h * 0.50f),
             radius = maxOf(w, h) * 0.62f
         ),
-        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+        cornerRadius = CornerRadius(cornerPx, cornerPx)
     )
 }
 
-private fun DrawScope.drawPixelFrostCorners(
-    w: Float,
-    h: Float,
-    px: Float,
-    intro: Float,
-    isDark: Boolean
-) {
-    val cols = (w / px).toInt()
-    val rows = (h / px).toInt()
-    val white = if (isDark) Color(0xFFE1F5FE) else Color(0xFFFFFFFF)
-    val ice = Color(0xFF81D4FA)
-    val reach = (min(cols, rows) * 0.28f * intro).roundToInt().coerceAtLeast(1)
-
-    // Stepped pixel checkerboard frost creeping inward from all 4 corners
-    for (r in 0..reach) {
-        for (c in 0..reach) {
-            val dist = c + r
-            if (dist > reach) continue
-            val isEdge = dist > reach - 3
-            val shouldDraw = when {
-                dist < reach / 3 -> true
-                !isEdge -> (c + r) % 2 == 0
-                else -> (c % 2 == 0 && r % 2 == 0)
-            }
-            if (!shouldDraw) continue
-            val col = if ((c + r) % 3 == 0) ice.copy(alpha = (if (isDark) 0.22f else 0.34f) * intro)
-            else white.copy(alpha = (if (isDark) 0.26f else 0.50f) * intro)
-            drawRect(col, Offset(c * px, r * px), Size(px + 0.25f, px + 0.25f))
-            drawRect(col, Offset((cols - c) * px, r * px), Size(px + 0.25f, px + 0.25f))
-            drawRect(col, Offset(c * px, (rows - r) * px), Size(px + 0.25f, px + 0.25f))
-            drawRect(col, Offset((cols - c) * px, (rows - r) * px), Size(px + 0.25f, px + 0.25f))
-        }
-    }
-
-    // Crisp pixel icicles hanging from top edge
-    val icicleColor = white.copy(alpha = (if (isDark) 0.55f else 0.78f) * intro)
-    val icicleShade = ice.copy(alpha = 0.55f * intro)
-    val gap = 7
-    var c = 6
-    while (c < cols - 5) {
-        val len = 2 + ((c * 3) % 4)
-        for (k in 0 until len) {
-            drawRect(if (k == len - 1) icicleShade else icicleColor, Offset(c * px, k * px), Size(px + 0.25f, px + 0.25f))
-        }
-        c += gap
-    }
-
-    // Stepped pixel frost crack branches from corners
-    val crackCol = white.copy(alpha = 0.72f * intro)
-    val cr = min(w, h) * 0.26f * intro
-    drawPixelLine(0f, 0f, cr * 0.9f, cr * 0.7f, px, crackCol)
-    drawPixelLine(cr * 0.45f, cr * 0.35f, cr * 0.8f, cr * 0.12f, px, crackCol)
-    drawPixelLine(w, 0f, w - cr * 0.9f, cr * 0.7f, px, crackCol)
-    drawPixelLine(w - cr * 0.45f, cr * 0.35f, w - cr * 0.8f, cr * 0.14f, px, crackCol)
-    drawPixelLine(0f, h, cr * 0.8f, h - cr * 0.6f, px, crackCol)
-    drawPixelLine(w, h, w - cr * 0.8f, h - cr * 0.6f, px, crackCol)
-
-    // Thin pixel snowstrip along bottom edge
-    var sc = 0
-    while (sc <= cols) {
-        val mound = if ((sc / 5) % 2 == 0) 2 else 1
-        for (k in 0 until mound) {
-            drawRect(
-                white.copy(alpha = (if (isDark) 0.30f else 0.62f) * intro),
-                Offset(sc * px, (rows - k) * px),
-                Size(px + 0.25f, px + 0.25f)
-            )
-        }
-        sc++
-    }
-}
-
-private fun DrawScope.drawPixelBorderArt(
+private fun DrawScope.drawSmoothBorderArt(
     borderStyle: BorderStyle,
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     intro: Float,
     elapsedSec: Float,
-    animFrame: Int,
     isDark: Boolean,
     rimColor: Color,
-    accentColor: Color
+    scratchPath: Path,
+    scratchCutPath: Path
 ) {
-    val cols = (w / px).toInt()
-    val rows = (h / px).toInt()
-
     when (borderStyle) {
-        BorderStyle.FROST_CRACKS -> drawPixelFrostCorners(w, h, px, intro, isDark)
+        BorderStyle.FROST_CRACKS -> {
+            // Soft corner condensation bloom + tapered translucent icicles (no permanent cracks on every side)
+            drawFineFrostWebs(
+                w = w,
+                h = h,
+                alpha = intro * (if (isDark) 0.88f else 0.94f),
+                intensity = 0.82f,
+                includeIcicles = true,
+                includeCracks = false,
+                scratchPath = scratchPath
+            )
+            scratchPath.reset()
+            scratchPath.moveTo(0f, h)
+            scratchPath.lineTo(0f, h - 4.5f * s)
+            scratchPath.cubicTo(w * 0.25f, h - 9.5f * s, w * 0.55f, h - 2.0f * s, w * 0.82f, h - 7.5f * s)
+            scratchPath.quadraticTo(w * 0.93f, h - 9.5f * s, w, h - 4.5f * s)
+            scratchPath.lineTo(w, h)
+            scratchPath.close()
+            drawPath(
+                scratchPath,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = (if (isDark) 0.34f else 0.66f) * intro),
+                        Color(0xFFB3E5FC).copy(alpha = (if (isDark) 0.18f else 0.42f) * intro)
+                    ),
+                    startY = h - 10f * s,
+                    endY = h
+                )
+            )
+        }
 
         BorderStyle.VINES -> {
-            val leaf = if (isDark) Color(0xFF66BB6A) else Color(0xFF388E3C)
-            val darkLeaf = if (isDark) Color(0xFF2E7D32) else Color(0xFF1B5E20)
-            val reach = min(w, h) * 0.26f * intro
-            drawPixelLine(0f, reach * 0.7f, reach * 0.9f, 0f, px, darkLeaf)
-            drawPixelLine(0f, reach * 0.62f, reach * 0.78f, 0f, px, leaf)
-            drawPixelLine(w, h - reach * 0.7f, w - reach * 0.9f, h, px, darkLeaf)
-            drawPixelLine(w, h - reach * 0.62f, w - reach * 0.78f, h, px, leaf)
-            PixelArtSprites.blossomPink.draw(this, reach * 0.22f, reach * 0.14f, px, alpha = 0.88f * intro)
-            PixelArtSprites.blossomPink.draw(this, w - reach * 0.56f, h - reach * 0.44f, px, alpha = 0.82f * intro)
-            PixelArtSprites.blossomPink.draw(this, w - 12 * px, 4 * px, px * 0.8f, alpha = 0.75f * intro)
+            val stem = (if (isDark) Color(0xFF4CAF50) else Color(0xFF2E7D32)).copy(alpha = 0.78f * intro)
+            val reach = min(w, h) * 0.30f * intro
+            scratchPath.reset()
+            scratchPath.moveTo(0f, reach * 0.8f)
+            scratchPath.quadraticTo(reach * 0.35f, reach * 0.28f, reach, 0f)
+            drawPath(scratchPath, stem, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
+            scratchPath.reset()
+            scratchPath.moveTo(w, h - reach * 0.8f)
+            scratchPath.quadraticTo(w - reach * 0.35f, h - reach * 0.28f, w - reach, h)
+            drawPath(scratchPath, stem, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
+            drawSmoothBlossom(reach * 0.32f, reach * 0.28f, 6.2f * s, Color(0xFFF48FB1), Color(0xFFFFD54F), 0.90f * intro)
+            drawSmoothBlossom(reach * 0.68f, reach * 0.12f, 4.6f * s, Color(0xFFF8BBD0), Color(0xFFFFCA28), 0.82f * intro)
+            drawSmoothBlossom(w - reach * 0.32f, h - reach * 0.28f, 6.0f * s, Color(0xFFF48FB1), Color(0xFFFFD54F), 0.88f * intro)
+            drawSmoothBlossom(w - 18f * s, 12f * s, 4.8f * s, Color(0xFFF8BBD0), Color(0xFFFFCA28), 0.80f * intro)
         }
 
         BorderStyle.SUN_RAYS -> {
-            val sunGold = Color(0xFFFFCA28)
-            val sunCore = Color(0xFFFFF59D)
-            val cx = w - 6 * px
-            val cy = 5 * px
-            // Crisp stepped pixel sun disc in top-right corner
-            for (r in -5..5) {
-                for (c in -5..5) {
-                    val d2 = c * c + r * r
-                    if (d2 <= 18) {
-                        drawPix(cx + c * px, cy + r * px, px, sunCore.copy(alpha = 0.85f * intro))
-                    } else if (d2 <= 28) {
-                        drawPix(cx + c * px, cy + r * px, px, sunGold.copy(alpha = 0.55f * intro))
-                    }
-                }
-            }
-            // Stepped pixel sun rays alternating length
-            val rayPhase = (elapsedSec * 0.6f).toInt()
-            for (k in 0..4) {
-                val angle = 2.05f + k * 0.24f
-                val len = ((14 + ((k + rayPhase) % 2) * 5) * px) * intro
-                drawPixelLine(
-                    cx + cos(angle) * 7 * px,
-                    cy + sin(angle) * 7 * px,
-                    cx + cos(angle) * len,
-                    cy + sin(angle) * len,
-                    px,
-                    sunGold.copy(alpha = 0.52f * intro),
-                    stepEvery = 2
+            val cx = w - 18f * s
+            val cy = 15f * s
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0xFFFFF59D).copy(alpha = 0.72f * intro), Color(0xFFFFCA28).copy(alpha = 0.26f * intro), Color.Transparent),
+                    Offset(cx, cy),
+                    42f * s
+                ),
+                42f * s,
+                Offset(cx, cy)
+            )
+            drawCircle(Color(0xFFFFF59D).copy(alpha = 0.90f * intro), 9.5f * s, Offset(cx, cy))
+            for (k in 0..5) {
+                val a = 1.85f + k * 0.25f
+                val len = (20f + 5f * sin(elapsedSec * 1.8f + k)) * s * intro
+                drawLine(
+                    Color(0xFFFFCA28).copy(alpha = 0.45f * intro),
+                    Offset(cx + cos(a) * 13f * s, cy + sin(a) * 13f * s),
+                    Offset(cx + cos(a) * len, cy + sin(a) * len),
+                    1.6.dp.toPx(),
+                    StrokeCap.Round
                 )
             }
         }
 
         BorderStyle.RAIN_DROPS -> {
-            PixelArtSprites.rainCloud.draw(this, 3 * px, 2 * px, px, alpha = (if (isDark) 0.55f else 0.78f) * intro)
-            PixelArtSprites.rainCloud.draw(this, w - 19 * px, 3 * px, px, alpha = (if (isDark) 0.48f else 0.68f) * intro, flipX = true)
-            // Pixel puddle shimmer strip along bottom edge
-            val waterCol = if (isDark) Color(0xFF4DD0E1) else Color(0xFF0097A7)
-            var c = 0
-            while (c <= cols) {
-                val wave = ((c + (elapsedSec * 4f).toInt()) % 5)
-                if (wave < 3) {
-                    drawRect(waterCol.copy(alpha = 0.42f * intro), Offset(c * px, (rows - 1) * px), Size(px + 0.25f, px + 0.25f))
-                }
-                if (wave == 0) {
-                    drawRect(Color.White.copy(alpha = 0.48f * intro), Offset(c * px, (rows - 2) * px), Size(px + 0.25f, px + 0.25f))
-                }
-                c++
+            val cloudTint = if (isDark) Color(0xFF90A4AE) else Color(0xFFCFD8DC)
+            drawSmoothCloud(26f * s, 12f * s, s * 1.1f, cloudTint, (if (isDark) 0.56f else 0.78f) * intro)
+            drawSmoothCloud(w - 28f * s, 14f * s, s * 0.95f, cloudTint, (if (isDark) 0.48f else 0.68f) * intro)
+            // Soft bottom water ripple sheen
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Transparent, (if (isDark) Color(0xFF4DD0E1) else Color(0xFF0097A7)).copy(alpha = 0.26f * intro)),
+                    startY = h - 14f * s,
+                    endY = h
+                ),
+                topLeft = Offset(0f, h - 14f * s),
+                size = Size(w, 14f * s),
+                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+            )
+            for (k in 0..2) {
+                val rp = (elapsedSec * 0.55f + k * 0.33f) % 1f
+                drawOval(
+                    Color.White.copy(alpha = (1f - rp) * 0.45f * intro),
+                    Offset(w * (0.22f + k * 0.28f) - rp * 18f * s, h - 5.5f * s - rp * 2.5f * s),
+                    Size(rp * 36f * s, rp * 5f * s),
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
             }
         }
 
         BorderStyle.AUTUMN_LEAVES -> {
-            PixelArtSprites.leafOrange.draw(this, 2 * px, 2 * px, px, alpha = 0.85f * intro)
-            PixelArtSprites.leafGold.draw(this, 8 * px, 4 * px, px, alpha = 0.78f * intro)
-            PixelArtSprites.leafGold.draw(this, w - 9 * px, 2 * px, px, alpha = 0.82f * intro, flipX = true)
-            PixelArtSprites.leafOrange.draw(this, w - 15 * px, 5 * px, px, alpha = 0.74f * intro)
-            PixelArtSprites.leafOrange.draw(this, 3 * px, h - 8 * px, px, alpha = 0.68f * intro)
-            PixelArtSprites.leafGold.draw(this, w - 9 * px, h - 8 * px, px, alpha = 0.72f * intro, flipX = true)
+            drawSmoothLeaf(16f * s, 14f * s, s * 1.35f, -30f, Color(0xFFEF6C00), Color(0xFF8D4004), 0.88f * intro, scratchPath)
+            drawSmoothLeaf(34f * s, 20f * s, s * 1.15f, 22f, Color(0xFFFFB300), Color(0xFFB27500), 0.82f * intro, scratchPath)
+            drawSmoothLeaf(w - 18f * s, 14f * s, s * 1.3f, 34f, Color(0xFFFFCA28), Color(0xFFB28900), 0.86f * intro, scratchPath)
+            drawSmoothLeaf(w - 36f * s, 22f * s, s * 1.05f, -20f, Color(0xFFE65100), Color(0xFF7A2800), 0.80f * intro, scratchPath)
+            drawSmoothLeaf(18f * s, h - 14f * s, s * 1.25f, 18f, Color(0xFFEF6C00), Color(0xFF8D4004), 0.78f * intro, scratchPath)
+            drawSmoothLeaf(w - 18f * s, h - 14f * s, s * 1.25f, -24f, Color(0xFFFFB300), Color(0xFFB27500), 0.78f * intro, scratchPath)
         }
 
         BorderStyle.TRICOLOR_RIBBON -> {
-            val saffron = Color(0xFFFF9933).copy(alpha = 0.90f * intro)
-            val white = Color(0xFFFFFFFF).copy(alpha = 0.92f * intro)
-            val green = Color(0xFF138808).copy(alpha = 0.90f * intro)
+            val saffron = Color(0xFFFF9933).copy(alpha = 0.88f * intro)
+            val white = Color.White.copy(alpha = 0.90f * intro)
+            val green = Color(0xFF138808).copy(alpha = 0.88f * intro)
             val navy = Color(0xFF1A237E).copy(alpha = 0.82f * intro)
-            val spanCells = (cols * 0.36f * intro).toInt()
-            // Top-left & bottom-right crisp stepped tricolor ribbon
-            for (c in 3..spanCells) {
-                drawRect(saffron, Offset(c * px, 1 * px), Size(px + 0.25f, px + 0.25f))
-                if (c <= spanCells - 2) drawRect(white, Offset(c * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                if (c <= spanCells - 4) drawRect(green, Offset(c * px, 3 * px), Size(px + 0.25f, px + 0.25f))
-
-                val bc = cols - c
-                drawRect(green, Offset(bc * px, (rows - 1) * px), Size(px + 0.25f, px + 0.25f))
-                if (c <= spanCells - 2) drawRect(white, Offset(bc * px, (rows - 2) * px), Size(px + 0.25f, px + 0.25f))
-                if (c <= spanCells - 4) drawRect(saffron, Offset(bc * px, (rows - 3) * px), Size(px + 0.25f, px + 0.25f))
+            val span = w * 0.42f * intro
+            val rw = 2.4.dp.toPx()
+            drawLine(saffron, Offset(18.dp.toPx(), 4.dp.toPx()), Offset(18.dp.toPx() + span, 4.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(white, Offset(18.dp.toPx(), 6.8.dp.toPx()), Offset(18.dp.toPx() + span * 0.85f, 6.8.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(green, Offset(18.dp.toPx(), 9.6.dp.toPx()), Offset(18.dp.toPx() + span * 0.70f, 9.6.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(green, Offset(w - 18.dp.toPx(), h - 4.dp.toPx()), Offset(w - 18.dp.toPx() - span, h - 4.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(white, Offset(w - 18.dp.toPx(), h - 6.8.dp.toPx()), Offset(w - 18.dp.toPx() - span * 0.85f, h - 6.8.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(saffron, Offset(w - 18.dp.toPx(), h - 9.6.dp.toPx()), Offset(w - 18.dp.toPx() - span * 0.70f, h - 9.6.dp.toPx()), rw, StrokeCap.Round)
+            // Crisp Ashoka Chakra wheel
+            val wcx = w - 22f * s
+            val wcy = 18f * s
+            val wr = 8.2f * s
+            drawCircle(navy, wr, Offset(wcx, wcy), style = Stroke(width = 1.2.dp.toPx()))
+            for (k in 0 until 12) {
+                val a = k * (PI.toFloat() / 6f) + elapsedSec * 0.35f
+                drawLine(navy, Offset(wcx, wcy), Offset(wcx + cos(a) * wr, wcy + sin(a) * wr), 0.7.dp.toPx())
             }
-            // Tiny pixel Ashoka Chakra ring in upper-right corner
-            val wheelX = w - 10 * px
-            val wheelY = 9 * px
-            for (k in 0 until 8) {
-                val a = k * (PI.toFloat() / 4f) + (if (animFrame == 0) 0f else 0.39f)
-                drawPix(wheelX + cos(a) * 4 * px, wheelY + sin(a) * 4 * px, px, navy)
-            }
-            drawPix(wheelX, wheelY, px, navy)
         }
 
         BorderStyle.KARNATAKA_RIBBON -> {
             val yellow = Color(0xFFFFD600).copy(alpha = 0.92f * intro)
             val red = Color(0xFFD50000).copy(alpha = 0.90f * intro)
-            // Pixel pennant bunting along top edge
-            val spanCells = (cols * 0.42f * intro).toInt()
-            for (c in 3..spanCells) {
-                drawRect(yellow, Offset(c * px, 1 * px), Size(px + 0.25f, px + 0.25f))
-                drawRect(red, Offset(c * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                val bc = cols - c
-                drawRect(yellow, Offset(bc * px, (rows - 2) * px), Size(px + 0.25f, px + 0.25f))
-                drawRect(red, Offset(bc * px, (rows - 1) * px), Size(px + 0.25f, px + 0.25f))
-            }
-            PixelArtSprites.marigoldYellow.draw(this, w - 9 * px, 3 * px, px * 0.85f, alpha = 0.85f * intro)
-            PixelArtSprites.marigoldOrange.draw(this, 3 * px, h - 8 * px, px * 0.85f, alpha = 0.85f * intro)
+            val span = w * 0.44f * intro
+            val rw = 2.6.dp.toPx()
+            drawLine(yellow, Offset(18.dp.toPx(), 4.5.dp.toPx()), Offset(18.dp.toPx() + span, 4.5.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(red, Offset(18.dp.toPx(), 7.6.dp.toPx()), Offset(18.dp.toPx() + span * 0.88f, 7.6.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(yellow, Offset(w - 18.dp.toPx(), h - 7.6.dp.toPx()), Offset(w - 18.dp.toPx() - span * 0.88f, h - 7.6.dp.toPx()), rw, StrokeCap.Round)
+            drawLine(red, Offset(w - 18.dp.toPx(), h - 4.5.dp.toPx()), Offset(w - 18.dp.toPx() - span, h - 4.5.dp.toPx()), rw, StrokeCap.Round)
+            drawSmoothMarigold(w - 19f * s, 14f * s, 6.2f * s, Color(0xFFFFC107), Color(0xFFFF8F00), 0.90f * intro)
+            drawSmoothMarigold(19f * s, h - 14f * s, 6.2f * s, Color(0xFFFF7043), Color(0xFFFFC107), 0.90f * intro)
         }
 
         BorderStyle.CHARKHA_WEAVE -> {
-            val gold = Color(0xFFD4AF37).copy(alpha = 0.65f * intro)
-            val wheelX = w - 11 * px
-            val wheelY = 10 * px
+            val gold = Color(0xFFD4AF37).copy(alpha = 0.72f * intro)
+            val wcx = w - 22f * s
+            val wcy = 18f * s
+            val wr = 9.0f * s
+            drawCircle(gold, wr, Offset(wcx, wcy), style = Stroke(width = 1.2.dp.toPx()))
             for (k in 0 until 8) {
                 val a = k * (PI.toFloat() / 4f) + elapsedSec * 0.6f
-                drawPixelLine(wheelX, wheelY, wheelX + cos(a) * 5 * px, wheelY + sin(a) * 5 * px, px, gold)
+                drawLine(gold, Offset(wcx, wcy), Offset(wcx + cos(a) * wr, wcy + sin(a) * wr), 1.0.dp.toPx(), StrokeCap.Round)
             }
-            // Khadi dashed weave border along top and bottom
-            var c = 6
-            while (c < cols - 5) {
-                if (c % 2 == 0) {
-                    drawRect(gold, Offset(c * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(gold, Offset(c * px, (rows - 2) * px), Size(px + 0.25f, px + 0.25f))
-                }
-                c++
+            var x = 22.dp.toPx()
+            while (x < w - 22.dp.toPx()) {
+                drawLine(gold.copy(alpha = 0.50f * intro), Offset(x, 6.dp.toPx()), Offset(x + 6.dp.toPx(), 6.dp.toPx()), 1.2.dp.toPx(), StrokeCap.Round)
+                drawLine(gold.copy(alpha = 0.50f * intro), Offset(x, h - 6.dp.toPx()), Offset(x + 6.dp.toPx(), h - 6.dp.toPx()), 1.2.dp.toPx(), StrokeCap.Round)
+                x += 12.dp.toPx()
             }
         }
 
         BorderStyle.BOOK_GOLD -> {
-            PixelArtSprites.openBook.draw(this, 4 * px, 4 * px, px, alpha = 0.90f * intro)
-            val starA = if (animFrame == 0) 0.90f else 0.55f
-            PixelArtSprites.starGold.draw(this, w - 10 * px, 4 * px, px, alpha = starA * intro)
+            drawSmoothOpenBook(20f * s, 16f * s, s * 1.1f, 0.92f * intro)
+            val twinkle = 0.60f + 0.40f * sin(elapsedSec * 3.5f)
+            drawStarFlare(w - 20f * s, 15f * s, 7.5f * s, Color(0xFFFFD54F), twinkle * intro, scratchPath)
         }
 
         BorderStyle.COLOR_SPLASH -> {
-            val colors = arrayOf(
-                Color(0xFFEC407A),
-                Color(0xFFFF9800),
-                Color(0xFF26C6DA),
-                Color(0xFF8BC34A)
-            )
-            val cornerOrigins = arrayOf(
-                0f to 0f,
-                w to 0f,
-                0f to h,
-                w to h
-            )
-            val rad = (7 * intro).roundToInt().coerceAtLeast(1)
-            cornerOrigins.forEachIndexed { idx, (ox, oy) ->
-                val baseCol = colors[idx].copy(alpha = (if (isDark) 0.52f else 0.45f) * intro)
-                for (dy in -rad..rad) {
-                    for (dx in -rad..rad) {
-                        val d = kotlin.math.abs(dx) + kotlin.math.abs(dy)
-                        if (d <= rad && (d < rad / 2 || (dx + dy + idx) % 2 == 0)) {
-                            drawPix(ox + dx * px, oy + dy * px, px, baseCol)
-                        }
-                    }
-                }
+            val colors = arrayOf(Color(0xFFEC407A), Color(0xFFFF9800), Color(0xFF26C6DA), Color(0xFF8BC34A))
+            val origins = arrayOf(Offset(0f, 0f), Offset(w, 0f), Offset(0f, h), Offset(w, h))
+            val r = min(w, h) * 0.32f * intro
+            origins.forEachIndexed { idx, o ->
+                drawCircle(
+                    Brush.radialGradient(listOf(colors[idx].copy(alpha = 0.44f * intro), Color.Transparent), o, r),
+                    r,
+                    o
+                )
             }
         }
 
         BorderStyle.MARIGOLD_TORAN -> {
-            val green = Color(0xFF2E7D32).copy(alpha = 0.90f * intro)
-            val leafLight = Color(0xFF66BB6A).copy(alpha = 0.90f * intro)
-            val startC = 5
-            val endC = cols - 5
-            var idx = 0
-            var c = startC
-            while (c <= endC) {
-                val sag = (sin((c - startC).toFloat() / (endC - startC).coerceAtLeast(1) * PI.toFloat()) * 2.5f).roundToInt()
-                val baseR = 1 + sag
-                drawRect(Color(0xFF5D4037).copy(alpha = 0.8f * intro), Offset(c * px, baseR * px), Size(px + 0.25f, px + 0.25f))
-                if (idx % 6 == 0) {
-                    // Crisp pixel mango leaf hanging down
-                    drawRect(green, Offset(c * px, (baseR + 1) * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(leafLight, Offset(c * px, (baseR + 2) * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(green, Offset((c - 1) * px, (baseR + 2) * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(green, Offset((c + 1) * px, (baseR + 2) * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(green, Offset(c * px, (baseR + 3) * px), Size(px + 0.25f, px + 0.25f))
-                } else if (idx % 6 == 3) {
-                    val flower = if ((idx / 6) % 2 == 0) PixelArtSprites.marigoldOrange else PixelArtSprites.marigoldYellow
-                    flower.draw(this, (c - 2) * px, baseR * px, px * 0.72f, alpha = 0.92f * intro)
+            val startX = 14.dp.toPx()
+            val endX = w - 14.dp.toPx()
+            val span = (endX - startX).coerceAtLeast(1f)
+            scratchPath.reset()
+            scratchPath.moveTo(startX, 5.dp.toPx())
+            scratchPath.quadraticTo(w * 0.5f, 16.dp.toPx(), endX, 5.dp.toPx())
+            drawPath(scratchPath, Color(0xFF5D4037).copy(alpha = 0.72f * intro), style = Stroke(width = 1.2.dp.toPx()))
+            val count = 11
+            for (i in 0 until count) {
+                val t = i.toFloat() / (count - 1)
+                val x = startX + span * t
+                val y = 5.dp.toPx() + sin(t * PI.toFloat()) * 6.5.dp.toPx()
+                if (i % 2 == 0) {
+                    drawSmoothLeaf(x, y + 6.dp.toPx(), s * 0.95f, 0f, Color(0xFF2E7D32), Color(0xFF81C784), 0.90f * intro, scratchPath)
+                } else {
+                    val outer = if ((i / 2) % 2 == 0) Color(0xFFFF7043) else Color(0xFFFFCA28)
+                    val inner = if ((i / 2) % 2 == 0) Color(0xFFFFC107) else Color(0xFFFF8F00)
+                    drawSmoothMarigold(x, y + 3.dp.toPx(), 5.4f * s, outer, inner, 0.94f * intro)
                 }
-                c++
-                idx++
             }
         }
 
         BorderStyle.CRESCENT_STARS -> {
-            PixelArtSprites.crescentMoon.draw(this, w - 15 * px, 4 * px, px, alpha = 0.94f * intro)
-            val s1 = if (animFrame == 0) 0.92f else 0.50f
-            val s2 = if (animFrame == 1) 0.92f else 0.50f
-            PixelArtSprites.starGold.draw(this, w - 22 * px, 8 * px, px * 0.85f, alpha = s1 * intro)
-            PixelArtSprites.starGold.draw(this, w - 7 * px, 15 * px, px * 0.75f, alpha = s2 * intro)
+            drawSmoothCrescentMoon(w - 22f * s, 18f * s, 10f * s, 0.94f * intro, scratchPath, scratchCutPath)
+            val s1 = 0.55f + 0.45f * sin(elapsedSec * 3.2f)
+            val s2 = 0.55f + 0.45f * cos(elapsedSec * 2.8f)
+            drawStarFlare(w - 40f * s, 18f * s, 5.2f * s, Color(0xFFFFE082), s1 * intro, scratchPath)
+            drawStarFlare(w - 14f * s, 36f * s, 4.4f * s, Color(0xFFFFE082), s2 * intro, scratchPath)
         }
 
         BorderStyle.POOKALAM -> {
-            val rings = arrayOf(Color(0xFFFFC107), Color(0xFFFF5722), Color(0xFFE91E63), Color(0xFF4CAF50))
-            val corners = arrayOf(0f to h, w to h)
-            corners.forEach { (cx, cy) ->
-                val maxR = (10 * intro).roundToInt().coerceAtLeast(1)
-                for (r in -maxR..0) {
-                    for (c in -maxR..maxR) {
-                        val d = kotlin.math.sqrt((c * c + r * r).toFloat())
-                        if (d <= maxR) {
-                            val ringIdx = ((d / maxR) * rings.size).toInt().coerceIn(0, rings.lastIndex)
-                            drawPix(cx + c * px, cy + r * px, px, rings[ringIdx].copy(alpha = 0.62f * intro))
-                        }
-                    }
+            val rings = arrayOf(Color(0xFF4CAF50), Color(0xFFE91E63), Color(0xFFFF5722), Color(0xFFFFC107))
+            val corners = arrayOf(Offset(0f, h), Offset(w, h))
+            corners.forEach { c ->
+                rings.forEachIndexed { idx, col ->
+                    val rr = (28f - idx * 6f) * s * intro
+                    drawCircle(col.copy(alpha = 0.58f * intro), rr, c)
                 }
             }
         }
 
         BorderStyle.MYSURU_LIGHTS -> {
-            val gold = Color(0xFFFFD54F)
-            val orange = Color(0xFFFF8F00)
-            var c = 5
+            val startX = 16.dp.toPx()
+            val endX = w - 16.dp.toPx()
+            drawLine(Color(0xFF5D4037).copy(alpha = 0.65f * intro), Offset(startX, 5.dp.toPx()), Offset(endX, 5.dp.toPx()), 1.0.dp.toPx())
+            var x = startX
             var i = 0
-            while (c <= cols - 5) {
-                val lit = (i + (elapsedSec * 4f).toInt()) % 2 == 0
-                val col = if (i % 2 == 0) gold else orange
-                drawRect(Color(0xFF5D4037).copy(alpha = 0.65f * intro), Offset(c * px, 1 * px), Size(px + 0.25f, px + 0.25f))
-                drawRect(col.copy(alpha = (if (lit) 0.96f else 0.42f) * intro), Offset(c * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                if (lit) {
-                    drawRect(Color.White.copy(alpha = 0.72f * intro), Offset(c * px, 2 * px), Size(px * 0.55f, px * 0.55f))
-                    drawRect(col.copy(alpha = 0.26f * intro), Offset((c - 1) * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(col.copy(alpha = 0.26f * intro), Offset((c + 1) * px, 2 * px), Size(px + 0.25f, px + 0.25f))
-                }
-                c += 4
+            while (x <= endX) {
+                val pulse = 0.55f + 0.45f * sin(elapsedSec * 5f + i * 0.9f)
+                val col = if (i % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFF8F00)
+                drawCircle(col.copy(alpha = 0.30f * pulse * intro), 6.dp.toPx(), Offset(x, 7.dp.toPx()))
+                drawCircle(col.copy(alpha = (0.55f + 0.45f * pulse) * intro), 2.3.dp.toPx(), Offset(x, 7.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = 0.72f * pulse * intro), 1.0.dp.toPx(), Offset(x, 6.6.dp.toPx()))
+                x += 14.dp.toPx()
                 i++
             }
         }
 
         BorderStyle.DIYA_ROW -> {
-            val spots = arrayOf(w * 0.08f, w * 0.20f, w * 0.72f, w * 0.84f)
-            spots.forEachIndexed { idx, sx ->
-                val sprite = if ((animFrame + idx) % 2 == 0) PixelArtSprites.diyaFrameA else PixelArtSprites.diyaFrameB
-                val dy = h - 10 * px
-                // Stepped pixel halo behind flame
-                val haloCol = Color(0xFFFFB300).copy(alpha = 0.24f * intro)
-                drawPix(sx + 3 * px, dy - 1 * px, px, haloCol, wCells = 5, hCells = 5)
-                sprite.draw(this, sx, dy, px, alpha = 0.96f * intro)
+            val xs = floatArrayOf(w * 0.10f, w * 0.22f, w * 0.78f, w * 0.90f)
+            xs.forEachIndexed { idx, dx ->
+                val flicker = 0.5f + 0.5f * sin(elapsedSec * 9f + idx * 1.7f)
+                drawSmoothDiya(dx, h - 10f * s, s * 1.05f, flicker, 0.96f * intro, scratchPath)
             }
         }
 
         BorderStyle.FAIRY_LIGHTS -> {
             val palette = arrayOf(Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFF66BB6A), Color(0xFF42A5F5))
-            val green = Color(0xFF2E7D32).copy(alpha = 0.78f * intro)
-            var c = 4
-            var i = 0
-            while (c <= cols - 4) {
-                val sag = (sin((c - 4).toFloat() / (cols - 8).coerceAtLeast(1) * PI.toFloat()) * 2.2f).roundToInt()
-                val r = 1 + sag
-                drawRect(green, Offset(c * px, r * px), Size(px + 0.25f, px + 0.25f))
-                if (c + 1 <= cols - 4) drawRect(green, Offset((c + 1) * px, r * px), Size(px + 0.25f, px + 0.25f))
-                if (i % 2 == 0) {
-                    val lit = ((i / 2) + (elapsedSec * 3.5f).toInt()) % 2 == 0
-                    val bulb = palette[(i / 2) % palette.size]
-                    drawRect(
-                        bulb.copy(alpha = (if (lit) 0.98f else 0.40f) * intro),
-                        Offset(c * px, (r + 1) * px),
-                        Size(px + 0.25f, px + 0.25f)
-                    )
-                }
-                c += 3
-                i++
-            }
-            // Crisp corner snow puffs
-            val snow = Color.White.copy(alpha = (if (isDark) 0.40f else 0.65f) * intro)
-            for (sc in 0..8) {
-                val m = if (sc < 4) 2 else 1
-                for (k in 0 until m) {
-                    drawRect(snow, Offset(sc * px, (rows - k) * px), Size(px + 0.25f, px + 0.25f))
-                    drawRect(snow, Offset((cols - sc) * px, (rows - k) * px), Size(px + 0.25f, px + 0.25f))
-                }
+            val startX = 14.dp.toPx()
+            val endX = w - 14.dp.toPx()
+            val span = (endX - startX).coerceAtLeast(1f)
+            scratchPath.reset()
+            scratchPath.moveTo(startX, 5.dp.toPx())
+            scratchPath.quadraticTo(w * 0.5f, 15.dp.toPx(), endX, 5.dp.toPx())
+            drawPath(scratchPath, Color(0xFF2E7D32).copy(alpha = 0.78f * intro), style = Stroke(width = 1.4.dp.toPx()))
+            val count = 16
+            for (i in 0 until count) {
+                val t = i.toFloat() / (count - 1)
+                val x = startX + span * t
+                val y = 5.dp.toPx() + sin(t * PI.toFloat()) * 5.2.dp.toPx()
+                val bulb = palette[i % palette.size]
+                val lit = 0.52f + 0.48f * sin(elapsedSec * 4.2f + i * 1.1f)
+                drawCircle(bulb.copy(alpha = 0.28f * lit * intro), 5.8.dp.toPx(), Offset(x, y + 3.dp.toPx()))
+                drawCircle(bulb.copy(alpha = (0.55f + 0.45f * lit) * intro), 2.3.dp.toPx(), Offset(x, y + 3.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = 0.72f * lit * intro), 0.9.dp.toPx(), Offset(x, y + 2.4.dp.toPx()))
             }
         }
 
         BorderStyle.SPARKLE_GOLD -> {
-            val s1 = if (animFrame == 0) 0.95f else 0.55f
-            val s2 = if (animFrame == 1) 0.95f else 0.55f
-            PixelArtSprites.starGold.draw(this, 5 * px, 5 * px, px, alpha = s1 * intro)
-            PixelArtSprites.starGold.draw(this, w - 10 * px, 5 * px, px, alpha = s2 * intro)
-            PixelArtSprites.starWhite.draw(this, 7 * px, h - 10 * px, px * 0.85f, alpha = s2 * intro)
-            PixelArtSprites.starGold.draw(this, w - 12 * px, h - 10 * px, px * 0.85f, alpha = s1 * intro)
+            val s1 = 0.55f + 0.45f * sin(elapsedSec * 3.0f)
+            val s2 = 0.55f + 0.45f * cos(elapsedSec * 3.0f)
+            drawStarFlare(18f * s, 16f * s, 7.2f * s, Color(0xFFFFD54F), s1 * intro, scratchPath)
+            drawStarFlare(w - 18f * s, 16f * s, 7.2f * s, Color(0xFFFFD54F), s2 * intro, scratchPath)
+            drawStarFlare(20f * s, h - 16f * s, 6.0f * s, Color.White, s2 * intro, scratchPath)
+            drawStarFlare(w - 20f * s, h - 16f * s, 6.0f * s, Color(0xFFFFD54F), s1 * intro, scratchPath)
         }
 
         BorderStyle.KITE_BORDER -> {
-            PixelArtSprites.kiteAmber.draw(this, 4 * px, 3 * px, px * 0.9f, alpha = 0.92f * intro)
-            PixelArtSprites.kiteRose.draw(this, w - 14 * px, 4 * px, px * 0.9f, alpha = 0.92f * intro)
-            // Pixel sugarcane accents in lower corners
-            val cane = Color(0xFF8BC34A).copy(alpha = 0.82f * intro)
-            val node = Color(0xFF33691E).copy(alpha = 0.85f * intro)
-            for (k in 0..7) {
-                drawRect(if (k % 3 == 0) node else cane, Offset(4 * px, (rows - k) * px), Size(px + 0.25f, px + 0.25f))
-                drawRect(if (k % 3 == 0) node else cane, Offset((cols - 4) * px, (rows - k) * px), Size(px + 0.25f, px + 0.25f))
-            }
+            drawDetailedKite(18f * s, 14f * s, s * 1.0f, Color(0xFFFFA726), Color(0xFFFFEE58), elapsedSec, 1, 0.92f * intro, scratchPath)
+            drawDetailedKite(w - 20f * s, 16f * s, s * 1.0f, Color(0xFFEC407A), Color(0xFFFFAB91), elapsedSec, 2, 0.92f * intro, scratchPath)
+            // Sleek sugarcane stalks in lower corners
+            drawLine(Color(0xFF8BC34A).copy(alpha = 0.85f * intro), Offset(10.dp.toPx(), h - 4.dp.toPx()), Offset(10.dp.toPx(), h - 22.dp.toPx()), 2.8.dp.toPx(), StrokeCap.Round)
+            drawLine(Color(0xFF8BC34A).copy(alpha = 0.85f * intro), Offset(w - 10.dp.toPx(), h - 4.dp.toPx()), Offset(w - 10.dp.toPx(), h - 22.dp.toPx()), 2.8.dp.toPx(), StrokeCap.Round)
         }
 
         BorderStyle.RUDRAKSHA_LOTUS -> {
-            PixelArtSprites.blossomPink.draw(this, 4 * px, h - 9 * px, px, alpha = 0.72f * intro, colorOverride = rimColor.copy(alpha = 0.75f))
-            PixelArtSprites.starGold.draw(this, w - 10 * px, 4 * px, px, alpha = (if (animFrame == 0) 0.88f else 0.50f) * intro)
+            drawSmoothBlossom(18f * s, h - 16f * s, 7.5f * s, rimColor, Color(0xFFFFD54F), 0.78f * intro)
+            drawStarFlare(w - 20f * s, 16f * s, 6.8f * s, Color(0xFFFFD54F), (0.58f + 0.42f * sin(elapsedSec * 2.5f)) * intro, scratchPath)
         }
 
         BorderStyle.THREAD_GARLAND -> {
-            val thread = Color(0xFFE91E63).copy(alpha = 0.85f * intro)
-            val gold = Color(0xFFFFCA28).copy(alpha = 0.90f * intro)
-            drawPixelLine(w * 0.68f, 3 * px, w - 2 * px, 10 * px, px, thread)
-            drawPixelLine(w * 0.68f, 4 * px, w - 2 * px, 11 * px, px, gold, stepEvery = 2)
-            PixelArtSprites.rakhiMedallion.draw(this, w - 14 * px, 4 * px, px, alpha = 0.96f * intro)
+            drawLine(Color(0xFFE91E63).copy(alpha = 0.85f * intro), Offset(w * 0.68f, 6.dp.toPx()), Offset(w - 6.dp.toPx(), 18.dp.toPx()), 1.8.dp.toPx(), StrokeCap.Round)
+            drawLine(Color(0xFFFFCA28).copy(alpha = 0.85f * intro), Offset(w * 0.68f, 8.dp.toPx()), Offset(w - 6.dp.toPx(), 20.dp.toPx()), 1.1.dp.toPx(), StrokeCap.Round)
+            drawSmoothRakhiMedallion(w - 22f * s, 16f * s, 8.2f * s, 0.96f * intro)
         }
 
         BorderStyle.BIRTHDAY_BUNTING -> {
-            val flagColors = arrayOf(
-                Color(0xFFEF5350),
-                Color(0xFFFFCA28),
-                Color(0xFF26C6DA),
-                Color(0xFFAB47BC),
-                Color(0xFF66BB6A)
-            )
-            val startC = 4
-            val endC = cols - 4
-            var idx = 0
-            var c = startC
-            while (c <= endC - 2) {
-                val sag = (sin((c - startC).toFloat() / (endC - startC).coerceAtLeast(1) * PI.toFloat()) * 2.0f).roundToInt()
-                val baseR = 1 + sag
-                val flagCol = flagColors[idx % flagColors.size].copy(alpha = 0.92f * intro)
-                drawRect(Color(0xFFFFFFFF).copy(alpha = 0.72f * intro), Offset(c * px, baseR * px), Size(4 * px, px * 0.65f))
-                drawRect(flagCol, Offset(c * px, (baseR + 1) * px), Size(3 * px, px))
-                drawRect(flagCol, Offset((c + 1) * px, (baseR + 2) * px), Size(px, px))
-                c += 5
-                idx++
+            val flagColors = arrayOf(Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFF26C6DA), Color(0xFFAB47BC), Color(0xFF66BB6A))
+            val startX = 14.dp.toPx()
+            val endX = w - 14.dp.toPx()
+            val span = (endX - startX).coerceAtLeast(1f)
+            scratchPath.reset()
+            scratchPath.moveTo(startX, 4.dp.toPx())
+            scratchPath.quadraticTo(w * 0.5f, 13.dp.toPx(), endX, 4.dp.toPx())
+            drawPath(scratchPath, Color.White.copy(alpha = 0.78f * intro), style = Stroke(width = 1.0.dp.toPx()))
+            val count = 12
+            for (i in 0 until count) {
+                val t = i.toFloat() / (count - 1)
+                val x = startX + span * t
+                val y = 4.dp.toPx() + sin(t * PI.toFloat()) * 4.5.dp.toPx()
+                scratchPath.reset()
+                scratchPath.moveTo(x - 5.dp.toPx(), y)
+                scratchPath.lineTo(x + 5.dp.toPx(), y)
+                scratchPath.lineTo(x, y + 10.dp.toPx())
+                scratchPath.close()
+                drawPath(scratchPath, flagColors[i % flagColors.size].copy(alpha = 0.90f * intro))
             }
         }
     }
 }
 
-private fun DrawScope.drawPixelParticles(
+private fun DrawScope.drawSmoothParticles(
     pool: ParticlePool,
     style: ParticleStyle,
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     intro: Float,
     elapsedSec: Float,
+    reduceMotion: Boolean,
     isDark: Boolean,
     rimColor: Color,
-    accentColor: Color
+    accentColor: Color,
+    scratchPath: Path
 ) {
     if (style == ParticleStyle.NONE || pool.activeCount <= 0) return
 
     for (i in 0 until pool.activeCount) {
-        val sx = pool.x[i] * w
-        val sy = pool.y[i] * h
+        val px = pool.x[i] * w
+        val py = pool.y[i] * h
         val a = pool.alpha[i] * intro
         val slot = pool.colorSlot[i]
+        val sz = pool.size[i] * s
 
         when (style) {
             ParticleStyle.SNOW -> {
-                val col = if (isDark) Color(0xFFE3F5FF) else Color(0xFFFFFFFF)
-                if (i % 7 == 0) {
-                    PixelArtSprites.snowflake5.draw(this, sx, sy, px * 0.68f, alpha = a)
-                } else if (i % 3 == 0) {
-                    drawRect(col.copy(alpha = a), Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
-                    drawRect(Color(0xFFB3E5FC).copy(alpha = a * 0.8f), Offset(sx + px, sy), Size(px + 0.2f, px + 0.2f))
-                } else {
-                    drawRect(col.copy(alpha = a), Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
+                val col = if (isDark) Color(0xFFE3F5FF) else Color.White
+                when {
+                    i % 7 == 0 -> {
+                        drawCrystalSnowflake(
+                            cx = px,
+                            cy = py,
+                            radius = sz * 2.25f,
+                            alpha = a * 0.90f,
+                            rotationDeg = if (reduceMotion) 0f else elapsedSec * 20f + i * 19f,
+                            color = col
+                        )
+                    }
+                    i % 11 == 0 -> {
+                        val twinkle = if (reduceMotion) 0.65f else (sin(elapsedSec * 3.8f + pool.phase[i]) * 0.5f + 0.5f)
+                        drawStarFlare(px, py, sz * 2.0f, col, a * twinkle, scratchPath)
+                    }
+                    i % 4 == 0 -> {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(col.copy(alpha = a * 0.78f), Color.Transparent),
+                                center = Offset(px, py),
+                                radius = sz * 1.45f
+                            ),
+                            radius = sz * 1.45f,
+                            center = Offset(px, py)
+                        )
+                    }
+                    else -> {
+                        drawCircle(col.copy(alpha = a * 0.88f), sz * 0.72f, Offset(px, py))
+                    }
                 }
             }
 
             ParticleStyle.RAIN -> {
                 val rainCol = (if (isDark) Color(0xFF90CAF9) else Color(0xFF0288D1)).copy(alpha = a)
-                val len = if (i % 2 == 0) 3 else 2
-                for (k in 0 until len) {
-                    drawRect(rainCol, Offset(sx - k * px * 0.4f, sy + k * px), Size(px * 0.72f, px + 0.2f))
-                }
+                drawLine(
+                    rainCol,
+                    Offset(px, py),
+                    Offset(px - sz * 0.45f, py + sz * 2.2f),
+                    strokeWidth = 1.15.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
 
             ParticleStyle.PETALS -> {
@@ -1016,45 +952,40 @@ private fun DrawScope.drawPixelParticles(
                     1 -> Color(0xFFFFD54F)
                     2 -> Color(0xFFF8BBD0)
                     else -> Color(0xFFFFCCBC)
-                }.copy(alpha = a)
-                drawRect(col, Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
-                if (i % 3 == 0) drawRect(col, Offset(sx + px, sy + px * 0.4f), Size(px * 0.85f, px * 0.85f))
+                }
+                drawSmoothPetal(px, py, s * 0.85f, elapsedSec * 36f + i * 29f, col, a, scratchPath)
             }
 
             ParticleStyle.MARIGOLD -> {
-                val col = when (slot) {
-                    0 -> Color(0xFFFF9800)
-                    1 -> Color(0xFFFFC107)
-                    2 -> Color(0xFFFF5722)
-                    else -> Color(0xFFFFF176)
-                }.copy(alpha = a)
-                drawRect(col, Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
-                if (i % 4 == 0) {
-                    val flower = if (slot % 2 == 0) PixelArtSprites.marigoldOrange else PixelArtSprites.marigoldYellow
-                    flower.draw(this, sx, sy, px * 0.55f, alpha = a * 0.9f)
+                if (i % 3 == 0) {
+                    val outer = if (slot % 2 == 0) Color(0xFFFF7043) else Color(0xFFFFC107)
+                    val inner = if (slot % 2 == 0) Color(0xFFFFC107) else Color(0xFFFF8F00)
+                    drawSmoothMarigold(px, py, sz * 1.15f, outer, inner, a * 0.90f)
+                } else {
+                    drawSmoothPetal(px, py, s * 0.80f, elapsedSec * 30f + i * 37f, if (slot % 2 == 0) Color(0xFFFF9800) else Color(0xFFFFC107), a, scratchPath)
                 }
             }
 
             ParticleStyle.LEAVES -> {
-                val leaf = if (slot % 2 == 0) PixelArtSprites.leafOrange else PixelArtSprites.leafGold
-                leaf.draw(this, sx, sy, px * 0.65f, alpha = a)
+                val col = if (slot % 2 == 0) Color(0xFFEF6C00) else Color(0xFFFFB300)
+                drawSmoothLeaf(px, py, s * 0.78f, sin(elapsedSec * 2f + i) * 35f, col, Color(0xFF5D4037), a, scratchPath)
             }
 
             ParticleStyle.LANTERNS -> {
                 if (i % 3 == 0) {
-                    PixelArtSprites.skyLantern.draw(this, sx, sy, px * 0.70f, alpha = a)
+                    drawSmoothPaperLantern(px, py, s * 0.78f, a)
                 } else {
-                    drawRect(Color(0xFFFFB300).copy(alpha = a * 0.9f), Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
+                    drawCircle(Color(0xFFFFB300).copy(alpha = a * 0.85f), sz * 0.62f, Offset(px, py))
                 }
             }
 
             ParticleStyle.STARS, ParticleStyle.SPARKS -> {
                 val twinkle = 0.45f + 0.55f * sin(elapsedSec * 3.4f + pool.phase[i])
                 val col = if (slot == 0) Color(0xFFFFE082) else if (slot == 1) rimColor else accentColor
-                if (i % 5 == 0) {
-                    PixelArtSprites.starGold.draw(this, sx, sy, px * 0.62f, alpha = a * twinkle)
+                if (i % 4 == 0) {
+                    drawStarFlare(px, py, sz * 1.9f, col, a * twinkle, scratchPath)
                 } else {
-                    drawRect(col.copy(alpha = a * twinkle), Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
+                    drawCircle(col.copy(alpha = a * twinkle), sz * 0.60f, Offset(px, py))
                 }
             }
 
@@ -1064,23 +995,26 @@ private fun DrawScope.drawPixelParticles(
                     1 -> Color(0xFFFF9800)
                     2 -> Color(0xFF26C6DA)
                     else -> Color(0xFF9CCC65)
-                }.copy(alpha = a)
-                drawRect(col, Offset(sx, sy), Size(px * 1.15f, px * 1.15f))
+                }
+                drawCircle(col.copy(alpha = a * 0.45f), sz * 1.85f, Offset(px, py))
+                drawCircle(col.copy(alpha = a * 0.78f), sz * 0.65f, Offset(px, py))
             }
 
             ParticleStyle.CONFETTI -> {
                 val col = when (slot) {
                     0 -> Color(0xFFFF9933)
-                    1 -> Color(0xFFFFFFFF)
+                    1 -> Color.White
                     2 -> Color(0xFF138808)
                     else -> Color(0xFF42A5F5)
                 }.copy(alpha = a)
-                drawRect(col, Offset(sx, sy), Size(px * 1.25f, px * 0.85f))
+                rotate(elapsedSec * 90f + i * 33f, Offset(px, py)) {
+                    drawRoundRect(col, Offset(px - sz * 1.1f, py - sz * 0.48f), Size(sz * 2.2f, sz * 0.96f), CornerRadius(sz * 0.35f, sz * 0.35f))
+                }
             }
 
             ParticleStyle.SUN_SEEDS -> {
                 val col = (if (slot % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFFF8E1)).copy(alpha = a)
-                drawRect(col, Offset(sx, sy), Size(px + 0.2f, px + 0.2f))
+                drawCircle(col, sz * 0.68f, Offset(px, py))
             }
 
             ParticleStyle.NONE -> Unit
@@ -1091,160 +1025,118 @@ private fun DrawScope.drawPixelParticles(
 private fun DrawScope.drawChristmasNightSkyBackground(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     intro: Float,
-    animFrame: Int,
-    isDark: Boolean
+    elapsedSec: Float,
+    isDark: Boolean,
+    scratchPath: Path
 ) {
-    val cols = (w / px).toInt()
-    val rows = (h / px).toInt()
-    // Checkerboard twilight sky wash across upper 38% so Santa & moon pop cleanly in both Light & Dark
+    // Smooth twilight sky gradient wash across upper 46%
     val skyDeep = if (isDark) Color(0xFF0A142E) else Color(0xFF1F3B68)
-    val skyMid = if (isDark) Color(0xFF132245) else Color(0xFF395D94)
-    val skyRows = (rows * 0.40f).roundToInt().coerceAtLeast(10)
-    for (r in 0..skyRows) {
-        val ratio = r.toFloat() / skyRows
-        val alpha = (if (isDark) 0.62f else 0.30f) * (1f - ratio * 0.85f) * intro
-        if (alpha <= 0.02f) continue
-        for (c in 0..cols) {
-            val dither = ratio < 0.45f || (c + r) % 2 == 0
-            if (dither) {
-                val col = if (ratio < 0.38f) skyDeep else skyMid
-                drawRect(col.copy(alpha = alpha), Offset(c * px, r * px), Size(px + 0.3f, px + 0.3f))
-            }
-        }
-    }
+    val skyMid = if (isDark) Color(0xFF14284E) else Color(0xFF3E679E)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(
+                skyDeep.copy(alpha = (if (isDark) 0.56f else 0.28f) * intro),
+                skyMid.copy(alpha = (if (isDark) 0.30f else 0.14f) * intro),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = h * 0.52f
+        ),
+        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+    )
 
-    // Crisp pixel full moon in upper-right sky with subtle stepped halo
-    val moonX = w - 21 * px
-    val moonY = 5 * px
-    drawPix(moonX - 1 * px, moonY - 1 * px, px, Color(0xFFFFF8E1).copy(alpha = (if (isDark) 0.16f else 0.22f) * intro), wCells = 12, hCells = 12)
-    PixelArtSprites.fullMoonPixel.draw(this, moonX, moonY, px, alpha = (if (isDark) 0.92f else 0.85f) * intro)
+    // Luminous full moon with soft atmospheric halo
+    val moonX = w - 26f * s
+    val moonY = 20f * s
+    drawCircle(
+        Brush.radialGradient(listOf(Color(0xFFFFF8E1).copy(alpha = 0.36f * intro), Color.Transparent), Offset(moonX, moonY), 26f * s),
+        26f * s,
+        Offset(moonX, moonY)
+    )
+    drawCircle(Color(0xFFFFFDE7).copy(alpha = 0.94f * intro), 9.5f * s, Offset(moonX, moonY))
 
-    // Twinkling pixel stars in upper sky band
-    val starPositions = arrayOf(
+    // Delicate twinkling sky stars
+    val stars = arrayOf(
         0.10f to 0.10f, 0.22f to 0.07f, 0.34f to 0.14f, 0.48f to 0.08f,
         0.61f to 0.12f, 0.72f to 0.07f, 0.15f to 0.21f, 0.56f to 0.20f
     )
-    starPositions.forEachIndexed { idx, (fx, fy) ->
-        val twinkle = if ((idx + animFrame) % 2 == 0) 0.90f else 0.42f
-        val starCol = if (idx % 3 == 0) Color(0xFFFFE082) else Color(0xFFFFFFFF)
-        drawPix(w * fx, h * fy, px, starCol.copy(alpha = twinkle * intro))
+    stars.forEachIndexed { idx, (fx, fy) ->
+        val twinkle = 0.45f + 0.55f * sin(elapsedSec * 3.0f + idx * 1.4f)
+        drawStarFlare(w * fx, h * fy, 3.2f * s, if (idx % 3 == 0) Color(0xFFFFE082) else Color.White, twinkle * intro, scratchPath)
     }
 
-    // Snowy horizon drift + pine silhouettes + cozy cabin with glowing window along bottom
-    val snowCol = if (isDark) Color(0xFFDCEEFF) else Color(0xFFFFFFFF)
-    val snowShade = Color(0xFF90CAF9)
-    for (c in 0..cols) {
-        val hill = 2 + (if (((c / 7) % 2 == 0)) 1 else 0)
-        for (k in 0 until hill) {
-            val col = if (k == hill - 1) snowCol else snowShade
-            drawRect(col.copy(alpha = (if (isDark) 0.44f else 0.68f) * intro), Offset(c * px, (rows - k) * px), Size(px + 0.3f, px + 0.3f))
-        }
-    }
-    PixelArtSprites.pineTreeSnowy.draw(this, 3 * px, h - 13 * px, px * 0.95f, alpha = (if (isDark) 0.76f else 0.68f) * intro)
-    PixelArtSprites.pineTreeSnowy.draw(this, 12 * px, h - 11 * px, px * 0.8f, alpha = (if (isDark) 0.66f else 0.58f) * intro)
-    PixelArtSprites.cozyCabin.draw(this, w - 25 * px, h - 11 * px, px * 0.95f, alpha = (if (isDark) 0.88f else 0.80f) * intro)
-    PixelArtSprites.pineTreeSnowy.draw(this, w - 12 * px, h - 13 * px, px * 0.95f, alpha = (if (isDark) 0.78f else 0.70f) * intro)
+    // Smooth rolling snowy ground drift + pines + cozy cabin
+    scratchPath.reset()
+    scratchPath.moveTo(0f, h)
+    scratchPath.lineTo(0f, h - 8f * s)
+    scratchPath.cubicTo(w * 0.28f, h - 14f * s, w * 0.62f, h - 4f * s, w, h - 10f * s)
+    scratchPath.lineTo(w, h)
+    scratchPath.close()
+    drawPath(scratchPath, Color.White.copy(alpha = (if (isDark) 0.42f else 0.72f) * intro))
+
+    drawSmoothPineTree(14f * s, h - 6f * s, s * 1.05f, (if (isDark) 0.80f else 0.72f) * intro, scratchPath)
+    drawSmoothPineTree(28f * s, h - 5f * s, s * 0.82f, (if (isDark) 0.70f else 0.62f) * intro, scratchPath)
+    drawSmoothCozyCabin(w - 36f * s, h - 5f * s, s * 1.0f, elapsedSec, (if (isDark) 0.90f else 0.82f) * intro, scratchPath)
+    drawSmoothPineTree(w - 14f * s, h - 6f * s, s * 0.98f, (if (isDark) 0.80f else 0.72f) * intro, scratchPath)
 }
 
 private fun DrawScope.drawWinterFrozenSeaBackground(
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     intro: Float,
     elapsedSec: Float,
-    isDark: Boolean
+    isDark: Boolean,
+    scratchPath: Path
 ) {
-    val cols = (w / px).toInt()
-    val rows = (h / px).toInt()
-    // Frozen sea ice sheet spanning bottom ~11 pixel rows
-    val iceRows = 11
-    val deepSea = if (isDark) Color(0xFF0A223D) else Color(0xFF0277BD)
-    val iceMid = if (isDark) Color(0xFF285C84) else Color(0xFF81D4FA)
-    val iceLight = if (isDark) Color(0xFF64B5F6) else Color(0xFFB3E5FC)
-    val iceGlint = if (isDark) Color(0xFFE1F5FE) else Color(0xFFFFFFFF)
+    val iceHeight = 22f * s
+    val iceTopY = h - iceHeight
+    // Smooth glassy frozen sea ice band along bottom edge
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(
+                Color(0xFFE1F5FE).copy(alpha = (if (isDark) 0.48f else 0.72f) * intro),
+                (if (isDark) Color(0xFF285C84) else Color(0xFF81D4FA)).copy(alpha = (if (isDark) 0.42f else 0.46f) * intro),
+                (if (isDark) Color(0xFF0A223D) else Color(0xFF0277BD)).copy(alpha = (if (isDark) 0.56f else 0.34f) * intro)
+            ),
+            startY = iceTopY,
+            endY = h
+        ),
+        topLeft = Offset(0f, iceTopY),
+        size = Size(w, iceHeight),
+        cornerRadius = CornerRadius(26.dp.toPx(), 26.dp.toPx())
+    )
+    drawLine(Color.White.copy(alpha = 0.70f * intro), Offset(0f, iceTopY), Offset(w, iceTopY), 1.2.dp.toPx())
 
-    for (r in 0..iceRows) {
-        val ry = rows - r
-        if (ry < 0) continue
-        val col = when {
-            r <= 1 -> deepSea.copy(alpha = (if (isDark) 0.58f else 0.34f) * intro)
-            r == iceRows -> iceGlint.copy(alpha = (if (isDark) 0.54f else 0.76f) * intro)
-            r >= iceRows - 3 -> iceLight.copy(alpha = (if (isDark) 0.36f else 0.48f) * intro)
-            else -> iceMid.copy(alpha = (if (isDark) 0.34f else 0.40f) * intro)
-        }
-        for (c in 0..cols) {
-            if (r > 1 && r < iceRows - 1 && (c + r) % 7 == 0) {
-                drawRect(iceGlint.copy(alpha = 0.25f * intro), Offset(c * px, ry * px), Size(px + 0.3f, px + 0.3f))
-            } else {
-                drawRect(col, Offset(c * px, ry * px), Size(px + 0.3f, px + 0.3f))
-            }
-        }
-    }
+    // Smooth beveled fishing hole on right side of the frozen sheet
+    drawDetailedFishingHole(
+        cx = w * 0.74f,
+        cy = h - 9f * s,
+        rx = 14f * s,
+        ry = 5.8f * s,
+        slideOffsetX = -26f * s,
+        elapsedSec = elapsedSec,
+        alpha = intro
+    )
 
-    // Stepped pixel cracks spreading across the frozen sea surface
-    val crackCol = iceGlint.copy(alpha = (if (isDark) 0.60f else 0.80f) * intro)
-    val iceTopY = h - iceRows * px
-    drawPixelLine(w * 0.22f, iceTopY + 2 * px, w * 0.34f, iceTopY + 6 * px, px, crackCol)
-    drawPixelLine(w * 0.34f, iceTopY + 6 * px, w * 0.42f, iceTopY + 4 * px, px, crackCol)
-    drawPixelLine(w * 0.52f, iceTopY + 3 * px, w * 0.61f, iceTopY + 7 * px, px, crackCol)
-
-    // Cut frozen glass circle (ice-fishing hole) carved in the right frozen sea surface
-    val holeCx = w * 0.74f
-    val holeCy = h - 5 * px
-    val waterDark = if (isDark) Color(0xFF041A2E) else Color(0xFF01579B)
-    val waterShimmer = Color(0xFF4FC3F7)
-    val rippleShift = (elapsedSec * 2.5f).toInt() % 3
-    for (dy in -3..3) {
-        for (dx in -6..6) {
-            val nd = (dx * dx) / 36f + (dy * dy) / 9f
-            if (nd <= 0.76f) {
-                val isRipple = (kotlin.math.abs(dx) + rippleShift) % 4 == 0 && dy == 0
-                drawPix(
-                    holeCx + dx * px,
-                    holeCy + dy * px,
-                    px,
-                    if (isRipple) waterShimmer.copy(alpha = 0.78f * intro) else waterDark.copy(alpha = 0.86f * intro)
-                )
-            } else if (nd <= 1.15f) {
-                // Crisp white/cyan cut-glass ice rim
-                drawPix(
-                    holeCx + dx * px,
-                    holeCy + dy * px,
-                    px,
-                    (if (dy < 0) iceGlint else iceLight).copy(alpha = 0.92f * intro)
-                )
-            }
-        }
-    }
-    // Cut circular ice slab resting cleanly beside the fishing hole
-    val slabCx = holeCx - 11 * px
-    val slabCy = h - 3 * px
-    for (dy in -1..1) {
-        for (dx in -3..3) {
-            val nd = (dx * dx) / 9f + (dy * dy) / 2.2f
-            if (nd <= 1f) {
-                drawPix(slabCx + dx * px, slabCy + dy * px, px, (if (dy < 0) iceGlint else iceLight).copy(alpha = 0.88f * intro))
-            }
-        }
-    }
-
-    // Small snow-dusted evergreen pine framing far-left bank
-    PixelArtSprites.pineTreeSnowy.draw(this, 2 * px, iceTopY - 9 * px, px * 0.85f, alpha = (if (isDark) 0.68f else 0.60f) * intro)
+    // Snow-dusted pine framing left edge
+    drawSmoothPineTree(14f * s, iceTopY + 2f * s, s * 0.90f, (if (isDark) 0.72f else 0.66f) * intro, scratchPath)
 }
 
-private fun DrawScope.drawPixelThemeSprites(
+private fun DrawScope.drawSmoothThemeSprites(
     spriteType: SpriteType,
     w: Float,
     h: Float,
-    px: Float,
+    s: Float,
     intro: Float,
     elapsedSec: Float,
-    animFrame: Int,
     reduceMotion: Boolean,
     isDark: Boolean,
-    rimColor: Color
+    rimColor: Color,
+    scratchPath: Path,
+    scratchCutPath: Path
 ) {
     // Calm horizontal glide cycle (~14 seconds)
     val t = ((elapsedSec * 0.072f) % 1.22f) - 0.11f
@@ -1256,360 +1148,258 @@ private fun DrawScope.drawPixelThemeSprites(
 
     when (spriteType) {
         SpriteType.SKATER_AND_KITE -> {
-            val iceTopY = h - 11 * px
-            // Animated skater gliding smoothly back & forth on the left/center frozen sea surface
+            val iceTopY = h - 22f * s
             val skateLoop = if (reduceMotion) 0.25f else (elapsedSec * 0.08f) % 2f
             val goingRight = skateLoop <= 1f
             val progress = if (goingRight) skateLoop else (2f - skateLoop)
-            val minX = w * 0.08f
-            val maxX = w * 0.50f
-            val sx = minX + (maxX - minX) * progress
-            val sy = iceTopY - 8 * px
-            val trailDir = if (goingRight) -1f else 1f
-            val trailCol = Color(0xFFE1F5FE).copy(alpha = 0.78f * intro)
-            for (d in 1..8) {
-                if (d % 2 == 0) {
-                    drawPix(sx + trailDir * d * 2 * px, sy + 11 * px, px, trailCol)
-                }
+            val sx = w * 0.10f + (w * 0.42f) * progress
+            val sy = iceTopY + 5f * s
+
+            // Localized fading glass crack pinned on the ice right where the skater passed
+            if (!reduceMotion) {
+                val crackPeriod = 2.6f
+                val cycleIdx = (elapsedSec / crackPeriod).toInt()
+                val crackStartSec = cycleIdx * crackPeriod
+                val crackAgeFrac = (elapsedSec - crackStartSec) / crackPeriod
+                val startLoop = (crackStartSec * 0.08f) % 2f
+                val startGoingRight = startLoop <= 1f
+                val startProgress = if (startGoingRight) startLoop else (2f - startLoop)
+                val crackX = (w * 0.10f + (w * 0.42f) * startProgress).coerceIn(w * 0.08f, w * 0.56f)
+                drawLocalizedGlassCrack(
+                    cx = crackX,
+                    cy = sy + 1.5f * s,
+                    baseRadius = 15f * s,
+                    seed = cycleIdx * 79 + 13,
+                    lifeFrac = crackAgeFrac,
+                    alpha = (if (isDark) 0.86f else 0.94f) * intro
+                )
             }
-            val skater = if (animFrame == 0) PixelArtSprites.skaterFrameA else PixelArtSprites.skaterFrameB
-            skater.draw(this, sx, sy, px, alpha = 0.96f * intro, flipX = !goingRight)
 
-            // Cozy pixel ice fisher seated right beside the cut frozen glass circle with leaping fish animation
-            val holeCx = w * 0.74f
-            val holeCy = h - 5 * px
-            val fisherX = holeCx - 16 * px
-            val fisherY = iceTopY - 8 * px
-            val fishCycle = if (reduceMotion) 0.15f else (elapsedSec * 0.22f) % 1f
-            val fishJumping = fishCycle > 0.72f
-            val fisher = if (fishJumping && animFrame == 1) PixelArtSprites.iceFisherFrameB else PixelArtSprites.iceFisherFrameA
-            fisher.draw(this, fisherX, fisherY, px, alpha = 0.96f * intro)
+            // 2 delicate parallel blade lines behind skater
+            val dir = if (goingRight) -1f else 1f
+            val trailLen = 28f * s
+            drawLine(Color.White.copy(alpha = 0.65f * intro), Offset(sx, sy - 1.0f * s), Offset(sx + dir * trailLen, sy - 1.0f * s), 0.9.dp.toPx(), StrokeCap.Round)
+            drawLine(Color(0xFFE1F5FE).copy(alpha = 0.55f * intro), Offset(sx, sy + 1.2f * s), Offset(sx + dir * trailLen * 0.88f, sy + 1.2f * s), 0.8.dp.toPx(), StrokeCap.Round)
 
-            // Crisp fishing line dipping from rod tip down into the cut glass ice hole
-            val rodTipX = fisherX + (if (fishJumping && animFrame == 1) 10 else 11) * px
-            val rodTipY = fisherY + (if (fishJumping && animFrame == 1) 3 else 7) * px
-            drawPixelLine(
-                rodTipX,
-                rodTipY,
-                holeCx,
-                holeCy,
-                px,
-                Color(0xFFFFFFFF).copy(alpha = 0.75f * intro),
-                stepEvery = 2
+            drawDetailedSkater(
+                cx = sx,
+                cy = sy,
+                s = s * 0.95f,
+                coatPrimary = Color(0xFF42A5F5),
+                coatShade = Color(0xFF1565C0),
+                hatColor = Color(0xFFE53935),
+                scarfColor = Color(0xFFFFCA28),
+                skinColor = Color(0xFFFFDBBE),
+                facingLeft = !goingRight,
+                stridePhase = elapsedSec * 3.0f,
+                alpha = 0.96f * intro
             )
 
-            // Leaping pixel fish & icy splash droplets emerging from the cut frozen glass circle
+            // Cozy ice fisher & leaping fish beside the right beveled fishing hole
+            val holeCx = w * 0.74f
+            val holeCy = h - 9f * s
+            val fishCycle = if (reduceMotion) 0.15f else (elapsedSec * 0.22f) % 1f
+            val fishJumping = fishCycle > 0.72f
+            val tip = drawDetailedIceFisher(
+                cx = holeCx - 24f * s,
+                cy = iceTopY + 6f * s,
+                s = s * 0.88f,
+                facingLeft = false,
+                fishTugging = fishJumping,
+                elapsedSec = elapsedSec,
+                alpha = 0.96f * intro,
+                path = scratchPath
+            )
+            drawLine(Color.White.copy(alpha = 0.78f * intro), tip, Offset(holeCx, holeCy), 0.8.dp.toPx())
             if (fishJumping) {
                 val jumpP = ((fishCycle - 0.72f) / 0.28f).coerceIn(0f, 1f)
                 val arc = sin(jumpP * PI.toFloat())
-                val fishX = holeCx - 3 * px
-                val fishY = holeCy - (4 + arc * 9) * px
-                PixelArtSprites.pixelFish.draw(this, fishX, fishY, px * 0.85f, alpha = 0.98f * intro)
-                val dropCol = Color(0xFF81D4FA).copy(alpha = (1f - jumpP) * 0.9f * intro)
-                drawPix(holeCx - 4 * px, holeCy - (2 + arc * 5) * px, px, dropCol)
-                drawPix(holeCx + 4 * px, holeCy - (3 + arc * 4) * px, px, dropCol)
+                drawDetailedFish(holeCx, holeCy - (2f + arc * 14f) * s, s * 0.90f, -cos(jumpP * PI.toFloat()) * 40f, 0.98f * intro, scratchPath)
             }
 
-            // Pixel kite gently bobbing in upper-right sky
-            val anchorX = w * 0.82f
-            val anchorY = 14 * px
-            val kiteX = w * 0.88f + sin(elapsedSec * 2.0f) * 2.5f * px
-            val kiteY = 3 * px + cos(elapsedSec * 1.6f) * 1.2f * px
-            drawPixelLine(anchorX, anchorY, kiteX + 4 * px, kiteY + 5 * px, px, (if (isDark) Color.White else Color(0xFF37474F)).copy(alpha = 0.40f * intro), stepEvery = 2)
-            PixelArtSprites.kiteBlue.draw(this, kiteX, kiteY, px * 0.85f, alpha = 0.90f * intro)
+            val kiteX = w * 0.88f + sin(elapsedSec * 2.0f) * 4f * s
+            val kiteY = 16f * s + cos(elapsedSec * 1.6f) * 2.2f * s
+            drawLine((if (isDark) Color.White else Color(0xFF37474F)).copy(alpha = 0.42f * intro), Offset(w * 0.82f, 36f * s), Offset(kiteX, kiteY + 4f * s), 0.8.dp.toPx())
+            drawDetailedKite(kiteX, kiteY, s * 0.95f, Color(0xFF29B6F6), Color(0xFFE1F5FE), elapsedSec, 3, 0.92f * intro, scratchPath)
         }
 
         SpriteType.BUTTERFLY_BIRD -> {
             val bx = w * (0.10f + 0.76f * ((t + 0.18f).coerceIn(0f, 1f)))
-            val by = 4 * px + sin(elapsedSec * 3.4f) * 2.5f * px
-            val bf = if (animFrame == 0) PixelArtSprites.butterflyPink.first else PixelArtSprites.butterflyPink.second
-            bf.draw(this, bx, by, px * 0.9f, alpha = 0.92f * edgeAlpha)
+            val by = 16f * s + sin(elapsedSec * 3.4f) * 4.5f * s
+            drawSmoothButterfly(bx, by, s * 1.1f, elapsedSec * 9.5f, Color(0xFFEC407A), 0.92f * edgeAlpha)
         }
 
         SpriteType.FAN_KITE, SpriteType.SUGARCANE_KITE -> {
-            val kx = w * 0.78f + sin(elapsedSec * 1.4f) * 4 * px
-            val ky = 4 * px + cos(elapsedSec * 1.9f) * 1.5f * px
-            drawPixelLine(w * 0.70f, 14 * px, kx + 4 * px, ky + 5 * px, px, Color(0xFF455A64).copy(alpha = 0.42f * intro), stepEvery = 2)
-            PixelArtSprites.kiteAmber.draw(this, kx, ky, px * 0.95f, alpha = 0.94f * intro)
+            val kx = w * 0.78f + sin(elapsedSec * 1.4f) * 6f * s
+            val ky = 16f * s + cos(elapsedSec * 1.9f) * 2.8f * s
+            drawLine(Color(0xFF455A64).copy(alpha = 0.42f * intro), Offset(w * 0.70f, 38f * s), Offset(kx, ky + 4f * s), 0.8.dp.toPx())
+            drawDetailedKite(kx, ky, s * 1.05f, Color(0xFFFFA726), Color(0xFFFFEE58), elapsedSec, 4, 0.94f * intro, scratchPath)
         }
 
         SpriteType.UMBRELLA_BOAT -> {
             val boatX = w * t
-            val boatY = h - 10 * px + (if (animFrame == 0) 0f else px * 0.6f)
+            val boatY = h - 14f * s + sin(elapsedSec * 3.5f) * 1.4f * s
             if (edgeAlpha > 0.02f) {
-                for (d in 1..6) {
-                    if (d % 2 == 1) {
-                        drawPix(boatX - d * 2 * px, boatY + 8 * px, px, Color(0xFFE0F7FA).copy(alpha = 0.65f * edgeAlpha))
-                    }
-                }
-                PixelArtSprites.paperBoat.draw(this, boatX, boatY, px, alpha = 0.95f * edgeAlpha)
+                drawLine(Color(0xFFE0F7FA).copy(alpha = 0.55f * edgeAlpha), Offset(boatX - 18f * s, boatY + 4f * s), Offset(boatX - 8f * s, boatY + 4f * s), 1.0.dp.toPx(), StrokeCap.Round)
+                drawSmoothPaperBoat(boatX, boatY, s * 1.1f, 0.95f * edgeAlpha, scratchPath)
             }
         }
 
         SpriteType.BIRD_FLOCK -> {
             if (edgeAlpha > 0.02f) {
                 val leadX = w * t
-                val leadY = 5 * px
-                val bird = if (animFrame == 0) PixelArtSprites.birdUp else PixelArtSprites.birdDown
+                val leadY = 14f * s
+                val col = if (isDark) Color(0xFFCFD8DC) else Color(0xFF37474F)
                 for (b in 0 until 4) {
-                    val bx = leadX - b * 9 * px
-                    val by = leadY + (if (b % 2 == 0) b * 1.5f else -b * 1.0f) * px
-                    bird.draw(this, bx, by, px * 0.85f, alpha = 0.72f * edgeAlpha)
+                    val wingUp = sin(elapsedSec * 7.5f + b * 1.1f) > 0f
+                    drawSmoothBird(leadX - b * 14f * s, leadY + (if (b % 2 == 0) b * 2.5f else -b * 1.6f) * s, s * 0.95f, wingUp, col, 0.76f * edgeAlpha, scratchPath)
                 }
             }
         }
 
         SpriteType.CHAKRA_GLIDER, SpriteType.KITES_TRICOLOR -> {
-            val k1x = w * 0.10f + sin(elapsedSec * 1.2f) * 2 * px
-            val k1y = 4 * px + cos(elapsedSec * 1.5f) * px
-            val k2x = w * 0.82f + cos(elapsedSec * 1.1f) * 2 * px
-            val k2y = 5 * px + sin(elapsedSec * 1.4f) * px
-            PixelArtSprites.kiteSaffron.draw(this, k1x, k1y, px * 0.9f, alpha = 0.94f * intro)
-            PixelArtSprites.kiteGreen.draw(this, k2x, k2y, px * 0.9f, alpha = 0.94f * intro)
+            val k1x = w * 0.12f + sin(elapsedSec * 1.2f) * 3f * s
+            val k1y = 16f * s + cos(elapsedSec * 1.5f) * 2f * s
+            val k2x = w * 0.86f + cos(elapsedSec * 1.1f) * 3f * s
+            val k2y = 18f * s + sin(elapsedSec * 1.4f) * 2f * s
+            drawDetailedKite(k1x, k1y, s * 0.95f, Color(0xFFFF9933), Color(0xFFFFE0B2), elapsedSec, 1, 0.94f * intro, scratchPath)
+            drawDetailedKite(k2x, k2y, s * 0.95f, Color(0xFF138808), Color(0xFFC8E6C9), elapsedSec, 2, 0.94f * intro, scratchPath)
         }
 
         SpriteType.PAPER_PLANES -> {
             if (edgeAlpha > 0.02f) {
                 val ptx = w * t
-                val pty = 5 * px + sin(elapsedSec * 2.4f) * 2 * px
-                for (d in 1..6) {
-                    drawPix(ptx - d * 2.5f * px, pty + 3 * px + (if (d % 2 == 0) px else 0f), px, Color(0xFF90CAF9).copy(alpha = 0.55f * edgeAlpha))
-                }
-                PixelArtSprites.paperPlane.draw(this, ptx, pty, px, alpha = 0.95f * edgeAlpha)
+                val pty = 16f * s + sin(elapsedSec * 2.4f) * 3f * s
+                drawLine(Color(0xFF90CAF9).copy(alpha = 0.45f * edgeAlpha), Offset(ptx - 24f * s, pty + 1.5f * s), Offset(ptx - 8f * s, pty + 0.5f * s), 1.0.dp.toPx(), StrokeCap.Round)
+                drawSmoothPaperPlane(ptx, pty, s * 1.05f, 0.95f * edgeAlpha, scratchPath)
             }
         }
 
         SpriteType.DIYA_FIREWORKS -> {
-            // Crisp stepped pixel firework bursts blooming in upper corners
             val cycle = (elapsedSec * 0.52f) % 1f
-            val stage = (cycle * 5f).toInt().coerceIn(0, 4)
-            val burstAlpha = (1f - cycle * 0.82f) * intro
+            val burstAlpha = (1f - cycle * 0.85f) * intro
             val cx = if (((elapsedSec * 0.52f).toInt() % 2) == 0) w * 0.16f else w * 0.84f
-            val cy = 9 * px
-            val gold = Color(0xFFFFD54F).copy(alpha = burstAlpha)
-            val rose = Color(0xFFFF8A65).copy(alpha = burstAlpha)
-            val r = (stage + 1) * 2
+            val cy = 22f * s
+            val r = (4f + cycle * 20f) * s
             for (k in 0 until 8) {
                 val a = k * (PI.toFloat() / 4f)
-                val fx = cx + cos(a) * r * px
-                val fy = cy + sin(a) * r * px
-                drawPix(fx, fy, px, if (k % 2 == 0) gold else rose)
+                drawStarFlare(cx + cos(a) * r, cy + sin(a) * r, 3.0f * s, if (k % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFF8A65), burstAlpha, scratchPath)
             }
         }
 
         SpriteType.ELEPHANT_PARADE -> {
             if (edgeAlpha > 0.02f) {
-                val ex = w * t
-                val ey = h - 11 * px
-                val el = if (animFrame == 0) PixelArtSprites.elephantFrameA else PixelArtSprites.elephantFrameB
-                el.draw(this, ex, ey, px, alpha = 0.94f * edgeAlpha)
+                drawSmoothElephantSilhouette(w * t, h - 4f * s, s * 1.15f, elapsedSec * 5f, 0.92f * edgeAlpha, scratchPath)
             }
         }
 
         SpriteType.BOAT_ROW -> {
             if (edgeAlpha > 0.02f) {
-                val bx = w * t
-                val by = h - 8 * px + (if (animFrame == 0) 0f else px * 0.5f)
-                PixelArtSprites.snakeBoat.draw(this, bx, by, px, alpha = 0.95f * edgeAlpha)
+                val by = h - 10f * s + sin(elapsedSec * 3.5f) * 1.2f * s
+                drawSmoothSnakeBoat(w * t, by, s * 1.25f, 0.94f * edgeAlpha, scratchPath)
             }
         }
 
         SpriteType.CRESCENT_LANTERN, SpriteType.LANTERN_GLOW -> {
-            val swingX = sin(elapsedSec * 1.9f) * 1.5f * px
-            drawPixelLine(w * 0.13f, 0f, w * 0.13f + swingX, 5 * px, px, rimColor.copy(alpha = 0.65f * intro))
-            PixelArtSprites.fanousLantern.draw(this, w * 0.13f - 3 * px + swingX, 4 * px, px, alpha = 0.96f * intro)
+            val swingX = sin(elapsedSec * 1.9f) * 3.0f * s
+            drawLine(rimColor.copy(alpha = 0.65f * intro), Offset(w * 0.13f, 0f), Offset(w * 0.13f + swingX, 14f * s), 1.0.dp.toPx())
+            drawSmoothFanousLantern(w * 0.13f + swingX, 18f * s, s * 1.25f, 0.96f * intro, scratchPath)
         }
 
         SpriteType.GANESH_IDOL -> {
-            // Centered sacred pixel-art Lord Ganesha idol with golden prabhavali halo & flanking diyas
-            val idolPx = px * 1.45f
-            val idolW = PixelArtSprites.ganeshIdol.widthPx * idolPx
-            val idolH = PixelArtSprites.ganeshIdol.heightPx * idolPx
             val cx = w * 0.5f
             val cy = h * 0.48f
-            val glowPulse = if (reduceMotion) 0.24f else 0.20f + 0.06f * sin(elapsedSec * 2.2f)
-            // Stepped golden pixel prabhavali halo ring behind idol
-            val haloR = 14
-            val haloBase = Color(0xFFFFCA28).copy(alpha = glowPulse * intro)
-            for (dy in -haloR..haloR) {
-                for (dx in -haloR..haloR) {
-                    val d2 = dx * dx + dy * dy
-                    if (d2 in 105..196 && (dx + dy) % 2 == 0) {
-                        drawPix(cx + dx * px, cy + dy * px, px, haloBase)
-                    } else if (d2 < 105 && (dx + dy) % 3 == 0) {
-                        drawPix(cx + dx * px, cy + dy * px, px, Color(0xFFFFE082).copy(alpha = glowPulse * 0.45f * intro))
-                    }
-                }
-            }
-            val idolAlpha = (if (isDark) 0.54f else 0.44f) * intro
-            PixelArtSprites.ganeshIdol.draw(this, cx - idolW * 0.5f, cy - idolH * 0.5f, idolPx, alpha = idolAlpha)
-
-            // Flanking flickering pixel diyas grounding the scene on left & right bottom
-            val leftDiya = if (animFrame == 0) PixelArtSprites.diyaFrameA else PixelArtSprites.diyaFrameB
-            val rightDiya = if (animFrame == 1) PixelArtSprites.diyaFrameA else PixelArtSprites.diyaFrameB
-            leftDiya.draw(this, w * 0.10f, h - 10 * px, px, alpha = 0.94f * intro)
-            rightDiya.draw(this, w * 0.80f, h - 10 * px, px, alpha = 0.94f * intro)
+            val pulse = if (reduceMotion) 1f else 0.92f + 0.10f * sin(elapsedSec * 2.2f)
+            drawSmoothSacredHalo(cx, cy, 34f * s * pulse, Color(0xFFFFCA28), Color(0xFFFF8F00), 0.72f * intro)
+            drawSmoothGaneshEmblem(cx, cy, s * 2.0f, (if (isDark) 0.56f else 0.46f) * intro, scratchPath)
+            val f1 = 0.5f + 0.5f * sin(elapsedSec * 9f)
+            val f2 = 0.5f + 0.5f * cos(elapsedSec * 8.5f)
+            drawSmoothDiya(w * 0.12f, h - 10f * s, s * 1.05f, f1, 0.94f * intro, scratchPath)
+            drawSmoothDiya(w * 0.88f, h - 10f * s, s * 1.05f, f2, 0.94f * intro, scratchPath)
         }
 
         SpriteType.SHIVA_IDOL -> {
-            // Centered serene pixel-art Lord Shiva idol with indigo-silver cosmic halo & Trishul
-            val idolPx = px * 1.48f
-            val idolW = PixelArtSprites.shivaIdol.widthPx * idolPx
-            val idolH = PixelArtSprites.shivaIdol.heightPx * idolPx
             val cx = w * 0.5f
             val cy = h * 0.48f
-            val glowPulse = if (reduceMotion) 0.24f else 0.20f + 0.07f * sin(elapsedSec * 1.8f)
-            val haloR = 14
-            val auraCol = Color(0xFF7986CB).copy(alpha = glowPulse * intro)
-            val silverCol = Color(0xFFE8EAF6).copy(alpha = glowPulse * 0.65f * intro)
-            for (dy in -haloR..haloR) {
-                for (dx in -haloR..haloR) {
-                    val d2 = dx * dx + dy * dy
-                    if (d2 in 120..196 && (dx + dy) % 2 == 0) {
-                        drawPix(cx + dx * px, cy + dy * px, px, silverCol)
-                    } else if (d2 < 120 && (dx + dy) % 3 == 0) {
-                        drawPix(cx + dx * px, cy + dy * px, px, auraCol)
-                    }
-                }
-            }
-            val idolAlpha = (if (isDark) 0.56f else 0.46f) * intro
-            PixelArtSprites.shivaIdol.draw(this, cx - idolW * 0.5f, cy - idolH * 0.5f, idolPx, alpha = idolAlpha)
-
-            // Flanking golden sacred stars & lotus flowers
-            val starA = if (animFrame == 0) 0.90f else 0.50f
-            PixelArtSprites.starGold.draw(this, w * 0.14f, h * 0.22f, px * 0.85f, alpha = starA * intro)
-            PixelArtSprites.blossomPink.draw(this, w * 0.80f, h - 9 * px, px, alpha = 0.78f * intro, colorOverride = Color(0xFF9FA8DA).copy(alpha = 0.82f * intro))
+            val pulse = if (reduceMotion) 1f else 0.92f + 0.10f * sin(elapsedSec * 1.8f)
+            drawSmoothSacredHalo(cx, cy, 34f * s * pulse, Color(0xFF9FA8DA), Color(0xFF5C6BC0), 0.72f * intro)
+            drawSmoothShivaEmblem(cx, cy, s * 1.95f, (if (isDark) 0.58f else 0.48f) * intro, scratchPath, scratchCutPath)
+            drawStarFlare(w * 0.14f, h * 0.22f, 6.2f * s, Color(0xFFFFD54F), (0.60f + 0.40f * sin(elapsedSec * 3f)) * intro, scratchPath)
+            drawSmoothBlossom(w * 0.86f, h - 14f * s, 7.0f * s, Color(0xFF9FA8DA), Color(0xFFE8EAF6), 0.80f * intro)
         }
 
         SpriteType.SANTA_SLEIGH -> {
-            // Flying pixel-art Santa Claus sleigh pulled by 2 animated galloping reindeer (lead Rudolph!)
-            val sp = px * 0.95f
-            val sleighX = if (reduceMotion) w * 0.18f else (w * t) - 10 * sp
-            val bob = if (reduceMotion) 0f else sin(elapsedSec * 2.6f) * 1.4f * px
-            val sleighY = 7 * px + bob
+            val sleighX = if (reduceMotion) w * 0.18f else (w * t) - 20f * s
+            val bob = if (reduceMotion) 0f else sin(elapsedSec * 2.6f) * 2.6f * s
+            val sleighY = 18f * s + bob
             val alpha = if (reduceMotion) 0.96f * intro else edgeAlpha
-
             if (alpha > 0.02f) {
-                // Magic golden & white pixel stardust trail behind Santa's sleigh
-                val goldCol = Color(0xFFFFE082).copy(alpha = 0.82f * alpha)
-                val whiteCol = Color(0xFFFFFFFF).copy(alpha = 0.72f * alpha)
-                for (d in 1..8) {
-                    val tx = sleighX - d * 2.4f * sp
-                    val ty = sleighY + 7 * sp + (if (d % 2 == 0) -sp else sp)
-                    drawPix(tx, ty, px, if (d % 2 == 0) goldCol else whiteCol)
-                }
-
-                // Santa in red-and-gold sleigh packed with gifts
-                PixelArtSprites.santaSleigh.draw(this, sleighX, sleighY, sp, alpha = alpha)
-
-                // Golden pixel reins connecting sleigh to reindeer team
-                val deer1X = sleighX + 18 * sp
-                val deer1Y = sleighY + 2 * sp + (if (animFrame == 0) 0f else -0.6f * sp)
-                val deer2X = deer1X + 13 * sp
-                val deer2Y = sleighY + 1 * sp + (if (animFrame == 1) 0f else -0.6f * sp)
-                val reinCol = Color(0xFFFFCA28).copy(alpha = 0.80f * alpha)
-                drawPixelLine(sleighX + 15 * sp, sleighY + 6 * sp, deer1X + 7 * sp, deer1Y + 4 * sp, px, reinCol, stepEvery = 2)
-                drawPixelLine(deer1X + 9 * sp, deer1Y + 4 * sp, deer2X + 7 * sp, deer2Y + 4 * sp, px, reinCol, stepEvery = 2)
-
-                // Galloping reindeer + lead Rudolph with glowing red nose!
-                val deer1 = if (animFrame == 0) PixelArtSprites.reindeerFrameA else PixelArtSprites.reindeerFrameB
-                val rudolph = if (animFrame == 1) PixelArtSprites.rudolphFrameA else PixelArtSprites.rudolphFrameB
-                deer1.draw(this, deer1X, deer1Y, sp, alpha = alpha)
-                rudolph.draw(this, deer2X, deer2Y, sp, alpha = alpha)
-
-                // Subtle red pixel nose glow around Rudolph
-                drawPix(deer2X + 11 * sp, deer2Y + 2 * sp, px, Color(0xFFFF5252).copy(alpha = 0.45f * alpha))
+                drawSmoothSantaSleighAndReindeer(sleighX, sleighY, s * 1.0f, elapsedSec, alpha, scratchPath)
             }
 
-            // Bottom snowy yard: 3 adorable pixel members building a pixel snowman (⛄) & playing!
-            val groundY = h - 3 * px
+            // Bottom snowy yard: 3 detailed kids building a smooth 3-stage snowman & tossing snowballs
+            val groundY = h - 4f * s
             val buildCycle = if (reduceMotion) 0.9f else (elapsedSec * 0.11f) % 1f
-            val snowmanSprite = when {
-                buildCycle < 0.30f -> PixelArtSprites.snowmanStage1
-                buildCycle < 0.62f -> PixelArtSprites.snowmanStage2
-                else -> PixelArtSprites.snowmanFull
+            val stage = when {
+                buildCycle < 0.30f -> 1
+                buildCycle < 0.62f -> 2
+                else -> 3
             }
-            val smPx = px * 0.96f
-            val smX = w * 0.46f
-            val smY = groundY - snowmanSprite.heightPx * smPx
-            drawOval(
-                color = Color(0xFF0A1E33).copy(alpha = 0.25f * intro),
-                topLeft = Offset(smX - 1 * px, groundY - 1 * px),
-                size = Size(12 * px, 2.5f * px)
-            )
-            snowmanSprite.draw(this, smX, smY, smPx, alpha = 0.96f * intro)
+            drawSmoothSnowman(w * 0.49f, groundY, s * 0.92f, stage, 0.96f * intro)
 
-            // 3 tiny pixel kids building & playing playfully around the snowman
-            val kidPx = px * 0.95f
-            val hop0 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.2f)) * 2.2f * kidPx
-            val hop1 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.8f + 1.4f)) * 2.0f * kidPx
-            val hop2 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.3f + 2.7f)) * 2.4f * kidPx
-            val pushSway = if (reduceMotion) 0f else sin(elapsedSec * 2.0f) * 3.5f * px
+            val k1x = w * 0.32f + (if (reduceMotion) 0f else sin(elapsedSec * 2.0f) * 5f * s)
+            val k2x = w * 0.40f
+            val k3x = w * 0.61f
+            val hop0 = if (reduceMotion) 0f else abs(sin(elapsedSec * 5.2f)) * 2.5f * s
+            val hop1 = if (reduceMotion) 0f else abs(sin(elapsedSec * 5.8f + 1.4f)) * 2.2f * s
+            val hop2 = if (reduceMotion) 0f else abs(sin(elapsedSec * 6.3f + 2.7f)) * 2.6f * s
 
-            val k1x = w * 0.30f + pushSway
-            val k2x = w * 0.39f
-            val k3x = w * 0.59f
-            PixelArtSprites.miniKidCreamRed.draw(this, k1x, groundY - 8 * kidPx - hop0, kidPx, alpha = 0.95f * intro)
-            PixelArtSprites.miniKidCreamBlue.draw(this, k2x, groundY - 8 * kidPx - hop1, kidPx, alpha = 0.95f * intro)
-            PixelArtSprites.miniKidBrownGreen.draw(this, k3x, groundY - 8 * kidPx - hop2, kidPx, alpha = 0.95f * intro, flipX = true)
+            drawDetailedSkater(k1x, groundY - hop0, s * 0.80f, Color(0xFFEF5350), Color(0xFFC62828), Color(0xFFD32F2F), Color.White, Color(0xFFFFDBBE), false, elapsedSec * 3f, 0.95f * intro)
+            drawDetailedSkater(k2x, groundY - hop1, s * 0.80f, Color(0xFF42A5F5), Color(0xFF1565C0), Color(0xFFFFCA28), Color(0xFFEF5350), Color(0xFFF5C9A5), false, elapsedSec * 3.2f + 1f, 0.95f * intro)
+            drawDetailedSkater(k3x, groundY - hop2, s * 0.80f, Color(0xFF66BB6A), Color(0xFF2E7D32), Color(0xFFAB47BC), Color(0xFFFFCA28), Color(0xFFDAAD86), true, elapsedSec * 3.1f + 2f, 0.95f * intro)
 
-            // Playful tossed snowball arc between left & right kids once snowman is built!
             if (buildCycle >= 0.58f && !reduceMotion) {
                 val tossP = (elapsedSec * 1.1f) % 1f
-                val ballX = k1x + (k3x - k1x) * tossP + 4 * kidPx
-                val ballY = groundY - 6 * kidPx - sin(tossP * PI.toFloat()) * 11 * kidPx
-                drawCircle(Color.White.copy(alpha = 0.92f * intro), radius = px * 0.95f, center = Offset(ballX, ballY))
+                val ballX = k1x + (k3x - k1x) * tossP
+                val ballY = groundY - 12f * s - sin(tossP * PI.toFloat()) * 16f * s
+                drawCircle(Color.White.copy(alpha = 0.94f * intro), 2.1f * s, Offset(ballX, ballY))
             }
         }
 
         SpriteType.DEVELOPER_BIRTHDAY -> {
-            // Festive August 1st Developer Birthday celebration: cake, balloons, laptop badge, fireworks & 3 cheering kids!
-            val cakePx = px * 1.18f
-            val cake = if (animFrame == 0) PixelArtSprites.birthdayCakeFrameA else PixelArtSprites.birthdayCakeFrameB
-            val cakeX = w * 0.5f - (cake.widthPx * cakePx) * 0.5f
-            val cakeY = h - 12 * px
-            drawCircle(
-                color = Color(0xFFFFCA28).copy(alpha = (if (reduceMotion) 0.22f else 0.16f + 0.08f * sin(elapsedSec * 4.5f)) * intro),
-                radius = 9 * px,
-                center = Offset(w * 0.5f, cakeY + 2 * px)
-            )
-            cake.draw(this, cakeX, cakeY, cakePx, alpha = 0.96f * intro)
+            val cakeY = h - 4f * s
+            val flicker = 0.5f + 0.5f * sin(elapsedSec * 10f)
+            drawCircle(Color(0xFFFFCA28).copy(alpha = 0.24f * intro), 18f * s, Offset(w * 0.5f, cakeY - 12f * s))
+            drawSmoothBirthdayCake(w * 0.5f, cakeY, s * 1.1f, flicker, 0.96f * intro, scratchPath)
 
-            // 4 floating bobbing colorful pixel party balloons flanking left & right
-            val bob1 = if (reduceMotion) 0f else sin(elapsedSec * 2.1f) * 2.2f * px
-            val bob2 = if (reduceMotion) 0f else cos(elapsedSec * 1.9f + 1f) * 2.2f * px
-            val bob3 = if (reduceMotion) 0f else sin(elapsedSec * 2.3f + 2f) * 2.0f * px
-            val bob4 = if (reduceMotion) 0f else cos(elapsedSec * 2.0f + 0.5f) * 2.0f * px
-            PixelArtSprites.balloonRed.draw(this, w * 0.06f, h * 0.20f + bob1, px * 0.95f, alpha = 0.92f * intro)
-            PixelArtSprites.balloonGold.draw(this, w * 0.14f, h * 0.12f + bob2, px * 0.90f, alpha = 0.90f * intro)
-            PixelArtSprites.balloonCyan.draw(this, w * 0.84f, h * 0.14f + bob3, px * 0.92f, alpha = 0.92f * intro)
-            PixelArtSprites.balloonPink.draw(this, w * 0.90f, h * 0.28f + bob4, px * 0.88f, alpha = 0.90f * intro)
+            val bob1 = if (reduceMotion) 0f else sin(elapsedSec * 2.1f) * 3.5f * s
+            val bob2 = if (reduceMotion) 0f else cos(elapsedSec * 1.9f + 1f) * 3.5f * s
+            val bob3 = if (reduceMotion) 0f else sin(elapsedSec * 2.3f + 2f) * 3.2f * s
+            val bob4 = if (reduceMotion) 0f else cos(elapsedSec * 2.0f + 0.5f) * 3.2f * s
+            drawSmoothBalloon(w * 0.08f, h * 0.28f + bob1, s * 1.0f, Color(0xFFEF5350), 0.92f * intro)
+            drawSmoothBalloon(w * 0.16f, h * 0.18f + bob2, s * 0.92f, Color(0xFFFFCA28), 0.90f * intro)
+            drawSmoothBalloon(w * 0.84f, h * 0.20f + bob3, s * 0.95f, Color(0xFF26C6DA), 0.92f * intro)
+            drawSmoothBalloon(w * 0.91f, h * 0.34f + bob4, s * 0.90f, Color(0xFFF48FB1), 0.90f * intro)
 
-            // Crisp developer laptop code badge bobbing softly in upper-left near balloons
-            val lapBob = if (reduceMotion) 0f else sin(elapsedSec * 2.4f) * 1.3f * px
-            PixelArtSprites.codeLaptopBadge.draw(this, w * 0.20f, 6 * px + lapBob, px * 0.92f, alpha = 0.94f * intro)
+            val lapBob = if (reduceMotion) 0f else sin(elapsedSec * 2.4f) * 2.4f * s
+            drawSmoothCodeLaptop(w * 0.24f, 18f * s + lapBob, s * 0.95f, 0.94f * intro)
 
-            // 3 joyful pixel kids hopping playfully around the birthday cake
-            val kp = px * 0.98f
-            val h0 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.0f)) * 2.5f * kp
-            val h1 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 6.4f + 1.2f)) * 2.5f * kp
-            val h2 = if (reduceMotion) 0f else kotlin.math.abs(sin(elapsedSec * 5.8f + 2.4f)) * 2.5f * kp
-            PixelArtSprites.miniKidCreamRed.draw(this, w * 0.28f, h - 10 * kp - h0, kp, alpha = 0.95f * intro)
-            PixelArtSprites.miniKidCreamBlue.draw(this, w * 0.65f, h - 10 * kp - h1, kp, alpha = 0.95f * intro, flipX = true)
-            PixelArtSprites.miniKidBrownGreen.draw(this, w * 0.74f, h - 9 * kp - h2, kp, alpha = 0.95f * intro, flipX = true)
+            val groundY = h - 4f * s
+            val h0 = if (reduceMotion) 0f else abs(sin(elapsedSec * 6.0f)) * 3.2f * s
+            val h1 = if (reduceMotion) 0f else abs(sin(elapsedSec * 6.4f + 1.2f)) * 3.2f * s
+            val h2 = if (reduceMotion) 0f else abs(sin(elapsedSec * 5.8f + 2.4f)) * 3.2f * s
+            drawDetailedSkater(w * 0.30f, groundY - h0, s * 0.82f, Color(0xFFEF5350), Color(0xFFC62828), Color(0xFFFFCA28), Color.White, Color(0xFFFFDBBE), false, elapsedSec * 4f, 0.95f * intro)
+            drawDetailedSkater(w * 0.67f, groundY - h1, s * 0.82f, Color(0xFF42A5F5), Color(0xFF1565C0), Color(0xFFEC407A), Color(0xFFFFCA28), Color(0xFFF5C9A5), true, elapsedSec * 4.2f + 1f, 0.95f * intro)
+            drawDetailedSkater(w * 0.76f, groundY - h2, s * 0.82f, Color(0xFF66BB6A), Color(0xFF2E7D32), Color(0xFFAB47BC), Color(0xFFFF8A65), Color(0xFFDAAD86), true, elapsedSec * 4.1f + 2f, 0.95f * intro)
 
-            // Upper-right golden sparkle firework burst
             val fwCycle = if (reduceMotion) 0.45f else (elapsedSec * 0.58f) % 1f
-            val fwAlpha = (1f - fwCycle * 0.8f) * intro
-            val fwR = (1.5f + fwCycle * 6.5f) * px
-            val fwCx = w * 0.78f
-            val fwCy = 9 * px
+            val fwAlpha = (1f - fwCycle * 0.82f) * intro
+            val fwR = (4f + fwCycle * 16f) * s
+            val fwCx = w * 0.76f
+            val fwCy = 18f * s
             for (k in 0 until 8) {
                 val a = k * (PI.toFloat() / 4f)
-                val fx = fwCx + cos(a) * fwR
-                val fy = fwCy + sin(a) * fwR
-                val fc = if (k % 2 == 0) Color(0xFFFFCA28) else Color(0xFFF48FB1)
-                drawRect(fc.copy(alpha = fwAlpha), Offset(fx, fy), Size(px * 0.95f, px * 0.95f))
+                drawStarFlare(fwCx + cos(a) * fwR, fwCy + sin(a) * fwR, 3.0f * s, if (k % 2 == 0) Color(0xFFFFCA28) else Color(0xFFF48FB1), fwAlpha, scratchPath)
             }
         }
 
