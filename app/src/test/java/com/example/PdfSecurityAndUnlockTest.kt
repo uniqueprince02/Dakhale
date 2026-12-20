@@ -456,4 +456,169 @@ class PdfSecurityAndUnlockTest {
         )
         assertEquals(PdfUnlockStatus.SUCCESS, validTry.status)
     }
+
+    @Test
+    fun passwordCodec_normalizationByteLimits_andNoTruncation() {
+        // JCE provider check must pass on JVM/Android
+        assertEquals(null, com.example.service.PasswordCodec.checkCryptoProviderAvailability())
+
+        // NFC normalization: decomposed "e\u0301" matches composed "é"
+        val decomposed = "Pae\u0301ss#2026"
+        val composed = "Pa\u00e9ss#2026"
+        assertEquals(
+            com.example.service.PasswordCodec.normalize(composed),
+            com.example.service.PasswordCodec.normalize(decomposed)
+        )
+
+        // Never trim; only warn on leading/trailing space
+        assertTrue(com.example.service.PasswordCodec.hasLeadingOrTrailingSpace(" secret"))
+        assertTrue(com.example.service.PasswordCodec.hasLeadingOrTrailingSpace("secret "))
+        assertFalse(com.example.service.PasswordCodec.hasLeadingOrTrailingSpace("my secret pass"))
+
+        // Validation rules: min 4 (warn < 8), max 127 UTF-8 bytes
+        val shortTooSmall = com.example.service.PasswordCodec.validateForProtect("ab1")
+        assertTrue(shortTooSmall is com.example.service.PasswordCodec.ValidationResult.Invalid)
+
+        val shortAllowed = com.example.service.PasswordCodec.validateForProtect("aB1!")
+        assertTrue(shortAllowed is com.example.service.PasswordCodec.ValidationResult.Valid)
+        assertTrue((shortAllowed as com.example.service.PasswordCodec.ValidationResult.Valid).shortLengthWarning)
+
+        val exact127 = "a".repeat(127)
+        val valid127 = com.example.service.PasswordCodec.validateForProtect(exact127)
+        assertTrue(valid127 is com.example.service.PasswordCodec.ValidationResult.Valid)
+        assertEquals(127, (valid127 as com.example.service.PasswordCodec.ValidationResult.Valid).encoded.byteLength)
+
+        val over128 = "a".repeat(128)
+        val invalid128 = com.example.service.PasswordCodec.validateForProtect(over128)
+        assertTrue(invalid128 is com.example.service.PasswordCodec.ValidationResult.Invalid)
+        assertEquals(
+            "Password too long, maximum 127 bytes",
+            (invalid128 as com.example.service.PasswordCodec.ValidationResult.Invalid).message
+        )
+
+        // ProtectFormSnapshot atomic confirm check
+        val mismatchSnap = com.example.viewmodel.ProtectFormSnapshot(
+            openField = androidx.compose.ui.text.input.TextFieldValue("1234@Qwertyu"),
+            confirmOpenField = androidx.compose.ui.text.input.TextFieldValue("1234@Qwert")
+        )
+        assertTrue(mismatchSnap.openMismatch)
+        assertFalse(mismatchSnap.canSubmit)
+
+        val matchSnap = com.example.viewmodel.ProtectFormSnapshot(
+            openField = androidx.compose.ui.text.input.TextFieldValue("1234@Qwertyu"),
+            confirmOpenField = androidx.compose.ui.text.input.TextFieldValue("1234@Qwertyu")
+        )
+        assertFalse(matchSnap.openMismatch)
+        assertTrue(matchSnap.canSubmit)
+
+        val emptyConfirmSnap = com.example.viewmodel.ProtectFormSnapshot(
+            openField = androidx.compose.ui.text.input.TextFieldValue("1234@Qwertyu"),
+            confirmOpenField = androidx.compose.ui.text.input.TextFieldValue("")
+        )
+        assertFalse(emptyConfirmSnap.openMismatch)
+        assertFalse(emptyConfirmSnap.canSubmit)
+
+        // Short valid password (4 chars) warns but still enables submit
+        val short4Snap = com.example.viewmodel.ProtectFormSnapshot(
+            openField = androidx.compose.ui.text.input.TextFieldValue("aB1!"),
+            confirmOpenField = androidx.compose.ui.text.input.TextFieldValue("aB1!")
+        )
+        assertTrue(short4Snap.canSubmit)
+    }
+
+    @Test
+    fun protectAndUnlock_fullLengthUnicodeKannadaEmoji_noTruncation_andRandomOwnerPassword() {
+        val plain = createRichSamplePdf(tempFolder.newFile("plain_full.pdf"))
+
+        val passwords = listOf(
+            "8char" to "1234@Qwe",
+            "12char" to "1234@Qwertyu",
+            "20char_spaces" to " My Pass Word 2026! ",
+            "accented" to "P\u00e4ssw\u00f6rd#2026",
+            "kannada" to "\u0c95\u0ca8\u0ccd\u0ca8\u0ca1@123",
+            "emoji" to "Lock\uD83D\uDD10Key\u27052026",
+            "64char" to "A1b2C3d4".repeat(8),
+            "127byte" to "Z".repeat(127)
+        )
+
+        for ((label, pwd) in passwords) {
+            val enc = tempFolder.newFile("enc_$label.pdf")
+            val dec = tempFolder.newFile("dec_$label.pdf")
+            val pages = PdfSecurityEngine.protectPdf(
+                sourceFile = plain,
+                outputFile = enc,
+                openPassword = pwd.toCharArray(),
+                ownerPassword = null, // must generate random 36-char owner password, NOT reuse open password
+                permissions = PdfPermissionConfig(
+                    allowPrinting = true,
+                    allowCopying = false,
+                    allowEditing = false,
+                    allowAnnotating = true
+                ),
+                wipePasswords = true
+            )
+            assertEquals("Page count mismatch for $label", 2, pages)
+
+            // Random owner password must NOT equal the open password
+            val ownerCheck = PdfSecurityEngine.unlockPdf(
+                sourceFile = enc,
+                password = pwd.toCharArray(),
+                outputFile = tempFolder.newFile("owner_check_$label.pdf"),
+                requireOwnerPermission = true,
+                wipePassword = true
+            )
+            assertEquals("Open password must not act as owner password for $label", PdfUnlockStatus.NOT_OWNER_PASSWORD, ownerCheck.status)
+
+            // 8-char prefix must NOT unlock passwords longer than 8 chars (proves no truncation)
+            if (pwd.length > 8) {
+                val prefixRes = PdfSecurityEngine.unlockPdf(
+                    sourceFile = enc,
+                    password = pwd.substring(0, 8).toCharArray(),
+                    outputFile = tempFolder.newFile("prefix_$label.pdf"),
+                    requireOwnerPermission = false,
+                    wipePassword = true
+                )
+                assertEquals("8-char prefix must fail for $label", PdfUnlockStatus.WRONG_PASSWORD, prefixRes.status)
+            }
+
+            // Full exact password unlocks cleanly and preserves metadata & page count
+            val unlockRes = PdfSecurityEngine.unlockPdf(
+                sourceFile = enc,
+                password = pwd.toCharArray(),
+                outputFile = dec,
+                requireOwnerPermission = false,
+                wipePassword = true
+            )
+            assertEquals("Unlock failed for $label: ${unlockRes.errorMessage}", PdfUnlockStatus.SUCCESS, unlockRes.status)
+            assertEquals(2, unlockRes.pageCount)
+            assertFalse(PdfSecurityEngine.inspectPdf(dec).isEncrypted)
+        }
+
+        // 128-byte password is rejected explicitly before encrypting
+        val out128 = File(tempFolder.root, "enc_128_reject.pdf")
+        var msg128 = ""
+        try {
+            PdfSecurityEngine.protectPdf(
+                sourceFile = plain,
+                outputFile = out128,
+                openPassword = "X".repeat(128).toCharArray(),
+                wipePasswords = true
+            )
+        } catch (e: IllegalArgumentException) {
+            msg128 = e.message.orEmpty()
+        }
+        assertEquals("Password too long, maximum 127 bytes", msg128)
+        assertFalse(out128.exists())
+    }
+
+    @Test
+    fun protectSelfTest_passesAllCases() {
+        val report = PdfSecurityEngine.runProtectSelfTest(tempFolder.newFolder("selftest_root"))
+        assertEquals("Provider error: ${report.providerError}", null, report.providerError)
+        assertTrue(
+            "Self-test failures: ${report.cases.filterNot { it.passed }}",
+            report.allPassed
+        )
+        assertEquals(9, report.totalCount)
+    }
 }

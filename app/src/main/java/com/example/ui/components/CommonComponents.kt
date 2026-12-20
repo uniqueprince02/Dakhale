@@ -108,8 +108,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +131,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.model.OperationProgress
 import com.example.service.FileHelperService
 import com.example.service.ImageService
+import com.example.service.PasswordCodec
 import com.example.ui.responsive.ResponsiveLayoutRules
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -579,19 +582,19 @@ private val ImmediateBulletMaskTransformation = VisualTransformation { text ->
 }
 
 @Composable
-fun SecurePasswordOutlinedField(
-    chars: MutableList<Char>,
-    onCharsChanged: () -> Unit,
+fun SecurePasswordTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     isError: Boolean = false,
     enabled: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
     testTagPrefix: String = "pdf_password"
 ) {
     var visible by remember { mutableStateOf(false) }
-    var textRevision by remember { mutableIntStateOf(0) }
     val hostView = LocalView.current
 
     DisposableEffect(hostView) {
@@ -601,22 +604,11 @@ fun SecurePasswordOutlinedField(
         onDispose { }
     }
 
-    // Read textRevision so plain MutableList callers trigger updates, and read chars directly
-    // so external clears (e.g., after unlock/protect) immediately clear the displayed value.
-    @Suppress("UNUSED_VARIABLE")
-    val revision = textRevision
-    val currentValue = if (chars.isEmpty()) "" else String(chars.toCharArray())
-
     OutlinedTextField(
-        value = currentValue,
+        value = value,
         onValueChange = { updated ->
-            chars.fill('\u0000')
-            chars.clear()
-            for (c in updated) {
-                chars.add(c)
-            }
-            textRevision++
-            onCharsChanged()
+            // Keep the exact text as entered (never trim, lowercase, or truncate).
+            onValueChange(updated)
         },
         label = { Text(label) },
         enabled = enabled,
@@ -624,12 +616,19 @@ fun SecurePasswordOutlinedField(
         singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else ImmediateBulletMaskTransformation,
         keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
             keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Done
+            imeAction = imeAction
         ),
         keyboardActions = KeyboardActions(
-            onDone = { onDone?.invoke() }
+            onDone = {
+                // Commit any active IME composition before running onDone checks.
+                if (value.composition != null) {
+                    onValueChange(value.copy(composition = null))
+                }
+                onDone?.invoke()
+            }
         ),
         trailingIcon = {
             IconButton(
@@ -648,6 +647,61 @@ fun SecurePasswordOutlinedField(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .semantics { contentDescription = label }
             .testTag("${testTagPrefix}_input")
+    )
+}
+
+@Composable
+fun SecurePasswordOutlinedField(
+    chars: MutableList<Char>,
+    onCharsChanged: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    isError: Boolean = false,
+    enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
+    testTagPrefix: String = "pdf_password"
+) {
+    var textRevision by remember { mutableIntStateOf(0) }
+    var fieldValue by remember { mutableStateOf(TextFieldValue("")) }
+
+    // Keep internal TextFieldValue synchronized with external clears/updates on chars
+    @Suppress("UNUSED_VARIABLE")
+    val revision = textRevision
+    val externalText = if (chars.isEmpty()) "" else String(chars.toCharArray())
+    val effectiveValue = if (fieldValue.text == externalText) {
+        fieldValue
+    } else {
+        TextFieldValue(
+            text = externalText,
+            selection = androidx.compose.ui.text.TextRange(externalText.length),
+            composition = null
+        )
+    }
+
+    SecurePasswordTextField(
+        value = effectiveValue,
+        onValueChange = { updated ->
+            fieldValue = updated
+            if (updated.text != externalText) {
+                val nextChars = updated.text.toCharArray()
+                chars.fill('\u0000')
+                chars.clear()
+                for (c in nextChars) {
+                    chars.add(c)
+                }
+                PasswordCodec.wipeChars(nextChars)
+                textRevision++
+                onCharsChanged()
+            }
+        },
+        label = label,
+        modifier = modifier,
+        focusRequester = focusRequester,
+        isError = isError,
+        enabled = enabled,
+        onDone = onDone,
+        testTagPrefix = testTagPrefix
     )
 }
 
@@ -767,6 +821,15 @@ fun PdfPasswordDialog(
                 onDone = submit,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (lengthSnapshot > 0 && PasswordCodec.hasLeadingOrTrailingSpace(pwdChars.toCharArray())) {
+                Text(
+                    text = "Password starts or ends with a space",
+                    color = MaterialTheme.colorScheme.tertiary,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
             if (!errorText.isNullOrBlank()) {
                 Text(

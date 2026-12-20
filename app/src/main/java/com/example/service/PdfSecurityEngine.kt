@@ -1,14 +1,24 @@
 package com.example.service
 
+import android.util.Log
+import com.example.BuildConfig
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import java.io.File
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.NoSuchAlgorithmException
+import java.security.ProviderException
+import javax.crypto.NoSuchPaddingException
 
 enum class PdfEncryptionCipher(val displayLabel: String) {
     NONE("None"),
@@ -71,20 +81,47 @@ data class PasswordStrengthEvaluation(
     val hint: String
 )
 
+data class ProtectSelfTestCaseResult(
+    val label: String,
+    val charLength: Int,
+    val byteLength: Int,
+    val passed: Boolean,
+    val detail: String
+)
+
+data class ProtectSelfTestReport(
+    val allPassed: Boolean,
+    val cases: List<ProtectSelfTestCaseResult>,
+    val providerError: String? = null
+) {
+    val passedCount: Int get() = cases.count { it.passed }
+    val totalCount: Int get() = cases.size
+}
+
+class PdfProtectionVerificationException(
+    message: String = "Could not protect this file",
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
+
 /**
  * Pure-JVM / PDFBox-Android PDF security engine.
- * Supports inspecting, unlocking (RC4-40/128, AES-128, AES-256), and AES-256 protecting PDFs.
+ * Supports inspecting, unlocking (RC4-40/128, AES-128, AES-256 R5/R6), and AES-256 (R6) protecting PDFs.
  *
  * Security & privacy invariants:
- * - Accepts CharArray credentials and wipes sensitive buffers in finally blocks when requested.
+ * - Uses shared [PasswordCodec] everywhere (NFC normalization, never trims/lowercases/truncates).
+ * - Accepts CharArray credentials, keeps password buffers alive through save AND verification,
+ *   and wipes sensitive buffers in finally blocks AFTER verification completes.
+ * - Debug-only diagnostics log only operation, revision, key length, char/byte lengths, and outcome.
+ *   Never logs passwords or any part of them.
  * - Never performs password guessing, dictionary attacks, or owner-password bypasses.
  */
 object PdfSecurityEngine {
 
+    private const val LOG_TAG = "DakhalePdfSecurity"
     private const val MAX_TRAILER_SCAN_BYTES = 160 * 1024
 
     fun wipeChars(chars: CharArray?) {
-        chars?.fill('\u0000')
+        PasswordCodec.wipeChars(chars)
     }
 
     fun evaluatePasswordStrength(chars: CharArray): PasswordStrengthEvaluation {
@@ -128,57 +165,82 @@ object PdfSecurityEngine {
             if (wipePassword) wipeChars(password)
             return PdfSecurityInspection(
                 isCorrupt = true,
-                errorMessage = "File not found or empty."
+                errorMessage = "The file is damaged"
             )
         }
-        val pwdString = if (password != null) String(password) else ""
-        return try {
-            val doc = if (password != null) {
-                PDDocument.load(file, pwdString)
-            } else {
-                PDDocument.load(file)
-            }
-            doc.use { pd ->
-                val isEncrypted = pd.isEncrypted
-                val cipher = if (isEncrypted) detectCipher(pd) else PdfEncryptionCipher.NONE
-                val ap = pd.currentAccessPermission
-                val canPrint = !isEncrypted || (ap?.canPrint() ?: true)
-                val canCopy = !isEncrypted || (ap?.canExtractContent() ?: true)
-                val canEdit = !isEncrypted || ((ap?.canModify() ?: true) && (ap?.canAssembleDocument() ?: true))
-                val canAnnotate = !isEncrypted || (ap?.canModifyAnnotations() ?: true)
-                val ownerUnlocked = !isEncrypted || (ap?.isOwnerPermission ?: false)
-                val restricted = isEncrypted && !ownerUnlocked && (!canPrint || !canCopy || !canEdit || !canAnnotate)
+        val inferredCipher = inferCipherFromRawPdf(file)
+        val candidates = if (password != null) {
+            PasswordCodec.buildOpenCandidates(password, inferredCipher)
+        } else {
+            listOf("" to "none")
+        }
+        val charLen = password?.size ?: 0
+        val byteLen = if (password != null) PasswordCodec.utf8ByteLength(String(password)) else 0
 
-                PdfSecurityInspection(
-                    isEncrypted = isEncrypted,
-                    cipher = cipher,
-                    requiresOpenPassword = false,
-                    hasRestrictions = restricted,
-                    isOwnerUnlocked = ownerUnlocked,
-                    canPrint = canPrint,
-                    canCopy = canCopy,
-                    canEdit = canEdit,
-                    canAnnotate = canAnnotate,
-                    isCorrupt = false,
-                    isUnsupportedEncryption = false
-                )
+        return try {
+            var lastInvalid: Throwable? = null
+            for ((candidatePwd, encodingLabel) in candidates) {
+                try {
+                    val doc = loadDocumentWithMemoryFallback(
+                        file = file,
+                        password = if (password == null) null else candidatePwd
+                    )
+                    doc.use { pd ->
+                        val isEncrypted = pd.isEncrypted
+                        val cipher = if (isEncrypted) detectCipher(pd) else PdfEncryptionCipher.NONE
+                        val rev = if (isEncrypted) pd.encryption?.revision ?: 0 else 0
+                        val keyBits = if (isEncrypted) pd.encryption?.length ?: 0 else 0
+                        val ap = pd.currentAccessPermission
+                        val canPrint = !isEncrypted || (ap?.canPrint() ?: true)
+                        val canCopy = !isEncrypted || (ap?.canExtractContent() ?: true)
+                        val canEdit = !isEncrypted || ((ap?.canModify() ?: true) && (ap?.canAssembleDocument() ?: true))
+                        val canAnnotate = !isEncrypted || (ap?.canModifyAnnotations() ?: true)
+                        val ownerUnlocked = !isEncrypted || (ap?.isOwnerPermission ?: false)
+                        val restricted = isEncrypted && !ownerUnlocked && (!canPrint || !canCopy || !canEdit || !canAnnotate)
+
+                        safeDebugLog(
+                            operation = "inspect($encodingLabel)",
+                            revision = rev,
+                            keyLengthBits = keyBits,
+                            charLength = charLen,
+                            byteLength = byteLen,
+                            outcome = "ok encrypted=$isEncrypted cipher=${cipher.displayLabel}"
+                        )
+
+                        return PdfSecurityInspection(
+                            isEncrypted = isEncrypted,
+                            cipher = cipher,
+                            requiresOpenPassword = false,
+                            hasRestrictions = restricted,
+                            isOwnerUnlocked = ownerUnlocked,
+                            canPrint = canPrint,
+                            canCopy = canCopy,
+                            canEdit = canEdit,
+                            canAnnotate = canAnnotate,
+                            isCorrupt = false,
+                            isUnsupportedEncryption = false
+                        )
+                    }
+                } catch (e: InvalidPasswordException) {
+                    lastInvalid = e
+                } catch (t: Throwable) {
+                    if (isPasswordRequiredError(t)) {
+                        lastInvalid = t
+                    } else {
+                        throw t
+                    }
+                }
             }
-        } catch (_: InvalidPasswordException) {
-            val inferredCipher = inferCipherFromRawPdf(file)
-            PdfSecurityInspection(
-                isEncrypted = true,
-                cipher = inferredCipher,
-                requiresOpenPassword = true,
-                hasRestrictions = true,
-                isOwnerUnlocked = false,
-                canPrint = false,
-                canCopy = false,
-                canEdit = false,
-                canAnnotate = false
-            )
-        } catch (t: Throwable) {
-            if (isPasswordRequiredError(t)) {
-                val inferredCipher = inferCipherFromRawPdf(file)
+
+            if (lastInvalid != null) {
+                safeDebugLog(
+                    operation = "inspect",
+                    revision = -1,
+                    keyLengthBits = -1,
+                    charLength = charLen,
+                    byteLength = byteLen,
+                    outcome = "password_required cipher=${inferredCipher.displayLabel}"
+                )
                 return PdfSecurityInspection(
                     isEncrypted = true,
                     cipher = inferredCipher,
@@ -191,8 +253,19 @@ object PdfSecurityEngine {
                     canAnnotate = false
                 )
             }
-            val unsupported = isUnsupportedCryptoError(t)
-            val inferredCipher = if (unsupported) inferCipherFromRawPdf(file) else PdfEncryptionCipher.NONE
+
+            PdfSecurityInspection(isCorrupt = true, errorMessage = "The file is damaged")
+        } catch (t: Throwable) {
+            val mapped = classifyFailure(t)
+            val unsupported = mapped.isUnsupported
+            safeDebugLog(
+                operation = "inspect",
+                revision = -1,
+                keyLengthBits = -1,
+                charLength = charLen,
+                byteLength = byteLen,
+                outcome = "error reason=${mapped.outcomeTag}"
+            )
             PdfSecurityInspection(
                 isEncrypted = unsupported || inferredCipher != PdfEncryptionCipher.NONE,
                 cipher = if (unsupported) PdfEncryptionCipher.UNKNOWN_ENCRYPTED else inferredCipher,
@@ -200,11 +273,7 @@ object PdfSecurityEngine {
                 isOwnerUnlocked = false,
                 isCorrupt = !unsupported,
                 isUnsupportedEncryption = unsupported,
-                errorMessage = if (unsupported) {
-                    "This PDF uses an unsupported security handler or encryption mode."
-                } else {
-                    "Unable to inspect PDF. The file appears corrupted or invalid."
-                }
+                errorMessage = mapped.userMessage
             )
         } finally {
             if (wipePassword) wipeChars(password)
@@ -213,7 +282,8 @@ object PdfSecurityEngine {
 
     /**
      * Removes PDF encryption ONLY when the caller supplies the valid password matching user/owner rules.
-     * Preserves pages, bookmarks (document outline), AcroForms, annotations, and metadata.
+     * Supports AES-256 (R5/R6), AES-128, and RC4-40/128, retrying alternate encodings for legacy PDFs.
+     * Verifies after saving that the output opens with no password and that page count and metadata match.
      */
     fun unlockPdf(
         sourceFile: File,
@@ -226,7 +296,7 @@ object PdfSecurityEngine {
             if (wipePassword) wipeChars(password)
             return PdfUnlockResult(
                 status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
-                errorMessage = "Source PDF file is missing or empty."
+                errorMessage = "The file is damaged"
             )
         }
         val sameFile = runCatching { sourceFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
@@ -237,66 +307,132 @@ object PdfSecurityEngine {
                 errorMessage = "Output file must be different from the source PDF."
             )
         }
-        val pwdString = String(password)
+
+        val inferredCipher = inferCipherFromRawPdf(sourceFile)
+        val candidates = PasswordCodec.buildOpenCandidates(password, inferredCipher)
+        val charLen = password.size
+        val byteLen = if (password.isNotEmpty()) PasswordCodec.utf8ByteLength(String(password)) else 0
+
         return try {
-            PDDocument.load(sourceFile, pwdString).use { doc ->
-                val cipher = if (doc.isEncrypted) detectCipher(doc) else PdfEncryptionCipher.NONE
-                val ap = doc.currentAccessPermission
-                val isOwner = !doc.isEncrypted || (ap?.isOwnerPermission ?: false)
+            var lastWrongPassword: Throwable? = null
+            for ((candidatePwd, encodingLabel) in candidates) {
+                try {
+                    loadDocumentWithMemoryFallback(sourceFile, candidatePwd).use { doc ->
+                        val cipher = if (doc.isEncrypted) detectCipher(doc) else PdfEncryptionCipher.NONE
+                        val rev = if (doc.isEncrypted) doc.encryption?.revision ?: 0 else 0
+                        val keyBits = if (doc.isEncrypted) doc.encryption?.length ?: 0 else 0
+                        val ap = doc.currentAccessPermission
+                        val isOwner = !doc.isEncrypted || (ap?.isOwnerPermission ?: false)
 
-                if (requireOwnerPermission && (password.isEmpty() || !isOwner)) {
-                    runCatching { outputFile.delete() }
-                    return PdfUnlockResult(
-                        status = PdfUnlockStatus.NOT_OWNER_PASSWORD,
-                        cipher = cipher,
-                        isOwnerUnlocked = false,
-                        errorMessage = "Enter the permissions (owner) password to remove restrictions."
-                    )
+                        if (requireOwnerPermission && (password.isEmpty() || !isOwner)) {
+                            runCatching { outputFile.delete() }
+                            safeDebugLog(
+                                operation = "unlock($encodingLabel)",
+                                revision = rev,
+                                keyLengthBits = keyBits,
+                                charLength = charLen,
+                                byteLength = byteLen,
+                                outcome = "not_owner_password"
+                            )
+                            return PdfUnlockResult(
+                                status = PdfUnlockStatus.NOT_OWNER_PASSWORD,
+                                cipher = cipher,
+                                isOwnerUnlocked = false,
+                                errorMessage = "Enter the permissions (owner) password to remove restrictions."
+                            )
+                        }
+
+                        val origPageCount = doc.numberOfPages
+                        val origInfo = doc.documentInformation
+                        val origTitle = origInfo?.title
+                        val origAuthor = origInfo?.author
+                        val origSubject = origInfo?.subject
+                        val origCreator = origInfo?.creator
+
+                        // Preserve structure (pages, outline/bookmarks, AcroForm, annotations, documentInformation)
+                        doc.isAllSecurityToBeRemoved = true
+                        outputFile.parentFile?.mkdirs()
+                        doc.save(outputFile)
+
+                        if (!outputFile.exists() || outputFile.length() <= 0L) {
+                            runCatching { outputFile.delete() }
+                            return PdfUnlockResult(
+                                status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
+                                errorMessage = "Could not write the unlocked PDF file."
+                            )
+                        }
+
+                        // Verify unlocked copy opens with NO password and matches page count & metadata
+                        verifyUnlockedOutput(
+                            outputFile = outputFile,
+                            expectedPages = origPageCount,
+                            expectedTitle = origTitle,
+                            expectedAuthor = origAuthor,
+                            expectedSubject = origSubject,
+                            expectedCreator = origCreator
+                        )
+
+                        safeDebugLog(
+                            operation = "unlock($encodingLabel)",
+                            revision = rev,
+                            keyLengthBits = keyBits,
+                            charLength = charLen,
+                            byteLength = byteLen,
+                            outcome = "ok pages=$origPageCount verified=true"
+                        )
+
+                        return PdfUnlockResult(
+                            status = PdfUnlockStatus.SUCCESS,
+                            outputFile = outputFile,
+                            pageCount = origPageCount,
+                            cipher = cipher,
+                            isOwnerUnlocked = isOwner
+                        )
+                    }
+                } catch (e: InvalidPasswordException) {
+                    lastWrongPassword = e
+                } catch (t: Throwable) {
+                    if (isPasswordRequiredError(t)) {
+                        lastWrongPassword = t
+                    } else {
+                        throw t
+                    }
                 }
-
-                // Preserve structure (pages, outline/bookmarks, AcroForm, annotations, documentInformation)
-                doc.isAllSecurityToBeRemoved = true
-                outputFile.parentFile?.mkdirs()
-                doc.save(outputFile)
-
-                if (!outputFile.exists() || outputFile.length() <= 0L) {
-                    runCatching { outputFile.delete() }
-                    return PdfUnlockResult(
-                        status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
-                        errorMessage = "Could not write the unlocked PDF file."
-                    )
-                }
-
-                PdfUnlockResult(
-                    status = PdfUnlockStatus.SUCCESS,
-                    outputFile = outputFile,
-                    pageCount = doc.numberOfPages,
-                    cipher = cipher,
-                    isOwnerUnlocked = isOwner
-                )
             }
-        } catch (_: InvalidPasswordException) {
+
             runCatching { outputFile.delete() }
-            PdfUnlockResult(
-                status = PdfUnlockStatus.WRONG_PASSWORD,
-                errorMessage = "Incorrect password"
-            )
-        } catch (t: Throwable) {
-            runCatching { outputFile.delete() }
-            if (isPasswordRequiredError(t)) {
+            if (lastWrongPassword != null) {
+                safeDebugLog(
+                    operation = "unlock",
+                    revision = -1,
+                    keyLengthBits = -1,
+                    charLength = charLen,
+                    byteLength = byteLen,
+                    outcome = "wrong_password cipher=${inferredCipher.displayLabel}"
+                )
                 return PdfUnlockResult(
                     status = PdfUnlockStatus.WRONG_PASSWORD,
                     errorMessage = "Incorrect password"
                 )
             }
-            val unsupported = isUnsupportedCryptoError(t)
             PdfUnlockResult(
                 status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
-                errorMessage = if (unsupported) {
-                    "Unsupported encryption algorithm or custom security handler."
-                } else {
-                    t.message?.takeIf { it.isNotBlank() } ?: "Could not unlock PDF. File may be corrupted."
-                }
+                errorMessage = "The file is damaged"
+            )
+        } catch (t: Throwable) {
+            runCatching { outputFile.delete() }
+            val mapped = classifyFailure(t)
+            safeDebugLog(
+                operation = "unlock",
+                revision = -1,
+                keyLengthBits = -1,
+                charLength = charLen,
+                byteLength = byteLen,
+                outcome = "error reason=${mapped.outcomeTag}"
+            )
+            PdfUnlockResult(
+                status = PdfUnlockStatus.CORRUPT_OR_UNSUPPORTED,
+                errorMessage = mapped.userMessage
             )
         } finally {
             if (wipePassword) wipeChars(password)
@@ -304,7 +440,13 @@ object PdfSecurityEngine {
     }
 
     /**
-     * Protects a PDF with AES-256 encryption, distinct optional owner password, and granular permissions.
+     * Protects a PDF with AES-256 (R6) encryption, NFC+UTF-8 password encoding (1..127 bytes),
+     * optional separate owner password (or a random 36-char owner password generated per file),
+     * and granular permissions.
+     *
+     * Verifies the saved file before returning (re-opens with the open password, confirms wrong
+     * password and empty password fail). Password buffers remain alive until verification finishes
+     * and are wiped in the finally block.
      */
     fun protectPdf(
         sourceFile: File,
@@ -319,7 +461,7 @@ object PdfSecurityEngine {
                 wipeChars(openPassword)
                 wipeChars(ownerPassword)
             }
-            throw IllegalArgumentException("Source PDF file is missing or empty.")
+            throw IllegalArgumentException("The file is damaged")
         }
         val sameFile = runCatching { sourceFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
         if (sameFile) {
@@ -329,18 +471,52 @@ object PdfSecurityEngine {
             }
             throw IllegalArgumentException("Output file must be different from the source PDF.")
         }
-        val openStr = String(openPassword)
-        val ownerStr = if (ownerPassword != null && ownerPassword.isNotEmpty()) String(ownerPassword) else openStr
-        return try {
-            if (openStr.isEmpty() && ownerStr.isEmpty()) {
-                throw IllegalArgumentException("Enter a password to protect this PDF.")
+
+        val providerIssue = PasswordCodec.checkCryptoProviderAvailability()
+        if (providerIssue != null) {
+            if (wipePasswords) {
+                wipeChars(openPassword)
+                wipeChars(ownerPassword)
             }
+            safeDebugLog("protect", 6, 256, openPassword.size, -1, "security_provider_unavailable")
+            throw IllegalStateException("Security provider not available")
+        }
+
+        var openEncoded: PasswordCodec.EncodedPasswordResult? = null
+        var ownerEncoded: PasswordCodec.EncodedPasswordResult? = null
+        var generatedOwnerChars: CharArray? = null
+
+        return try {
+            val openValidation = PasswordCodec.validateForProtect(openPassword, requireNonEmpty = true)
+            if (openValidation is PasswordCodec.ValidationResult.Invalid) {
+                throw IllegalArgumentException(openValidation.message)
+            }
+            openEncoded = (openValidation as PasswordCodec.ValidationResult.Valid).encoded
+
+            val hasCustomOwner = ownerPassword != null && ownerPassword.isNotEmpty()
+            ownerEncoded = if (hasCustomOwner) {
+                val ownerValidation = PasswordCodec.validateForProtect(ownerPassword!!, requireNonEmpty = true)
+                if (ownerValidation is PasswordCodec.ValidationResult.Invalid) {
+                    throw IllegalArgumentException(ownerValidation.message)
+                }
+                (ownerValidation as PasswordCodec.ValidationResult.Valid).encoded
+            } else {
+                // Generate a distinct random 36-char owner password per file (never empty, never reuse open password)
+                val randomOwner = PasswordCodec.generateRandomOwnerPassword()
+                generatedOwnerChars = randomOwner
+                PasswordCodec.encodeForAes256(randomOwner)
+            }
+
+            val openStr = openEncoded.normalizedString
+            val ownerStr = ownerEncoded.normalizedString
+
             val doc = try {
-                PDDocument.load(sourceFile)
+                loadDocumentWithMemoryFallback(sourceFile, null)
             } catch (_: InvalidPasswordException) {
                 throw IllegalStateException("This PDF is already password-protected. Unlock it first before setting a new password.")
             }
-            doc.use { pd ->
+
+            val savedPageCount = doc.use { pd ->
                 if (pd.isEncrypted) {
                     throw IllegalStateException("This PDF is already encrypted or restricted. Remove its protection first before setting a new password.")
                 }
@@ -363,21 +539,278 @@ object PdfSecurityEngine {
                 outputFile.parentFile?.mkdirs()
                 pd.save(outputFile)
                 if (!outputFile.exists() || outputFile.length() <= 0L) {
-                    throw IllegalStateException("Could not save the protected PDF file.")
+                    throw PdfProtectionVerificationException("Could not protect this file")
                 }
                 pd.numberOfPages
             }
+
+            // Verify BEFORE reporting success while password buffers are still alive
+            verifyProtectedOutput(
+                outputFile = outputFile,
+                openPasswordNormalized = openStr,
+                expectedPages = savedPageCount
+            )
+
+            safeDebugLog(
+                operation = "protect",
+                revision = 6,
+                keyLengthBits = 256,
+                charLength = openEncoded.charLength,
+                byteLength = openEncoded.byteLength,
+                outcome = "ok pages=$savedPageCount customOwner=$hasCustomOwner verified=true"
+            )
+
+            savedPageCount
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
-            if (t is InvalidPasswordException || isPasswordRequiredError(t)) {
-                throw IllegalStateException("This PDF is already password-protected. Unlock it first before setting a new password.")
+            safeDebugLog(
+                operation = "protect",
+                revision = 6,
+                keyLengthBits = 256,
+                charLength = openEncoded?.charLength ?: openPassword.size,
+                byteLength = openEncoded?.byteLength ?: -1,
+                outcome = "error reason=${classifyFailure(t).outcomeTag}"
+            )
+            when {
+                t is PdfProtectionVerificationException -> throw t
+                t is IllegalArgumentException -> throw t
+                t is IllegalStateException && t.message?.contains("already", ignoreCase = true) == true -> throw t
+                t is InvalidPasswordException || isPasswordRequiredError(t) ->
+                    throw IllegalStateException("This PDF is already password-protected. Unlock it first before setting a new password.")
+                isSecurityProviderError(t) ->
+                    throw IllegalStateException("Security provider not available", t)
+                t is OutOfMemoryError ->
+                    throw IllegalStateException("Not enough memory", t)
+                else ->
+                    throw PdfProtectionVerificationException("Could not protect this file", t)
             }
-            throw t
         } finally {
+            openEncoded?.let { PasswordCodec.wipeBytes(it.utf8Bytes) }
+            ownerEncoded?.let { PasswordCodec.wipeBytes(it.utf8Bytes) }
+            wipeChars(generatedOwnerChars)
             if (wipePasswords) {
                 wipeChars(openPassword)
                 wipeChars(ownerPassword)
             }
+        }
+    }
+
+    /**
+     * In-app developer self-test: creates a sample PDF and round-trips AES-256 protect + unlock
+     * across lengths 4, 8, 12, 32, 64, symbols, accented letters, Kannada, and emoji.
+     * Never logs passwords.
+     */
+    fun runProtectSelfTest(tempDir: File): ProtectSelfTestReport {
+        val providerIssue = PasswordCodec.checkCryptoProviderAvailability()
+        if (providerIssue != null) {
+            return ProtectSelfTestReport(
+                allPassed = false,
+                cases = emptyList(),
+                providerError = "Security provider not available ($providerIssue)"
+            )
+        }
+        tempDir.mkdirs()
+        val testRoot = File(tempDir, "protect_selftest_${System.currentTimeMillis()}").apply { mkdirs() }
+        val samplePdf = File(testRoot, "sample.pdf")
+        return try {
+            PDDocument().use { doc ->
+                doc.documentInformation.title = "Self-Test PDF"
+                val page = PDPage(PDRectangle.A4)
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.addRect(72f, 700f, 120f, 30f)
+                    cs.fill()
+                }
+                doc.save(samplePdf)
+            }
+
+            val testCases = listOf(
+                "Length 4" to "aB1!",
+                "Length 8" to "1234@Qwe",
+                "Length 12" to "1234@Qwertyu",
+                "Length 32" to "A1b2C3d4E5f6G7h8I9j0!@#\$%^&*()-_",
+                "Length 64" to "P@ss2026_".repeat(7) + "1",
+                "Symbols" to "!@#\$%^&*()-_=+[]{}|;:',.<>?/~`",
+                "Accented" to "Pässwörd#2026",
+                "Kannada" to "ಕನ್ನಡ@123",
+                "Emoji" to "Lock🔐Key✅2026"
+            )
+
+            val results = testCases.map { (label, pwd) ->
+                val charLen = pwd.length
+                val byteLen = PasswordCodec.utf8ByteLength(pwd)
+                val encFile = File(testRoot, "enc_${label.replace(' ', '_')}.pdf")
+                val decFile = File(testRoot, "dec_${label.replace(' ', '_')}.pdf")
+                runCatching {
+                    protectPdf(
+                        sourceFile = samplePdf,
+                        outputFile = encFile,
+                        openPassword = pwd.toCharArray(),
+                        ownerPassword = null,
+                        permissions = PdfPermissionConfig(),
+                        wipePasswords = true
+                    )
+                    // Confirm 8-char prefix does NOT unlock passwords longer than 8 chars
+                    if (charLen > 8) {
+                        val prefixAttempt = unlockPdf(
+                            sourceFile = encFile,
+                            password = pwd.substring(0, 8).toCharArray(),
+                            outputFile = File(testRoot, "prefix_${label.replace(' ', '_')}.pdf"),
+                            wipePassword = true
+                        )
+                        if (prefixAttempt.status == PdfUnlockStatus.SUCCESS) {
+                            return@runCatching ProtectSelfTestCaseResult(label, charLen, byteLen, false, "8-char prefix unlocked file")
+                        }
+                    }
+                    val unlockRes = unlockPdf(
+                        sourceFile = encFile,
+                        password = pwd.toCharArray(),
+                        outputFile = decFile,
+                        wipePassword = true
+                    )
+                    if (unlockRes.status != PdfUnlockStatus.SUCCESS) {
+                        ProtectSelfTestCaseResult(label, charLen, byteLen, false, unlockRes.errorMessage ?: "Unlock failed")
+                    } else {
+                        ProtectSelfTestCaseResult(label, charLen, byteLen, true, "AES-256 round-trip OK")
+                    }
+                }.getOrElse { err ->
+                    ProtectSelfTestCaseResult(label, charLen, byteLen, false, err.message ?: "Failed")
+                }
+            }
+
+            ProtectSelfTestReport(
+                allPassed = results.all { it.passed },
+                cases = results
+            )
+        } finally {
+            runCatching { testRoot.deleteRecursively() }
+        }
+    }
+
+    private fun verifyProtectedOutput(
+        outputFile: File,
+        openPasswordNormalized: String,
+        expectedPages: Int
+    ) {
+        // 1. Re-open with the exact password — must succeed and be encrypted
+        try {
+            loadDocumentWithMemoryFallback(outputFile, openPasswordNormalized).use { verified ->
+                if (!verified.isEncrypted) {
+                    throw PdfProtectionVerificationException("Could not protect this file")
+                }
+                if (verified.numberOfPages != expectedPages) {
+                    throw PdfProtectionVerificationException("Could not protect this file")
+                }
+            }
+        } catch (e: PdfProtectionVerificationException) {
+            throw e
+        } catch (t: Throwable) {
+            throw PdfProtectionVerificationException("Could not protect this file", t)
+        }
+
+        // 2. Confirm opening with NO password fails
+        if (openPasswordNormalized.isNotEmpty()) {
+            val noPwdOpened = try {
+                loadDocumentWithMemoryFallback(outputFile, "").use { true }
+            } catch (_: InvalidPasswordException) {
+                false
+            } catch (t: Throwable) {
+                if (isPasswordRequiredError(t)) false else throw PdfProtectionVerificationException("Could not protect this file", t)
+            }
+            if (noPwdOpened) {
+                throw PdfProtectionVerificationException("Could not protect this file")
+            }
+        }
+
+        // 3. Confirm opening with a wrong password fails
+        val wrongProbe = "WrongProbe!${System.nanoTime()}_${openPasswordNormalized.length}"
+        val wrongOpened = try {
+            loadDocumentWithMemoryFallback(outputFile, wrongProbe).use { true }
+        } catch (_: InvalidPasswordException) {
+            false
+        } catch (t: Throwable) {
+            if (isPasswordRequiredError(t)) false else throw PdfProtectionVerificationException("Could not protect this file", t)
+        }
+        if (wrongOpened) {
+            throw PdfProtectionVerificationException("Could not protect this file")
+        }
+    }
+
+    private fun verifyUnlockedOutput(
+        outputFile: File,
+        expectedPages: Int,
+        expectedTitle: String?,
+        expectedAuthor: String?,
+        expectedSubject: String?,
+        expectedCreator: String?
+    ) {
+        loadDocumentWithMemoryFallback(outputFile, null).use { verified ->
+            if (verified.isEncrypted) {
+                throw IOException("Unlocked output is still encrypted.")
+            }
+            if (verified.numberOfPages != expectedPages) {
+                throw IOException("Unlocked output page count mismatch.")
+            }
+            val info = verified.documentInformation
+            if (info?.title != expectedTitle ||
+                info?.author != expectedAuthor ||
+                info?.subject != expectedSubject ||
+                info?.creator != expectedCreator
+            ) {
+                throw IOException("Unlocked output metadata mismatch.")
+            }
+        }
+    }
+
+    private fun loadDocumentWithMemoryFallback(file: File, password: String?): PDDocument {
+        return try {
+            if (password != null) {
+                PDDocument.load(file, password, MemoryUsageSetting.setupMixed(8L * 1024L * 1024L))
+            } else {
+                PDDocument.load(file, MemoryUsageSetting.setupMixed(8L * 1024L * 1024L))
+            }
+        } catch (_: OutOfMemoryError) {
+            if (password != null) {
+                PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly())
+            } else {
+                PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly())
+            }
+        }
+    }
+
+    private data class MappedFailure(
+        val userMessage: String,
+        val isUnsupported: Boolean,
+        val outcomeTag: String
+    )
+
+    private fun classifyFailure(t: Throwable): MappedFailure {
+        return when {
+            t is OutOfMemoryError -> MappedFailure(
+                userMessage = "Not enough memory",
+                isUnsupported = false,
+                outcomeTag = "oom"
+            )
+            isSecurityProviderError(t) -> MappedFailure(
+                userMessage = "Security provider not available",
+                isUnsupported = true,
+                outcomeTag = "security_provider_unavailable"
+            )
+            isUnsupportedCryptoError(t) -> MappedFailure(
+                userMessage = "This PDF uses an unsupported encryption",
+                isUnsupported = true,
+                outcomeTag = "unsupported_encryption"
+            )
+            t is PdfProtectionVerificationException -> MappedFailure(
+                userMessage = "Could not protect this file",
+                isUnsupported = false,
+                outcomeTag = "verification_failed"
+            )
+            else -> MappedFailure(
+                userMessage = "The file is damaged",
+                isUnsupported = false,
+                outcomeTag = "damaged_or_io"
+            )
         }
     }
 
@@ -466,12 +899,49 @@ object PdfSecurityEngine {
             (msg.contains("decrypt", ignoreCase = true) && msg.contains("password", ignoreCase = true))
     }
 
+    private fun isSecurityProviderError(t: Throwable): Boolean {
+        if (t is NoSuchAlgorithmException || t is NoSuchPaddingException || t is ProviderException) {
+            return true
+        }
+        val cause = t.cause
+        if (cause is NoSuchAlgorithmException || cause is NoSuchPaddingException || cause is ProviderException || cause is GeneralSecurityException) {
+            return true
+        }
+        val msg = t.message.orEmpty()
+        return msg.contains("provider", ignoreCase = true) ||
+            msg.contains("NoSuchAlgorithm", ignoreCase = true) ||
+            msg.contains("AES/CBC", ignoreCase = true) ||
+            msg.contains("SHA-384", ignoreCase = true) ||
+            msg.contains("SHA-512", ignoreCase = true)
+    }
+
     private fun isUnsupportedCryptoError(t: Throwable): Boolean {
         val msg = t.message.orEmpty()
         return msg.contains("Filter", ignoreCase = true) ||
             msg.contains("security handler", ignoreCase = true) ||
             msg.contains("public key", ignoreCase = true) ||
             msg.contains("algorithm", ignoreCase = true) ||
+            msg.contains("Unknown Encryption Revision", ignoreCase = true) ||
             (t is IOException && msg.contains("Unsupported", ignoreCase = true))
+    }
+
+    /**
+     * Debug-only diagnostic log. NEVER logs any password text, chars, or hashes.
+     */
+    private fun safeDebugLog(
+        operation: String,
+        revision: Int,
+        keyLengthBits: Int,
+        charLength: Int,
+        byteLength: Int,
+        outcome: String
+    ) {
+        if (!BuildConfig.DEBUG) return
+        runCatching {
+            Log.d(
+                LOG_TAG,
+                "op=$operation rev=$revision keyBits=$keyLengthBits chars=$charLength bytes=$byteLength outcome=$outcome"
+            )
+        }
     }
 }

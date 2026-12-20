@@ -107,23 +107,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.CompressionMode
 import com.example.model.DocType
 import com.example.model.OcrLanguage
 import com.example.model.PdfMetadataInfo
 import com.example.service.FileHelperService
 import com.example.service.FileNamingEngine
+import com.example.service.PasswordCodec
 import com.example.service.PdfPermissionConfig
 import com.example.service.PdfSecurityEngine
 import com.example.ui.components.DocumentPageIndicator
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MessageType
-import com.example.ui.components.SecurePasswordOutlinedField
+import com.example.ui.components.SecurePasswordTextField
 import com.example.ui.components.documentPageKeyShortcuts
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
+import com.example.viewmodel.PdfProtectFormViewModel
 import com.example.viewmodel.PdfUiState
 import com.example.viewmodel.PdfWorkspaceViewModel
 import kotlinx.coroutines.launch
@@ -1041,38 +1045,27 @@ fun PdfProtectTab(
     pdfVm: PdfWorkspaceViewModel,
     mainVm: MainViewModel
 ) {
-    val openChars = remember { mutableStateListOf<Char>() }
-    val confirmOpenChars = remember { mutableStateListOf<Char>() }
-    var useSeparateOwner by remember { mutableStateOf(false) }
-    val ownerChars = remember { mutableStateListOf<Char>() }
-    val confirmOwnerChars = remember { mutableStateListOf<Char>() }
+    val formVm: PdfProtectFormViewModel = viewModel(key = "pdf_protect_tab_form")
+    val form by formVm.form.collectAsStateWithLifecycle()
 
-    var pwdRevision by remember { mutableIntStateOf(0) }
-    var allowPrinting by remember { mutableStateOf(true) }
-    var allowCopying by remember { mutableStateOf(true) }
-    var allowEditing by remember { mutableStateOf(true) }
-    var allowAnnotating by remember { mutableStateOf(true) }
     var validationError by remember { mutableStateOf<String?>(null) }
-
+    var protectFailureMessage by remember { mutableStateOf<String?>(null) }
     var savedResultFile by remember { mutableStateOf<File?>(null) }
     var savedResultName by remember { mutableStateOf<String?>(null) }
+    var savedPermissionsSummary by remember { mutableStateOf("") }
 
     var title by remember(state.metadata) { mutableStateOf(state.metadata.title) }
     var author by remember(state.metadata) { mutableStateOf(state.metadata.author) }
     var subject by remember(state.metadata) { mutableStateOf(state.metadata.subject) }
     var creator by remember(state.metadata) { mutableStateOf(state.metadata.creator) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            openChars.fill('\u0000'); openChars.clear()
-            confirmOpenChars.fill('\u0000'); confirmOpenChars.clear()
-            ownerChars.fill('\u0000'); ownerChars.clear()
-            confirmOwnerChars.fill('\u0000'); confirmOwnerChars.clear()
+    val strength = remember(form.openText) {
+        val chars = form.openText.toCharArray()
+        try {
+            PdfSecurityEngine.evaluatePasswordStrength(chars)
+        } finally {
+            PasswordCodec.wipeChars(chars)
         }
-    }
-
-    val strength = remember(pwdRevision) {
-        PdfSecurityEngine.evaluatePasswordStrength(openChars.toCharArray())
     }
     val strengthFraction = (strength.score / 4f).coerceIn(0f, 1f)
     val strengthColor = when (strength.score) {
@@ -1080,6 +1073,76 @@ fun PdfProtectTab(
         2 -> Color(0xFFF57C00)
         3 -> Color(0xFF2E7D32)
         else -> Color(0xFF1B5E20)
+    }
+
+    val openValidation = form.openValidation
+    val ownerValidation = form.ownerValidation
+    val canSubmit = form.canSubmit && !state.securityInspection.isEncrypted
+
+    val submitProtect: () -> Unit = {
+        val openVal = form.openValidation
+        val ownerVal = form.ownerValidation
+        when {
+            state.securityInspection.isEncrypted -> {
+                validationError = "This PDF is already encrypted or restricted. Remove its protection first before setting a new password."
+            }
+            form.openText.isEmpty() -> {
+                validationError = "Enter an open password."
+            }
+            openVal is PasswordCodec.ValidationResult.Invalid -> {
+                validationError = openVal.message
+            }
+            form.confirmOpenText.isEmpty() -> {
+                validationError = "Confirm your open password."
+            }
+            !PasswordCodec.passwordsMatch(form.openText, form.confirmOpenText) -> {
+                validationError = "Open passwords do not match."
+            }
+            form.useSeparateOwner && form.ownerText.isEmpty() -> {
+                validationError = "Enter an owner password."
+            }
+            form.useSeparateOwner && ownerVal is PasswordCodec.ValidationResult.Invalid -> {
+                validationError = ownerVal.message
+            }
+            form.useSeparateOwner && !PasswordCodec.passwordsMatch(form.ownerText, form.confirmOwnerText) -> {
+                validationError = "Owner passwords do not match."
+            }
+            else -> {
+                validationError = null
+                protectFailureMessage = null
+                val chosenSummary = form.permissionsSummary()
+                val openCopy = form.openText.toCharArray()
+                val ownerCopy = if (form.useSeparateOwner) form.ownerText.toCharArray() else null
+                pdfVm.protectWithPassword(
+                    openPassword = openCopy,
+                    ownerPassword = ownerCopy,
+                    permissions = form.toPermissionConfig(),
+                    mainVm = mainVm,
+                    onError = { errMsg ->
+                        protectFailureMessage = errMsg
+                    }
+                ) { encryptedFile ->
+                    val baseSource = state.fileName.ifBlank { "document.pdf" }
+                    val suggestedName = FileNamingEngine.keepBothVariantName(
+                        originalFileName = baseSource,
+                        existingFileNames = mainVm.knownExistingFileNames(),
+                        fallbackExt = "pdf"
+                    )
+                    protectFailureMessage = null
+                    savedResultFile = encryptedFile
+                    savedResultName = suggestedName
+                    savedPermissionsSummary = chosenSummary
+                    formVm.clearPasswords()
+                    mainVm.requestSaveCopyKeepingName(
+                        file = encryptedFile,
+                        exactFileName = suggestedName,
+                        mimeType = "application/pdf"
+                    ) { savedName, _ ->
+                        savedResultName = savedName
+                    }
+                }
+            }
+        }
     }
 
     Column(
@@ -1114,18 +1177,29 @@ fun PdfProtectTab(
                     )
                 }
 
-                SecurePasswordOutlinedField(
-                    chars = openChars,
-                    onCharsChanged = {
-                        pwdRevision++
+                SecurePasswordTextField(
+                    value = form.openField,
+                    onValueChange = {
+                        formVm.updateOpen(it)
                         validationError = null
+                        protectFailureMessage = null
                     },
                     label = "Open password",
+                    isError = openValidation is PasswordCodec.ValidationResult.Invalid && form.openText.isNotEmpty(),
+                    imeAction = ImeAction.Next,
                     testTagPrefix = "pdf_protect_open",
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (pwdRevision > 0 && openChars.isNotEmpty()) {
+                if (form.openHasEdgeSpace) {
+                    Text(
+                        text = "Password starts or ends with a space",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+
+                if (form.openText.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         LinearProgressIndicator(
                             progress = { strengthFraction },
@@ -1140,19 +1214,53 @@ fun PdfProtectTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = strengthColor
                         )
+                        if (openValidation is PasswordCodec.ValidationResult.Invalid) {
+                            Text(
+                                text = openValidation.message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else if (openValidation is PasswordCodec.ValidationResult.Valid && openValidation.shortLengthWarning) {
+                            Text(
+                                text = "Short password: 8+ characters recommended (4 minimum allowed).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                 }
 
-                SecurePasswordOutlinedField(
-                    chars = confirmOpenChars,
-                    onCharsChanged = {
-                        pwdRevision++
+                SecurePasswordTextField(
+                    value = form.confirmOpenField,
+                    onValueChange = {
+                        formVm.updateConfirmOpen(it)
                         validationError = null
+                        protectFailureMessage = null
                     },
                     label = "Confirm open password",
+                    isError = form.openMismatch,
+                    imeAction = if (form.useSeparateOwner) ImeAction.Next else ImeAction.Done,
+                    onDone = { if (!form.useSeparateOwner) submitProtect() },
                     testTagPrefix = "pdf_protect_open_confirm",
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (form.confirmOpenHasEdgeSpace) {
+                    Text(
+                        text = "Password starts or ends with a space",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+
+                if (form.openMismatch) {
+                    Text(
+                        text = "Open passwords do not match.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("pdf_protect_open_mismatch_error")
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1168,38 +1276,81 @@ fun PdfProtectTab(
                         )
                     }
                     Switch(
-                        checked = useSeparateOwner,
+                        checked = form.useSeparateOwner,
                         onCheckedChange = {
-                            useSeparateOwner = it
+                            formVm.setUseSeparateOwner(it)
                             validationError = null
+                            protectFailureMessage = null
                         },
                         modifier = Modifier.testTag("pdf_protect_separate_owner_switch")
                     )
                 }
 
-                if (useSeparateOwner) {
-                    SecurePasswordOutlinedField(
-                        chars = ownerChars,
-                        onCharsChanged = { validationError = null },
+                if (form.useSeparateOwner) {
+                    SecurePasswordTextField(
+                        value = form.ownerField,
+                        onValueChange = {
+                            formVm.updateOwner(it)
+                            validationError = null
+                            protectFailureMessage = null
+                        },
                         label = "Owner password",
+                        isError = ownerValidation is PasswordCodec.ValidationResult.Invalid && form.ownerText.isNotEmpty(),
+                        imeAction = ImeAction.Next,
                         testTagPrefix = "pdf_protect_owner",
                         modifier = Modifier.fillMaxWidth()
                     )
-                    SecurePasswordOutlinedField(
-                        chars = confirmOwnerChars,
-                        onCharsChanged = { validationError = null },
+                    if (form.ownerHasEdgeSpace) {
+                        Text(
+                            text = "Password starts or ends with a space",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    if (ownerValidation is PasswordCodec.ValidationResult.Invalid && form.ownerText.isNotEmpty()) {
+                        Text(
+                            text = ownerValidation.message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    SecurePasswordTextField(
+                        value = form.confirmOwnerField,
+                        onValueChange = {
+                            formVm.updateConfirmOwner(it)
+                            validationError = null
+                            protectFailureMessage = null
+                        },
                         label = "Confirm owner password",
+                        isError = form.ownerMismatch,
+                        imeAction = ImeAction.Done,
+                        onDone = submitProtect,
                         testTagPrefix = "pdf_protect_owner_confirm",
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (form.confirmOwnerHasEdgeSpace) {
+                        Text(
+                            text = "Password starts or ends with a space",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    if (form.ownerMismatch) {
+                        Text(
+                            text = "Owner passwords do not match.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("pdf_protect_owner_mismatch_error")
+                        )
+                    }
                 }
 
                 HorizontalDivider()
                 Text("Document permissions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                PermissionSwitchRow("Allow printing", allowPrinting, { allowPrinting = it }, "perm_print_switch")
-                PermissionSwitchRow("Allow copying text", allowCopying, { allowCopying = it }, "perm_copy_switch")
-                PermissionSwitchRow("Allow editing pages", allowEditing, { allowEditing = it }, "perm_edit_switch")
-                PermissionSwitchRow("Allow annotating", allowAnnotating, { allowAnnotating = it }, "perm_annotate_switch")
+                PermissionSwitchRow("Allow printing", form.allowPrinting, { formVm.setAllowPrinting(it) }, "perm_print_switch")
+                PermissionSwitchRow("Allow copying text", form.allowCopying, { formVm.setAllowCopying(it) }, "perm_copy_switch")
+                PermissionSwitchRow("Allow editing pages", form.allowEditing, { formVm.setAllowEditing(it) }, "perm_edit_switch")
+                PermissionSwitchRow("Allow annotating", form.allowAnnotating, { formVm.setAllowAnnotating(it) }, "perm_annotate_switch")
 
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
@@ -1228,53 +1379,37 @@ fun PdfProtectTab(
                     )
                 }
 
-                Button(
-                    onClick = {
-                        when {
-                            openChars.isEmpty() -> validationError = "Enter an open password."
-                            openChars != confirmOpenChars -> validationError = "Open passwords do not match."
-                            useSeparateOwner && ownerChars.isEmpty() -> validationError = "Enter an owner password."
-                            useSeparateOwner && ownerChars != confirmOwnerChars -> validationError = "Owner passwords do not match."
-                            else -> {
-                                validationError = null
-                                val openCopy = openChars.toCharArray()
-                                val ownerCopy = if (useSeparateOwner) ownerChars.toCharArray() else null
-                                pdfVm.protectWithPassword(
-                                    openPassword = openCopy,
-                                    ownerPassword = ownerCopy,
-                                    permissions = PdfPermissionConfig(
-                                        allowPrinting = allowPrinting,
-                                        allowCopying = allowCopying,
-                                        allowEditing = allowEditing,
-                                        allowAnnotating = allowAnnotating
-                                    ),
-                                    mainVm = mainVm
-                                ) { encryptedFile ->
-                                    val baseSource = state.fileName.ifBlank { "document.pdf" }
-                                    val suggestedName = FileNamingEngine.keepBothVariantName(
-                                        originalFileName = baseSource,
-                                        existingFileNames = mainVm.knownExistingFileNames(),
-                                        fallbackExt = "pdf"
-                                    )
-                                    savedResultFile = encryptedFile
-                                    savedResultName = suggestedName
-                                    openChars.fill('\u0000'); openChars.clear()
-                                    confirmOpenChars.fill('\u0000'); confirmOpenChars.clear()
-                                    ownerChars.fill('\u0000'); ownerChars.clear()
-                                    confirmOwnerChars.fill('\u0000'); confirmOwnerChars.clear()
-                                    pwdRevision++
-                                    mainVm.requestSaveCopyKeepingName(
-                                        file = encryptedFile,
-                                        exactFileName = suggestedName,
-                                        mimeType = "application/pdf"
-                                    ) { savedName, _ ->
-                                        savedResultName = savedName
-                                    }
-                                }
+                protectFailureMessage?.let { failMsg ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = failMsg,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = submitProtect,
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("pdf_protect_retry_button")
+                            ) {
+                                Text("Retry")
                             }
                         }
-                    },
-                    enabled = openChars.isNotEmpty() && !state.securityInspection.isEncrypted,
+                    }
+                }
+
+                Button(
+                    onClick = submitProtect,
+                    enabled = canSubmit,
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -1293,21 +1428,33 @@ fun PdfProtectTab(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Protected PDF ready", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("AES-256 protected", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(
                                 "$outName • ${FileHelperService.formatBytes(resultFile.length())} • ${state.pageCount} page(s)",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (savedPermissionsSummary.isNotBlank()) {
+                                Text(
+                                    savedPermissionsSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Text(
+                                "A forgotten password cannot be recovered.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { mainVm.openGeneratedPdfInWorkspace(resultFile, outName) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                                 ) {
                                     Text("Open")
                                 }
                                 OutlinedButton(
                                     onClick = { mainVm.shareFile(resultFile, "pdf", exactFileName = outName) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                                 ) {
                                     Text("Share")
                                 }

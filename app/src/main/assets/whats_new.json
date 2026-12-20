@@ -4,55 +4,64 @@
       "versionCode": 20,
       "versionName": "1.19.0",
       "title": {
-        "en": "App Notifications & Smarter Updates",
-        "kn": "ಆ್ಯಪ್ ಅಧಿಸೂಚನೆಗಳು ಮತ್ತು ಸ್ಮಾರ್ಟ್ ಅಪ್‌ಡೇಟ್‌ಗಳು",
-        "hi": "ऐप नोटिफ़िकेशन और स्मार्ट अपडेट"
+        "en": "PDF Security Fixes, DOCX Fidelity & Winter Effects",
+        "kn": "PDF ಭದ್ರತಾ ಸುಧಾರಣೆ, DOCX ನಿಖರತೆ ಮತ್ತು ಚಳಿಗಾಲದ ಎಫೆಕ್ಟ್‌ಗಳು",
+        "hi": "PDF सुरक्षा सुधार, DOCX सटीकता और विंटर इफ़ेक्ट्स"
       },
       "items": [
         {
-          "icon": "notifications",
+          "icon": "unlock",
           "text": {
-            "en": "Optional alerts when a new Dakhale version is ready — no ads or tracking.",
-            "kn": "ದಾಖಲೆಯ ಹೊಸ ಆವೃತ್ತಿ ಸಿದ್ಧವಾದಾಗ ಐಚ್ಛಿಕ ಸೂಚನೆ — ಜಾಹೀರಾತುಗಳಿಲ್ಲ.",
-            "hi": "Dakhale का नया वर्ज़न तैयार होने पर वैकल्पिक अलर्ट — बिना विज्ञापन या ट्रैकिंग।"
+            "en": "PDF Protect & Unlock fixed: full-length AES-256 passwords (up to 127 bytes, Kannada & emoji), live match check, random owner key, space warnings, and post-save verification.",
+            "kn": "PDF ಲಾಕ್ ಮತ್ತು ಅನ್‌ಲಾಕ್ ಸರಿಪಡಿಸಲಾಗಿದೆ: 127 ಬೈಟ್‌ಗಳವರೆಗಿನ AES-256 ಪಾಸ್‌ವರ್ಡ್ (ಕನ್ನಡ ಮತ್ತು ಇಮೋಜಿ ಸಹಿತ), ತಕ್ಷಣದ ಹೊಂದಾಣಿಕೆ ಪರಿಶೀಲನೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಪರಿಶೀಲನೆ.",
+            "hi": "PDF लॉक और अनलॉक ठीक किया गया: 127 बाइट्स तक के AES-256 पासवर्ड (कन्नड़ व इमोजी सहित), लाइव मिलान जाँच, रैंडम ओनर की और सेव के बाद सत्यापन।"
           },
-          "deepLink": "settings_notifications"
+          "deepLink": "unlock_pdf"
+        },
+        {
+          "icon": "sparkle",
+          "text": {
+            "en": "DOCX to PDF keeps original fonts, sizes, colors, images, underlines, positions, and exact page count unchanged.",
+            "kn": "DOCX ನಿಂದ PDF ಪರಿವರ್ತನೆ ಮೂಲ ಫಾಂಟ್, ಗಾತ್ರ, ಬಣ್ಣ, ಚಿತ್ರಗಳು, ಅಂಡರ್‌ಲೈನ್ ಮತ್ತು ನಿಖರ ಪುಟ ಸಂಖ್ಯೆಯನ್ನು ಹಾಗೆಯೇ ಉಳಿಸುತ್ತದೆ.",
+            "hi": "DOCX से PDF रूपांतरण मूल फ़ॉन्ट, आकार, रंग, इमेज, अंडरलाइन, स्थान और सटीक पेज संख्या वैसी ही रखता है।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "sparkle",
+          "text": {
+            "en": "Winter Home card refreshed: rarer polar bear visits, randomized live ice hockey games, smoother skating lines, and a new on/off toggle in Theme settings.",
+            "kn": "ಚಳಿಗಾಲದ ಹೋಮ್ ಕಾರ್ಡ್ ನವೀಕರಣ: ಅಪರೂಪದ ಧ್ರುವ ಕರಡಿ ಭೇಟಿ, ಯಾದೃಚ್ಛಿಕ ಐಸ್ ಹಾಕಿ ಆಟ, ಸುಗಮ ಸ್ಕೇಟಿಂಗ್ ಮತ್ತು ಥೀಮ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಆನ್/ಆಫ್ ಸ್ವಿಚ್.",
+            "hi": "विंटर होम कार्ड अपडेट: पोलर बेयर की कम एंट्री, रैंडम लाइव आइस हॉकी गेम, बेहतर स्केटिंग और थीम सेटिंग्स में नया ऑन/ऑफ़ टॉगल।"
+          },
+          "deepLink": "home"
         },
         {
           "icon": "update",
           "text": {
-            "en": "Quiet hours and Wi-Fi-only background update checks keep you in control.",
-            "kn": "ಶಾಂತ ಸಮಯ ಮತ್ತು ವೈ-ಫೈ ಮಾತ್ರ ಹಿನ್ನೆಲೆ ಅಪ್‌ಡೇಟ್ ಪರಿಶೀಲನೆ ನಿಮ್ಮ ನಿಯಂತ್ರಣದಲ್ಲಿ.",
-            "hi": "शांत समय और केवल Wi-Fi बैकग्राउंड अपडेट जांच से पूरा नियंत्रण आपके हाथ में।"
+            "en": "App launch fixes, clearer PDF encryption error messages, and smoother offline handling with optional quiet-hours update alerts.",
+            "kn": "ಆ್ಯಪ್ ಆರಂಭದ ದೋಷ ಪರಿಹಾರ, ಸ್ಪಷ್ಟ PDF ದೋಷ ಸಂದೇಶಗಳು ಮತ್ತು ಶಾಂತ ಸಮಯದ ಅಪ್‌ಡೇಟ್ ಸೂಚನೆಗಳೊಂದಿಗೆ ಸುಗಮ ಆಫ್‌ಲೈನ್ ಅನುಭವ.",
+            "hi": "ऐप लॉन्च सुधार, स्पष्ट PDF एन्क्रिप्शन त्रुटि संदेश और शांत समय वाले वैकल्पिक अपडेट अलर्ट के साथ बेहतर ऑफ़लाइन अनुभव।"
           },
           "deepLink": "settings_updates"
         },
         {
+          "icon": "notifications",
+          "text": {
+            "en": "Optional update notifications with Wi-Fi-only checks — no ads or tracking.",
+            "kn": "ವೈ-ಫೈ ಮಾತ್ರ ಪರಿಶೀಲನೆಯೊಂದಿಗೆ ಐಚ್ಛಿಕ ಅಪ್‌ಡೇಟ್ ಅಧಿಸೂಚನೆಗಳು — ಜಾಹೀರಾತುಗಳಿಲ್ಲ.",
+            "hi": "केवल Wi-Fi जाँच के साथ वैकल्पिक अपडेट नोटिफ़िकेशन — बिना विज्ञापन या ट्रैकिंग।"
+          },
+          "deepLink": "settings_notifications"
+        },
+        {
           "icon": "scanner",
           "text": {
-            "en": "Fast offline document scanning with perspective straightening.",
-            "kn": "ನೇರಗೊಳಿಸುವಿಕೆಯೊಂದಿಗೆ ವೇಗದ ಆಫ್‌ಲೈನ್ ದಾಖಲೆ ಸ್ಕ್ಯಾನಿಂಗ್.",
-            "hi": "पेज सीधा करने के साथ तेज़ ऑफ़लाइन डॉक्यूमेंट स्कैनिंग।"
+            "en": "Fast offline document scanning and screenshot editing with text markup and redaction.",
+            "kn": "ವೇಗದ ಆಫ್‌ಲೈನ್ ದಾಖಲೆ ಸ್ಕ್ಯಾನಿಂಗ್ ಮತ್ತು ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ತಿದ್ದುಪಡಿ.",
+            "hi": "तेज़ ऑफ़लाइन डॉक्यूमेंट स्कैनिंग और मार्कअप व रेडैक्शन के साथ स्क्रीनशॉट एडिटिंग।"
           },
           "deepLink": "scanner"
-        },
-        {
-          "icon": "screenshot",
-          "text": {
-            "en": "Edit screenshot text, redact sensitive details, and mark up images offline.",
-            "kn": "ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಪಠ್ಯವನ್ನು ತಿದ್ದುಪಡಿ ಮಾಡಿ ಮತ್ತು ಗೌಪ್ಯ ಮಾಹಿತಿಯನ್ನು ಮರೆಮಾಡಿ.",
-            "hi": "स्क्रीनशॉट टेक्स्ट संपादित करें, संवेदनशील जानकारी छुपाएँ और ऑफ़लाइन मार्कअप करें।"
-          },
-          "deepLink": "screenshot_editor"
-        },
-        {
-          "icon": "unlock",
-          "text": {
-            "en": "Unlock password-protected PDFs right on your device.",
-            "kn": "ಪಾಸ್‌ವರ್ಡ್ ರಕ್ಷಿತ PDF ಗಳನ್ನು ನಿಮ್ಮ ಸಾಧನದಲ್ಲೇ ಅನ್‌ಲಾಕ್ ಮಾಡಿ.",
-            "hi": "पासवर्ड-सुरक्षित PDF को अपने फ़ोन पर ही अनलॉक करें।"
-          },
-          "deepLink": "unlock_pdf"
         }
       ]
     },

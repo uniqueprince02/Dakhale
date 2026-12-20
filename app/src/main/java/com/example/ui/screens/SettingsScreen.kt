@@ -1409,7 +1409,26 @@ fun SettingsScreen(
                                 )
                             }
                         },
-                        onSendTestNotification = { mainVm.sendDebugTestNotification() }
+                        onSendTestNotification = { mainVm.sendDebugTestNotification() },
+                        onRunProtectSelfTest = if (com.example.BuildConfig.DEBUG) {
+                            {
+                                mainVm.runTask("Protect Self-Test", "Testing AES-256 protect & unlock...") {
+                                    val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.example.service.PdfSecurityEngine.runProtectSelfTest(context.cacheDir)
+                                    }
+                                    val summary = if (report.providerError != null) {
+                                        report.providerError
+                                    } else {
+                                        "${report.passedCount}/${report.totalCount} passed • " +
+                                            report.cases.joinToString(", ") { "${it.label}: ${if (it.passed) "OK" else "FAIL (${it.detail})"}" }
+                                    }
+                                    mainVm.showToast(
+                                        summary,
+                                        if (report.allPassed) com.example.ui.components.MessageType.INFO else com.example.ui.components.MessageType.ERROR
+                                    )
+                                }
+                            }
+                        } else null
                     )
                 }
 

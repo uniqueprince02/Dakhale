@@ -77,6 +77,7 @@ fun NotificationsSettingsCard(
     onBackgroundWifiOnlyChanged: (Boolean) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onSendTestNotification: () -> Unit,
+    onRunProtectSelfTest: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var editingQuietTime by remember { mutableStateOf<String?>(null) } // "start" or "end"
@@ -351,6 +352,33 @@ fun NotificationsSettingsCard(
                 },
                 modifier = Modifier.testTag("settings_notif_send_test_row")
             )
+            if (onRunProtectSelfTest != null) {
+                GlassRow(
+                    title = "Protect self-test",
+                    subtitle = "Debug check: AES-256 protect & unlock (4–64 chars, Unicode, emoji)",
+                    accessibilityLabel = "Run PDF Protect self-test",
+                    isDark = isDark,
+                    reduceMotion = a11y.reduceMotion,
+                    reduceTransparency = a11y.reduceTransparency,
+                    onClick = onRunProtectSelfTest,
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Outlined.BugReport,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    trailingChevron = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    modifier = Modifier.testTag("settings_debug_protect_self_test_row")
+                )
+            }
         }
     }
 

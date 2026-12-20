@@ -1007,6 +1007,7 @@ class PdfWorkspaceViewModel(
         ownerPassword: CharArray?,
         permissions: PdfPermissionConfig,
         mainVm: MainViewModel,
+        onError: ((String) -> Unit)? = null,
         onEncryptedReady: (File) -> Unit
     ) {
         val src = _state.value.currentFile
@@ -1018,20 +1019,31 @@ class PdfWorkspaceViewModel(
         if (openPassword.isEmpty() && (ownerPassword == null || ownerPassword.isEmpty())) {
             PdfSecurityEngine.wipeChars(openPassword)
             PdfSecurityEngine.wipeChars(ownerPassword)
-            mainVm.showToast("Enter a password first.", MessageType.ERROR)
+            val msg = "Enter a password first."
+            onError?.invoke(msg) ?: mainVm.showToast(msg, MessageType.ERROR)
             return
         }
         mainVm.runTask("Encrypting PDF", "Applying AES-256 protection...") {
             val out = fileHelper.createTempFile("protected", "pdf")
-            pdfService.protectPdf(
-                sourceFile = src,
-                outputFile = out,
-                openPassword = openPassword,
-                ownerPassword = ownerPassword,
-                permissions = permissions,
-                wipePasswords = true
-            )
-            onEncryptedReady(out)
+            try {
+                pdfService.protectPdf(
+                    sourceFile = src,
+                    outputFile = out,
+                    openPassword = openPassword,
+                    ownerPassword = ownerPassword,
+                    permissions = permissions,
+                    wipePasswords = true
+                )
+                onEncryptedReady(out)
+            } catch (t: Throwable) {
+                runCatching { out.delete() }
+                val msg = t.message?.takeIf { it.isNotBlank() } ?: "Could not protect this file"
+                if (onError != null) {
+                    onError(msg)
+                } else {
+                    throw t
+                }
+            }
         }
     }
 
@@ -1042,6 +1054,7 @@ class PdfWorkspaceViewModel(
             ownerPassword = null,
             permissions = PdfPermissionConfig(),
             mainVm = mainVm,
+            onError = null,
             onEncryptedReady = onEncryptedReady
         )
     }

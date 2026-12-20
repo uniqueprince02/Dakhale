@@ -1474,11 +1474,11 @@ object ReleaseChangelogCatalog {
                 versionName = cleanInstalled,
                 title = "Dakhale v$cleanInstalled",
                 highlights = listOf(
-                    "Refined Dakhale launcher and adaptive monochrome icons so the emblem stays crisp, centered, and unclipped on every home screen shape.",
-                    "Pixel-art seasonal and Indian festival celebrations now appear automatically on the Home card for a few hours each day.",
-                    "Google Scan Engine pass-through keeps scanned pages completely untouched without extra cropping, straightening, or enhancement.",
-                    "Double-tap to smart-zoom on PDF paragraphs and columns with sharp tile rendering and smooth zoom-out across all viewer modes.",
-                    "Paperly is now Dakhale (ದಾಖಲೆ). All your files, settings, widgets, and in-place updates remain intact."
+                    "PDF Protect & Unlock fixed and hardened: supports full-length AES-256 passwords up to 127 bytes (including spaces, accents, Kannada, and emoji) with live match checks, random owner passwords when separate owner mode is off, edge-space warnings, alternate legacy encodings, and post-save verification.",
+                    "Clearer PDF error messages (incorrect password, unsupported encryption, damaged file, low memory with retry, and security provider checks) plus a Retry option on protect failure.",
+                    "DOCX to PDF preserves original fonts, colors, sizes, images, underlines, positions, and exact page counts unchanged.",
+                    "Winter Home card effects refined with rarer polar bear visits, randomized live ice hockey games, smooth skating lines, and an on/off toggle in Theme settings.",
+                    "App startup stability fixes alongside refined Dakhale icons, pixel-art festival celebrations, Google Scan Engine pass-through, and double-tap PDF smart zoom."
                 )
             )
         }
