@@ -44,6 +44,7 @@ class PreferencesRepository(private val context: Context) {
         val LAST_SEEN_UPDATE_VERSION = stringPreferencesKey("last_seen_update_version")
         val PINNED_QUICK_TOOLS = stringPreferencesKey("pinned_quick_tools")
         val HAS_SEEN_ONBOARDING_TOUR = booleanPreferencesKey("has_seen_onboarding_tour")
+        val HAS_PROMPTED_NOTIFICATION_PERMISSION = booleanPreferencesKey("has_prompted_notification_permission")
         val FILE_SAVE_COUNTER = intPreferencesKey("file_save_counter")
         val LAST_INSTALLED_VERSION_CODE = intPreferencesKey("last_installed_version_code")
         val UPDATE_ETAG = stringPreferencesKey("update_etag")
@@ -121,6 +122,10 @@ class PreferencesRepository(private val context: Context) {
 
     val hasSeenOnboardingTourFlow: Flow<Boolean> = context.paperlyDataStore.data.map { prefs ->
         prefs[Keys.HAS_SEEN_ONBOARDING_TOUR] ?: false
+    }
+
+    val hasPromptedNotificationPermissionFlow: Flow<Boolean> = context.paperlyDataStore.data.map { prefs ->
+        prefs[Keys.HAS_PROMPTED_NOTIFICATION_PERMISSION] ?: false
     }
 
     val fileSaveCounterFlow: Flow<Int> = context.paperlyDataStore.data.map { prefs ->
@@ -305,6 +310,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setHasSeenOnboardingTour(seen: Boolean) {
         context.paperlyDataStore.edit { prefs ->
             prefs[Keys.HAS_SEEN_ONBOARDING_TOUR] = seen
+        }
+    }
+
+    suspend fun setHasPromptedNotificationPermission(prompted: Boolean) {
+        context.paperlyDataStore.edit { prefs ->
+            prefs[Keys.HAS_PROMPTED_NOTIFICATION_PERMISSION] = prompted
         }
     }
 

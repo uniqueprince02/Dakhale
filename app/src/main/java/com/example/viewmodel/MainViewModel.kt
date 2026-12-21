@@ -250,6 +250,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val hasSeenOnboardingTour: StateFlow<Boolean?> = prefsRepo.hasSeenOnboardingTourFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    val hasPromptedNotificationPermission: StateFlow<Boolean?> = prefsRepo.hasPromptedNotificationPermissionFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val fileSaveCounter: StateFlow<Int> = prefsRepo.fileSaveCounterFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -2916,6 +2919,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.setHasSeenOnboardingTour(false)
     }
 
+    fun markNotificationPermissionPrompted() = viewModelScope.launch {
+        prefsRepo.setHasPromptedNotificationPermission(true)
+    }
+
     fun clearRecentFiles() = viewModelScope.launch {
         prefsRepo.clearRecentFiles()
     }
@@ -3014,6 +3021,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHomeEffectQuality(quality: HomeEffectQuality) = viewModelScope.launch {
         prefsRepo.updateSettings { it.copy(homeEffectQuality = quality) }
+    }
+
+    fun setHomeSeasonScheduleMode(scheduleMode: com.example.model.SeasonScheduleMode) = viewModelScope.launch {
+        prefsRepo.updateSettings {
+            it.copy(
+                homeEffectMode = HomeEffectMode.AUTO,
+                homeEffectSeasonsEnabled = true,
+                homeSeasonScheduleMode = scheduleMode
+            )
+        }
+    }
+
+    fun setHomeSeasonActivityPace(pace: com.example.model.SeasonActivityPace) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(homeSeasonActivityPace = pace) }
+    }
+
+    fun selectHomeSeason(seasonThemeId: String?) = viewModelScope.launch {
+        prefsRepo.updateSettings {
+            if (seasonThemeId.isNullOrBlank()) {
+                it.copy(
+                    homeEffectMode = HomeEffectMode.AUTO,
+                    homeEffectSeasonsEnabled = true
+                )
+            } else {
+                it.copy(
+                    homeEffectMode = HomeEffectMode.PINNED,
+                    homePinnedThemeId = seasonThemeId
+                )
+            }
+        }
     }
 
     fun startHomeThemePreview(themeId: String, durationSeconds: Int = 15) {

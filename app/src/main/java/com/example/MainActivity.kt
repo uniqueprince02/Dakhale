@@ -246,6 +246,7 @@ fun PaperlyRootApp(
     val showSettingsUpdateDot by mainVm.showSettingsUpdateDot.collectAsStateWithLifecycle()
     val pinnedQuickToolIds by mainVm.pinnedQuickToolIds.collectAsStateWithLifecycle()
     val hasSeenTour by mainVm.hasSeenOnboardingTour.collectAsStateWithLifecycle()
+    val hasPromptedNotif by mainVm.hasPromptedNotificationPermission.collectAsStateWithLifecycle()
     val openedExternally by mainVm.openedExternally.collectAsStateWithLifecycle()
     val isResolvingColdIntent by mainVm.isResolvingColdIntent.collectAsStateWithLifecycle()
     val coldStartRoute by mainVm.coldStartRoute.collectAsStateWithLifecycle()
@@ -282,6 +283,16 @@ fun PaperlyRootApp(
         onHomeVisibilityChanged(isOnHomeRoute)
     }
 
+    var storageStepFinished by rememberSaveable { mutableStateOf(false) }
+    var askedInitialNotificationPermission by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        mainVm.markNotificationPermissionPrompted()
+        mainVm.setNotificationsEnabled(granted)
+    }
+
     val legacyStorageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -289,12 +300,14 @@ fun PaperlyRootApp(
         if (!granted) {
             mainVm.showToast("Storage permission denied. You can still open files with Open File.", MessageType.ERROR)
         }
+        storageStepFinished = true
     }
 
     val allFilesSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         mainVm.refreshStorageAndScan()
+        storageStepFinished = true
     }
 
     val requestStoragePermission: () -> Unit = {
@@ -321,12 +334,47 @@ fun PaperlyRootApp(
     val suppressExternalOnboarding = openedExternally || (launchedFromExternalIntent && !switchedToHomeFromExternal)
 
     LaunchedEffect(storageGranted, suppressExternalOnboarding, hasSeenTour, showSplashOverlay) {
-        if (!showSplashOverlay && !suppressExternalOnboarding && hasSeenTour == true && !storageGranted && !askedInitialPermission) {
-            askedInitialPermission = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                showStoragePromptDialog = true
+        if (!showSplashOverlay && !suppressExternalOnboarding && hasSeenTour == true) {
+            if (!storageGranted && !askedInitialPermission) {
+                askedInitialPermission = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    showStoragePromptDialog = true
+                } else {
+                    legacyStorageLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            } else if (storageGranted && !storageStepFinished) {
+                storageStepFinished = true
+            }
+        }
+    }
+
+    LaunchedEffect(
+        storageStepFinished,
+        showStoragePromptDialog,
+        showSplashOverlay,
+        suppressExternalOnboarding,
+        hasSeenTour,
+        hasPromptedNotif
+    ) {
+        if (
+            storageStepFinished &&
+            !showStoragePromptDialog &&
+            !showSplashOverlay &&
+            !suppressExternalOnboarding &&
+            hasSeenTour == true &&
+            hasPromptedNotif == false &&
+            !askedInitialNotificationPermission
+        ) {
+            askedInitialNotificationPermission = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (com.example.notifications.DakhaleNotificationManager.hasPostPermission(context)) {
+                    mainVm.markNotificationPermissionPrompted()
+                    mainVm.setNotificationsEnabled(true)
+                } else {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             } else {
-                legacyStorageLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                mainVm.markNotificationPermissionPrompted()
             }
         }
     }
@@ -597,7 +645,10 @@ fun PaperlyRootApp(
 
         if (!showSplashOverlay && showStoragePromptDialog && !storageGranted && hasSeenTour == true) {
             AlertDialog(
-                onDismissRequest = { showStoragePromptDialog = false },
+                onDismissRequest = {
+                    showStoragePromptDialog = false
+                    storageStepFinished = true
+                },
                 title = { Text("Allow Device Storage Access") },
                 text = {
                     Text("Dakhale needs storage access to scan and list all PDF, DOCX, XLSX, PPTX, TXT, and other documents stored on your device.")
@@ -611,7 +662,10 @@ fun PaperlyRootApp(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showStoragePromptDialog = false }) {
+                    TextButton(onClick = {
+                        showStoragePromptDialog = false
+                        storageStepFinished = true
+                    }) {
                         Text("Not Now")
                     }
                 }

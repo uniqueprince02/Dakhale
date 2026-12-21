@@ -4,17 +4,26 @@
       "versionCode": 20,
       "versionName": "1.19.0",
       "title": {
-        "en": "PDF Security Fixes, DOCX Fidelity & Winter Effects",
-        "kn": "PDF ಭದ್ರತಾ ಸುಧಾರಣೆ, DOCX ನಿಖರತೆ ಮತ್ತು ಚಳಿಗಾಲದ ಎಫೆಕ್ಟ್‌ಗಳು",
-        "hi": "PDF सुरक्षा सुधार, DOCX सटीकता और विंटर इफ़ेक्ट्स"
+        "en": "Four-Season Home Card, Cleaner Settings & PDF Fixes",
+        "kn": "ನಾಲ್ಕು-ಋತು ಹೋಮ್ ಕಾರ್ಡ್, ಸರಳ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು PDF ಸುಧಾರಣೆಗಳು",
+        "hi": "चार-मौसम होम कार्ड, बेहतर सेटिंग्स और PDF सुधार"
       },
       "items": [
         {
+          "icon": "sparkle",
+          "text": {
+            "en": "Four-season animated Home card: Winter, Summer, Monsoon, and Autumn worlds with dynamic activities, frosted-glass blur behind icons, and customizable schedules.",
+            "kn": "ನಾಲ್ಕು-ಋತು ಅನಿಮೇಟೆಡ್ ಹೋಮ್ ಕಾರ್ಡ್: ಚಳಿಗಾಲ, ಬೇಸಿಗೆ, ಮಳೆಗಾಲ ಮತ್ತು ಶರತ್ಕಾಲದ ಚಟುವಟಿಕೆಗಳು, ಫ್ರಾಸ್ಟೆಡ್-ಗ್ಲಾಸ್ ಬ್ಲರ್ ಮತ್ತು ಕಸ್ಟಮೈಸ್ ಮಾಡಬಹುದಾದ ವೇಳಾಪಟ್ಟಿ.",
+            "hi": "चार-मौसम एनिमेटेड होम कार्ड: सर्दी, गर्मी, मानसून और पतझड़ की जीवंत गतिविधियाँ, आइकन के पीछे फ़्रॉस्टेड-ग्लास ब्लर और कस्टम शेड्यूल।"
+          },
+          "deepLink": "home"
+        },
+        {
           "icon": "unlock",
           "text": {
-            "en": "PDF Protect & Unlock fixed: full-length AES-256 passwords (up to 127 bytes, Kannada & emoji), live match check, random owner key, space warnings, and post-save verification.",
+            "en": "PDF Protect & Unlock hardened: full-length AES-256 passwords (up to 127 bytes, Kannada & emoji), live match check, random owner key, and post-save verification.",
             "kn": "PDF ಲಾಕ್ ಮತ್ತು ಅನ್‌ಲಾಕ್ ಸರಿಪಡಿಸಲಾಗಿದೆ: 127 ಬೈಟ್‌ಗಳವರೆಗಿನ AES-256 ಪಾಸ್‌ವರ್ಡ್ (ಕನ್ನಡ ಮತ್ತು ಇಮೋಜಿ ಸಹಿತ), ತಕ್ಷಣದ ಹೊಂದಾಣಿಕೆ ಪರಿಶೀಲನೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಪರಿಶೀಲನೆ.",
-            "hi": "PDF लॉक और अनलॉक ठीक किया गया: 127 बाइट्स तक के AES-256 पासवर्ड (कन्नड़ व इमोजी सहित), लाइव मिलान जाँच, रैंडम ओनर की और सेव के बाद सत्यापन।"
+            "hi": "PDF लॉक और अनलॉक और सुरक्षित: 127 बाइट्स तक के AES-256 पासवर्ड (कन्नड़ व इमोजी सहित), लाइव मिलान जाँच और सेव के बाद सत्यापन।"
           },
           "deepLink": "unlock_pdf"
         },
@@ -28,31 +37,22 @@
           "deepLink": "home"
         },
         {
-          "icon": "sparkle",
+          "icon": "notifications",
           "text": {
-            "en": "Winter Home card refreshed: rarer polar bear visits, randomized live ice hockey games, smoother skating lines, and a new on/off toggle in Theme settings.",
-            "kn": "ಚಳಿಗಾಲದ ಹೋಮ್ ಕಾರ್ಡ್ ನವೀಕರಣ: ಅಪರೂಪದ ಧ್ರುವ ಕರಡಿ ಭೇಟಿ, ಯಾದೃಚ್ಛಿಕ ಐಸ್ ಹಾಕಿ ಆಟ, ಸುಗಮ ಸ್ಕೇಟಿಂಗ್ ಮತ್ತು ಥೀಮ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಆನ್/ಆಫ್ ಸ್ವಿಚ್.",
-            "hi": "विंटर होम कार्ड अपडेट: पोलर बेयर की कम एंट्री, रैंडम लाइव आइस हॉकी गेम, बेहतर स्केटिंग और थीम सेटिंग्स में नया ऑन/ऑफ़ टॉगल।"
+            "en": "Notification permission prompt right after storage access on install, with optional Wi-Fi-only update alerts and quiet hours.",
+            "kn": "ಇನ್‌ಸ್ಟಾಲ್ ನಂತರ ಸ್ಟೋರೇಜ್ ಅನುಮತಿಯ ತಕ್ಷಣ ಅಧಿಸೂಚನೆ ಅನುಮತಿ ವಿನಂತಿ, ವೈ-ಫೈ ಮಾತ್ರ ಅಪ್‌ಡೇಟ್ ಸೂಚನೆಗಳು ಮತ್ತು ಶಾಂತ ಸಮಯ.",
+            "hi": "इंस्टॉल के बाद स्टोरेज अनुमति के तुरंत बाद नोटिफ़िकेशन अनुमति अनुरोध, केवल Wi-Fi अपडेट अलर्ट और शांत समय।"
           },
-          "deepLink": "home"
+          "deepLink": "settings_notifications"
         },
         {
           "icon": "update",
           "text": {
-            "en": "App launch fixes, clearer PDF encryption error messages, and smoother offline handling with optional quiet-hours update alerts.",
-            "kn": "ಆ್ಯಪ್ ಆರಂಭದ ದೋಷ ಪರಿಹಾರ, ಸ್ಪಷ್ಟ PDF ದೋಷ ಸಂದೇಶಗಳು ಮತ್ತು ಶಾಂತ ಸಮಯದ ಅಪ್‌ಡೇಟ್ ಸೂಚನೆಗಳೊಂದಿಗೆ ಸುಗಮ ಆಫ್‌ಲೈನ್ ಅನುಭವ.",
-            "hi": "ऐप लॉन्च सुधार, स्पष्ट PDF एन्क्रिप्शन त्रुटि संदेश और शांत समय वाले वैकल्पिक अपडेट अलर्ट के साथ बेहतर ऑफ़लाइन अनुभव।"
+            "en": "Streamlined Settings page with unified Document Defaults, cleaner ordering, and focused version release notes.",
+            "kn": "ಒಗ್ಗೂಡಿಸಿದ ಡಾಕ್ಯುಮೆಂಟ್ ಡೀಫಾಲ್ಟ್‌ಗಳು, ಸ್ಪಷ್ಟ ಕ್ರಮ ಮತ್ತು ಪ್ರಸ್ತುತ ಆವೃತ್ತಿಯ ಮಾಹಿತಿಯೊಂದಿಗೆ ಸರಳೀಕೃತ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಪುಟ.",
+            "hi": "एकीकृत डॉक्यूमेंट डिफ़ॉल्ट, साफ क्रम और वर्तमान वर्ज़न के विवरण के साथ सरल सेटिंग्स पेज।"
           },
           "deepLink": "settings_updates"
-        },
-        {
-          "icon": "notifications",
-          "text": {
-            "en": "Optional update notifications with Wi-Fi-only checks — no ads or tracking.",
-            "kn": "ವೈ-ಫೈ ಮಾತ್ರ ಪರಿಶೀಲನೆಯೊಂದಿಗೆ ಐಚ್ಛಿಕ ಅಪ್‌ಡೇಟ್ ಅಧಿಸೂಚನೆಗಳು — ಜಾಹೀರಾತುಗಳಿಲ್ಲ.",
-            "hi": "केवल Wi-Fi जाँच के साथ वैकल्पिक अपडेट नोटिफ़िकेशन — बिना विज्ञापन या ट्रैकिंग।"
-          },
-          "deepLink": "settings_notifications"
         },
         {
           "icon": "scanner",
@@ -62,35 +62,6 @@
             "hi": "तेज़ ऑफ़लाइन डॉक्यूमेंट स्कैनिंग और मार्कअप व रेडैक्शन के साथ स्क्रीनशॉट एडिटिंग।"
           },
           "deepLink": "scanner"
-        }
-      ]
-    },
-    {
-      "versionCode": 19,
-      "versionName": "1.18.2",
-      "title": {
-        "en": "Welcome to Dakhale",
-        "kn": "ದಾಖಲೆಗೆ ಸುಸ್ವಾಗತ",
-        "hi": "Dakhale में आपका स्वागत है"
-      },
-      "items": [
-        {
-          "icon": "sparkle",
-          "text": {
-            "en": "Paperly is now Dakhale — every document, made simple.",
-            "kn": "Paperly ಈಗ ದಾಖಲೆ ಆಗಿದೆ — ಪ್ರತಿಯೊಂದು ದಾಖಲೆಯೂ ಸುಲಭ.",
-            "hi": "Paperly अब Dakhale है — हर दस्तावेज़, आसान।"
-          },
-          "deepLink": "home"
-        },
-        {
-          "icon": "merge",
-          "text": {
-            "en": "Merge, compress, sign, and convert documents completely offline.",
-            "kn": "ದಾಖಲೆಗಳನ್ನು ಸಂಪೂರ್ಣ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ವಿಲೀನ, ಸಂಕುಚನ ಮತ್ತು ಸಹಿ ಮಾಡಿ.",
-            "hi": "दस्तावेज़ों को पूरी तरह ऑफ़लाइन मर्ज, कंप्रेस और साइन करें।"
-          },
-          "deepLink": "merge_pdf"
         }
       ]
     }

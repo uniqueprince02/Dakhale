@@ -60,9 +60,12 @@ import com.example.effects.SeasonalTheme
 import com.example.effects.SeasonalThemeCatalog
 import com.example.effects.ThemeCategory
 import com.example.effects.rememberEffectPowerProfile
+import com.example.effects.SeasonId
 import com.example.model.AppSettings
 import com.example.model.HomeEffectMode
 import com.example.model.HomeEffectQuality
+import com.example.model.SeasonActivityPace
+import com.example.model.SeasonScheduleMode
 import java.time.LocalDate
 import java.util.Locale
 
@@ -83,7 +86,12 @@ internal fun HomeCardEffectsSettingsCard(
     onSetQuality: (HomeEffectQuality) -> Unit,
     onPinTheme: (String) -> Unit,
     onPreviewThemeOnHome: (String) -> Unit,
-    onSetDebugDateOverride: (String?) -> Unit
+    onSetDebugDateOverride: (String?) -> Unit,
+    onSelectSeason: (String?) -> Unit = { themeId ->
+        if (themeId.isNullOrBlank()) onSetMode(HomeEffectMode.AUTO) else onPinTheme(themeId)
+    },
+    onSetSeasonScheduleMode: (SeasonScheduleMode) -> Unit = {},
+    onSetSeasonActivityPace: (SeasonActivityPace) -> Unit = {}
 ) {
     var showPreviewGallery by remember { mutableStateOf(false) }
 
@@ -111,7 +119,7 @@ internal fun HomeCardEffectsSettingsCard(
         }
 
         Text(
-            text = "Ambient seasonal weather and Indian festival visuals inside the Home \"Open any document\" card. 100% on-device.",
+            text = "Four-season worlds and festival themes for the Home card.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -130,7 +138,7 @@ internal fun HomeCardEffectsSettingsCard(
                     label = when (mode) {
                         HomeEffectMode.AUTO -> "Auto"
                         HomeEffectMode.OFF -> "Off"
-                        HomeEffectMode.PINNED -> "Always show theme"
+                        HomeEffectMode.PINNED -> "Pinned"
                     },
                     selected = settings.homeEffectMode == mode,
                     isDark = isDark,
@@ -139,8 +147,7 @@ internal fun HomeCardEffectsSettingsCard(
                     modifier = Modifier.testTag(modeTags.getValue(mode)),
                     onClick = {
                         if (mode == HomeEffectMode.PINNED && settings.homePinnedThemeId.isBlank()) {
-                            onPinTheme(SeasonalThemeCatalog.allThemes.first().id)
-                            showPreviewGallery = true
+                            onPinTheme(SeasonId.WINTER.themeId)
                         } else {
                             onSetMode(mode)
                         }
@@ -149,7 +156,10 @@ internal fun HomeCardEffectsSettingsCard(
             }
         }
 
-        if (settings.homeEffectMode == HomeEffectMode.PINNED) {
+        val isPinnedSeason = settings.homeEffectMode == HomeEffectMode.PINNED &&
+            SeasonId.fromThemeId(settings.homePinnedThemeId) != null
+
+        if (settings.homeEffectMode == HomeEffectMode.PINNED && !isPinnedSeason) {
             val chosen = SeasonalThemeCatalog.findById(settings.homePinnedThemeId)
             Surface(
                 color = accent.copy(alpha = if (isDark) 0.14f else 0.08f),
@@ -171,7 +181,7 @@ internal fun HomeCardEffectsSettingsCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Chosen theme",
+                            text = "Pinned theme",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -192,50 +202,133 @@ internal fun HomeCardEffectsSettingsCard(
             }
         }
 
+        if (settings.homeEffectMode != HomeEffectMode.OFF) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Season",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SeasonId.entries.forEach { season ->
+                        val isSelected = settings.homeEffectMode == HomeEffectMode.PINNED &&
+                            settings.homePinnedThemeId == season.themeId
+                        GlassChip(
+                            label = season.displayName,
+                            selected = isSelected,
+                            isDark = isDark,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            modifier = Modifier.testTag("settings_season_select_${season.name.lowercase(Locale.ROOT)}"),
+                            onClick = { onSelectSeason(season.themeId) }
+                        )
+                    }
+                }
+
+                if (settings.homeEffectMode == HomeEffectMode.AUTO) {
+                    Text(
+                        text = "Auto schedule",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SeasonScheduleMode.entries.forEach { schedule ->
+                            GlassChip(
+                                label = schedule.label,
+                                selected = settings.homeSeasonScheduleMode == schedule,
+                                isDark = isDark,
+                                reduceMotion = a11y.reduceMotion,
+                                reduceTransparency = a11y.reduceTransparency,
+                                modifier = Modifier.testTag("settings_season_schedule_${schedule.name.lowercase(Locale.ROOT)}"),
+                                onClick = { onSetSeasonScheduleMode(schedule) }
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Activity duration",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SeasonActivityPace.entries.forEach { pace ->
+                        GlassChip(
+                            label = pace.label,
+                            selected = settings.homeSeasonActivityPace == pace,
+                            isDark = isDark,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            modifier = Modifier.testTag("settings_season_pace_${pace.name.lowercase(Locale.ROOT)}"),
+                            onClick = { onSetSeasonActivityPace(pace) }
+                        )
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        EffectToggleRow(
-            title = "Seasons",
-            subtitle = "Spring blossoms, Summer sun, Monsoon rain, Autumn leaves, Winter frost",
-            checked = settings.homeEffectSeasonsEnabled,
-            enabled = settings.homeEffectMode == HomeEffectMode.AUTO,
-            testTag = "settings_effects_seasons_switch",
-            onCheckedChange = onSetSeasonsEnabled
-        )
-        EffectToggleRow(
-            title = "National days",
-            subtitle = "Republic Day, Independence Day, Gandhi Jayanti, Teachers' Day, Children's Day, Kannada Rajyotsava",
-            checked = settings.homeEffectNationalDaysEnabled,
-            enabled = settings.homeEffectMode == HomeEffectMode.AUTO,
-            testTag = "settings_effects_national_switch",
-            onCheckedChange = onSetNationalDaysEnabled
-        )
-        EffectToggleRow(
-            title = "Festivals",
-            subtitle = "Sankranti, Holi, Ugadi, Eid, Onam, Dasara, Diwali, Christmas & New Year",
-            checked = settings.homeEffectFestivalsEnabled,
-            enabled = settings.homeEffectMode == HomeEffectMode.AUTO,
-            testTag = "settings_effects_festivals_switch",
-            onCheckedChange = onSetFestivalsEnabled
-        )
-        EffectToggleRow(
-            title = "More festivals",
-            subtitle = "Maha Shivaratri, Ram Navami, Raksha Bandhan, Janmashtami & Ganesh Chaturthi (decorative symbols only)",
-            checked = settings.homeEffectMoreFestivalsEnabled,
-            enabled = settings.homeEffectMode == HomeEffectMode.AUTO && settings.homeEffectFestivalsEnabled,
-            testTag = "settings_effects_more_festivals_switch",
-            onCheckedChange = onSetMoreFestivalsEnabled
-        )
-        EffectToggleRow(
-            title = "Greeting text",
-            subtitle = "Show a compact greeting chip during active festivals and national days",
-            checked = settings.homeEffectGreetingEnabled,
-            enabled = settings.homeEffectMode != HomeEffectMode.OFF,
-            testTag = "settings_effects_greeting_switch",
-            onCheckedChange = onSetGreetingEnabled
-        )
+        if (settings.homeEffectMode == HomeEffectMode.AUTO) {
+            EffectToggleRow(
+                title = "Seasons",
+                subtitle = "Winter, Summer, Monsoon, and Autumn full-card worlds",
+                checked = settings.homeEffectSeasonsEnabled,
+                enabled = true,
+                testTag = "settings_effects_seasons_switch",
+                onCheckedChange = onSetSeasonsEnabled
+            )
+            EffectToggleRow(
+                title = "National days",
+                subtitle = "Republic Day, Independence Day & more",
+                checked = settings.homeEffectNationalDaysEnabled,
+                enabled = true,
+                testTag = "settings_effects_national_switch",
+                onCheckedChange = onSetNationalDaysEnabled
+            )
+            EffectToggleRow(
+                title = "Festivals",
+                subtitle = "Sankranti, Holi, Ugadi, Eid, Onam, Dasara, Diwali, Christmas",
+                checked = settings.homeEffectFestivalsEnabled,
+                enabled = true,
+                testTag = "settings_effects_festivals_switch",
+                onCheckedChange = onSetFestivalsEnabled
+            )
+            EffectToggleRow(
+                title = "More festivals",
+                subtitle = "Shivaratri, Ram Navami, Raksha Bandhan, Janmashtami, Ganesh",
+                checked = settings.homeEffectMoreFestivalsEnabled,
+                enabled = settings.homeEffectFestivalsEnabled,
+                testTag = "settings_effects_more_festivals_switch",
+                onCheckedChange = onSetMoreFestivalsEnabled
+            )
+        }
+        if (settings.homeEffectMode != HomeEffectMode.OFF) {
+            EffectToggleRow(
+                title = "Greeting text",
+                subtitle = "Show greeting chip during festivals and national days",
+                checked = settings.homeEffectGreetingEnabled,
+                enabled = true,
+                testTag = "settings_effects_greeting_switch",
+                onCheckedChange = onSetGreetingEnabled
+            )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -306,14 +399,39 @@ internal fun HomeCardEffectsSettingsCard(
         }
 
         if (BuildConfig.DEBUG) {
+            var showDebugDates by remember { mutableStateOf(debugOverrideDateIso != null) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            DebugDateOverrideBlock(
-                overrideIso = debugOverrideDateIso,
-                isDark = isDark,
-                a11y = a11y,
-                accent = accent,
-                onSetDate = onSetDebugDateOverride
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showDebugDates = !showDebugDates }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Debug date override",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent
+                )
+                Text(
+                    text = if (showDebugDates) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent
+                )
+            }
+            if (showDebugDates) {
+                DebugDateOverrideBlock(
+                    overrideIso = debugOverrideDateIso,
+                    isDark = isDark,
+                    a11y = a11y,
+                    accent = accent,
+                    onSetDate = onSetDebugDateOverride
+                )
+            }
         }
     }
 
@@ -598,17 +716,9 @@ private fun DebugDateOverrideBlock(
             listOf(
                 "System" to null,
                 "Winter" to "2026-12-10",
-                "Sankranti" to "2026-01-14",
-                "Republic" to "2026-01-26",
-                "Spring" to "2026-02-20",
-                "Holi" to "2026-03-04",
-                "Ugadi" to "2026-03-19",
                 "Summer" to "2026-05-10",
                 "Monsoon" to "2026-07-20",
-                "Independence" to "2026-08-15",
-                "Onam" to "2026-09-01",
-                "Dasara" to "2026-10-18",
-                "Rajyotsava" to "2026-11-01",
+                "Autumn" to "2026-10-10",
                 "Diwali" to "2026-11-08",
                 "Christmas" to "2026-12-25"
             )

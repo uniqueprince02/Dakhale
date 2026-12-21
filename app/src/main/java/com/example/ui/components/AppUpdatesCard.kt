@@ -1054,10 +1054,20 @@ fun WhatsNewDialog(
         }
     }
     val entries = remember(changelogs, cleanInstalled) {
-        if (changelogs.isNotEmpty()) {
+        val source = if (changelogs.isNotEmpty()) {
             changelogs
         } else {
             ReleaseChangelogCatalog.builtInEntries(cleanInstalled)
+        }
+        val currentAndNewer = source.filter {
+            ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) >= 0
+        }
+        if (currentAndNewer.isNotEmpty()) {
+            currentAndNewer
+        } else {
+            ReleaseChangelogCatalog.builtInEntries(cleanInstalled)
+                .filter { ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) >= 0 }
+                .ifEmpty { listOfNotNull(source.firstOrNull()) }
         }
     }
     var selectedVersionFilter by remember { mutableStateOf<String?>(null) }
@@ -1118,7 +1128,7 @@ fun WhatsNewDialog(
                                 shape = RoundedCornerShape(99.dp)
                             ) {
                                 Text(
-                                    text = "v${ReleaseChangelogCatalog.MIN_TRACKED_VERSION}+",
+                                    text = "v$cleanInstalled",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accent,
@@ -1127,8 +1137,13 @@ fun WhatsNewDialog(
                                 )
                             }
                         }
+                        val hasNewerUpdate = entries.any { it.isAvailableUpdate }
                         Text(
-                            text = "Release changes from v${ReleaseChangelogCatalog.MIN_TRACKED_VERSION} onward",
+                            text = if (hasNewerUpdate) {
+                                "Your version v$cleanInstalled and available update"
+                            } else {
+                                "Highlights in your version (v$cleanInstalled)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

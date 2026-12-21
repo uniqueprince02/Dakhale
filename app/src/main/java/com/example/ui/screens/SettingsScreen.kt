@@ -126,9 +126,7 @@ import com.example.model.OcrLanguage
 import com.example.model.PdfPageSize
 import com.example.model.ThemeMode
 import com.example.service.AppUpdaterInstaller
-import com.example.ui.components.AdminPortfolioAppIcon
 import com.example.ui.components.AppUpdatesGlassCard
-import com.example.ui.components.DhaariAppIcon
 import com.example.ui.components.GlassAccessibilityPrefs
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassChip
@@ -140,7 +138,6 @@ import com.example.ui.components.IndiaFlagBadge
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.PaperlyLogo
 import com.example.ui.components.SignatureMismatchDialog
-import com.example.ui.components.SnapwispAppIcon
 import com.example.ui.components.SupportCoffeeIcon
 import com.example.ui.components.SupportInstagramIcon
 import com.example.ui.components.SupportMailIcon
@@ -390,7 +387,7 @@ fun SettingsScreen(
                 ) {
                     GlassSectionHeader(
                         icon = Icons.Outlined.Palette,
-                        title = "Theme",
+                        title = "Appearance",
                         accent = accent
                     )
                     FlowRow(
@@ -514,128 +511,129 @@ fun SettingsScreen(
                             mainVm.startHomeThemePreview(themeId)
                             onNavigateHomeForPreview()
                         },
-                        onSetDebugDateOverride = { mainVm.setDebugEffectDateOverride(it) }
+                        onSetDebugDateOverride = { mainVm.setDebugEffectDateOverride(it) },
+                        onSelectSeason = { mainVm.selectHomeSeason(it) },
+                        onSetSeasonScheduleMode = { mainVm.setHomeSeasonScheduleMode(it) },
+                        onSetSeasonActivityPace = { mainVm.setHomeSeasonActivityPace(it) }
                     )
                 }
 
-                // 2. Default PDF Compression
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency
-                ) {
-                    GlassSectionHeader(
-                        icon = Icons.Outlined.Compress,
-                        title = "Default PDF Compression",
-                        accent = accent
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CompressionMode.entries.forEach { mode ->
-                            GlassChip(
-                                label = mode.label,
-                                selected = settings.defaultCompression == mode,
-                                isDark = isDark,
-                                reduceMotion = a11y.reduceMotion,
-                                reduceTransparency = a11y.reduceTransparency,
-                                onClick = { mainVm.setDefaultCompression(mode) }
-                            )
-                        }
-                    }
-                    Text(
-                        text = settings.defaultCompression.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // 3. Default OCR Language (horizontally scrollable with soft edge fade)
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency
-                ) {
-                    GlassSectionHeader(
-                        icon = Icons.Outlined.Translate,
-                        title = "Default OCR Language",
-                        accent = accent
-                    )
-                    val ocrScroll = rememberScrollState()
-                    val showLeftFade = ocrScroll.value > 4
-                    val showRightFade = ocrScroll.value < ocrScroll.maxValue - 4
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                            .drawWithContent {
-                                drawContent()
-                                if (showLeftFade || showRightFade) {
-                                    val leftStop = if (showLeftFade) 0.08f else 0f
-                                    val rightStop = if (showRightFade) 0.92f else 1f
-                                    drawRect(
-                                        brush = Brush.horizontalGradient(
-                                            0f to if (showLeftFade) Color.Transparent else Color.Black,
-                                            leftStop to Color.Black,
-                                            rightStop to Color.Black,
-                                            1f to if (showRightFade) Color.Transparent else Color.Black
-                                        ),
-                                        blendMode = BlendMode.DstIn
-                                    )
-                                }
-                            }
-                            .horizontalScroll(ocrScroll),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OcrLanguage.entries.forEach { lang ->
-                            GlassChip(
-                                label = lang.label,
-                                selected = settings.defaultOcrLanguage == lang,
-                                isDark = isDark,
-                                reduceMotion = a11y.reduceMotion,
-                                reduceTransparency = a11y.reduceTransparency,
-                                onClick = { mainVm.setDefaultOcrLanguage(lang) }
-                            )
-                        }
-                    }
-                }
-
-                // 4. Default Page Size (Images to PDF)
+                // 2. Document Defaults (unified card for PDF Compression, OCR Language, Page Size, Save & Watermark)
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
                 ) {
                     GlassSectionHeader(
                         icon = Icons.Outlined.Description,
-                        title = "Default Page Size (Images to PDF)",
+                        title = "Document Defaults",
                         accent = accent
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PdfPageSize.entries.forEach { sz ->
-                            GlassChip(
-                                label = sz.label,
-                                selected = settings.defaultPageSize == sz,
-                                isDark = isDark,
-                                reduceMotion = a11y.reduceMotion,
-                                reduceTransparency = a11y.reduceTransparency,
-                                onClick = { mainVm.setDefaultPageSize(sz) }
-                            )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "PDF compression",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CompressionMode.entries.forEach { mode ->
+                                GlassChip(
+                                    label = mode.label,
+                                    selected = settings.defaultCompression == mode,
+                                    isDark = isDark,
+                                    reduceMotion = a11y.reduceMotion,
+                                    reduceTransparency = a11y.reduceTransparency,
+                                    onClick = { mainVm.setDefaultCompression(mode) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = settings.defaultCompression.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "OCR language",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val ocrScroll = rememberScrollState()
+                        val showLeftFade = ocrScroll.value > 4
+                        val showRightFade = ocrScroll.value < ocrScroll.maxValue - 4
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                .drawWithContent {
+                                    drawContent()
+                                    if (showLeftFade || showRightFade) {
+                                        val leftStop = if (showLeftFade) 0.08f else 0f
+                                        val rightStop = if (showRightFade) 0.92f else 1f
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                0f to if (showLeftFade) Color.Transparent else Color.Black,
+                                                leftStop to Color.Black,
+                                                rightStop to Color.Black,
+                                                1f to if (showRightFade) Color.Transparent else Color.Black
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                                }
+                                .horizontalScroll(ocrScroll),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OcrLanguage.entries.forEach { lang ->
+                                GlassChip(
+                                    label = lang.label,
+                                    selected = settings.defaultOcrLanguage == lang,
+                                    isDark = isDark,
+                                    reduceMotion = a11y.reduceMotion,
+                                    reduceTransparency = a11y.reduceTransparency,
+                                    onClick = { mainVm.setDefaultOcrLanguage(lang) }
+                                )
+                            }
                         }
                     }
-                }
 
-                // 5. Recent Files + Reset Settings
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency
-                ) {
-                    GlassSectionHeader(
-                        icon = Icons.Outlined.DeleteOutline,
-                        title = "Data & Preferences",
-                        accent = accent
-                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Page size (Images to PDF)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PdfPageSize.entries.forEach { sz ->
+                                GlassChip(
+                                    label = sz.label,
+                                    selected = settings.defaultPageSize == sz,
+                                    isDark = isDark,
+                                    reduceMotion = a11y.reduceMotion,
+                                    reduceTransparency = a11y.reduceTransparency,
+                                    onClick = { mainVm.setDefaultPageSize(sz) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Ask for file name before saving",
@@ -644,7 +642,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Show a quick Save sheet to review or rename Dakhale1, Dakhale2 files before saving.",
+                            text = "Show a quick Save sheet to review or rename files before saving.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -688,60 +686,15 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        androidx.compose.material3.Switch(
+                        Switch(
                             checked = settings.watermarkScansAndCollages,
                             onCheckedChange = { mainVm.setWatermarkScansAndCollages(it) },
                             modifier = Modifier.testTag("settings_watermark_switch")
                         )
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    val clearShape = RoundedCornerShape(16.dp)
-                    Surface(
-                        color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.56f),
-                        shape = clearShape,
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(clearShape)
-                            .clickable { showClearRecentsConfirm = true }
-                            .testTag("settings_clear_recents_button")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = "Clear Recent Files List",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        TextButton(
-                            onClick = { showResetSettingsConfirm = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("settings_reset_defaults_button")
-                        ) {
-                            Text(
-                                text = "Reset all settings to default",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                 }
 
-                // 5b. Document Scanner
+                // 3. Document Scanner
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
@@ -799,7 +752,257 @@ fun SettingsScreen(
                     }
                 }
 
-                // 6. Help & Support (placed right above the Privacy card)
+                // 4. Privacy & Security
+                GlassCard(
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency,
+                    tintColor = accent.copy(alpha = if (isDark) 0.10f else 0.08f)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            GlassIconBadge(isDark = isDark, tint = accent) {
+                                Icon(
+                                    Icons.Outlined.Shield,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "100% On-Device Privacy",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Dakhale processes every PDF, Word document, spreadsheet, image and scan completely on your device with zero uploads. The only internet use is the optional update check, which sends no personal data.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Hide protected PDFs in recents and screenshots",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Applies FLAG_SECURE on password dialogs and locked PDF screens so previews are hidden in Recents and screenshots.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settings.hideProtectedPdfsInRecentsAndScreenshots,
+                                onCheckedChange = { mainVm.setHideProtectedPdfsInRecentsAndScreenshots(it) },
+                                modifier = Modifier.testTag("settings_hide_protected_switch")
+                            )
+                        }
+                    }
+                }
+
+                // 5. Notifications
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        notificationsCardTopPx = coords.positionInParent().y.toInt()
+                    }
+                ) {
+                    com.example.ui.components.NotificationsSettingsCard(
+                        settings = settings,
+                        systemNotificationsAllowed = systemNotificationsAllowed,
+                        showDeniedHelper = showNotificationDeniedHelper,
+                        isDark = isDark,
+                        a11y = a11y,
+                        accent = accent,
+                        onMasterSwitchChanged = { enabled ->
+                            if (enabled) {
+                                openNotificationOptInFlow()
+                            } else {
+                                showNotificationDeniedHelper = false
+                                mainVm.setNotificationsEnabled(false)
+                            }
+                        },
+                        onNewVersionChanged = { mainVm.setNotificationsNewVersionEnabled(it) },
+                        onWhatsNewChanged = { mainVm.setNotificationsWhatsNewEnabled(it) },
+                        onFeatureTipsChanged = { mainVm.setNotificationsFeatureTipsEnabled(it) },
+                        onQuietHoursChanged = { s, e -> mainVm.setQuietHours(s, e) },
+                        onBackgroundCheckChanged = { mainVm.setBackgroundUpdateCheckEnabled(it) },
+                        onBackgroundIntervalChanged = { mainVm.setBackgroundUpdateIntervalHours(it) },
+                        onBackgroundWifiOnlyChanged = { mainVm.setBackgroundUpdateWifiOnly(it) },
+                        onOpenSystemSettings = {
+                            runCatching {
+                                context.startActivity(
+                                    com.example.notifications.DakhaleNotificationManager
+                                        .createSystemNotificationSettingsIntent(context)
+                                )
+                            }
+                        },
+                        onSendTestNotification = { mainVm.sendDebugTestNotification() },
+                        onRunProtectSelfTest = if (com.example.BuildConfig.DEBUG) {
+                            {
+                                mainVm.runTask("Protect Self-Test", "Testing AES-256 protect & unlock...") {
+                                    val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.example.service.PdfSecurityEngine.runProtectSelfTest(context.cacheDir)
+                                    }
+                                    val summary = if (report.providerError != null) {
+                                        report.providerError
+                                    } else {
+                                        "${report.passedCount}/${report.totalCount} passed • " +
+                                            report.cases.joinToString(", ") { "${it.label}: ${if (it.passed) "OK" else "FAIL (${it.detail})"}" }
+                                    }
+                                    mainVm.showToast(
+                                        summary,
+                                        if (report.allPassed) com.example.ui.components.MessageType.INFO else com.example.ui.components.MessageType.ERROR
+                                    )
+                                }
+                            }
+                        } else null
+                    )
+                }
+
+                // 6. App Updates
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        appUpdatesCardTopPx = coords.positionInParent().y.toInt()
+                    }
+                ) {
+                    AppUpdatesGlassCard(
+                        settings = settings,
+                        updateState = updateState,
+                        effectiveGithubRepo = effectiveGithubRepo,
+                        showWhatsNewBadge = showWhatsNewBadge,
+                        hasUpdateDot = sharedUpdateState.showNotificationDot,
+                        isDark = isDark,
+                        reduceTransparency = a11y.reduceTransparency,
+                        onCheckForUpdates = {
+                            if (effectiveGithubRepo.isBlank()) {
+                                showGithubRepoDialog = true
+                            } else {
+                                mainVm.checkForAppUpdates()
+                            }
+                        },
+                        onToggleAutoCheck = { mainVm.setAutoCheckUpdatesOnLaunch(it) },
+                        onToggleWifiOnly = { mainVm.setDownloadUpdatesOnWifiOnly(it) },
+                        onToggleShowBubbleOnHome = { mainVm.setShowUpdateBubbleOnHome(it) },
+                        onDownloadUpdate = { available ->
+                            mainVm.downloadAndPrepareAppUpdate(
+                                available = available,
+                                onFallbackOpenReleaseUrl = { releaseUrl ->
+                                    openExternalUrl(context, releaseUrl) {
+                                        mainVm.showToast("Unable to open GitHub release link.", com.example.ui.components.MessageType.ERROR)
+                                    }
+                                },
+                                onReadyToInstall = { apkFile, warning, isSigMismatch ->
+                                    if (isSigMismatch && warning != null) {
+                                        // ViewModel updates signatureMismatchPrompt cleanly
+                                    } else if (warning != null) {
+                                        compatibilityWarningDialog = apkFile to warning
+                                    } else {
+                                        startInPlaceInstall(apkFile)
+                                    }
+                                }
+                            )
+                        },
+                        onLaterUpdate = { mainVm.dismissAvailableUpdate() },
+                        onPauseDownload = { mainVm.pauseUpdateDownload() },
+                        onResumeDownload = {
+                            mainVm.resumePausedUpdateDownload(
+                                onReadyToInstall = { apkFile, warning, isSigMismatch ->
+                                    if (!isSigMismatch && warning != null) {
+                                        compatibilityWarningDialog = apkFile to warning
+                                    } else if (!isSigMismatch) {
+                                        startInPlaceInstall(apkFile)
+                                    }
+                                }
+                            )
+                        },
+                        onCancelDownload = { mainVm.cancelUpdateDownload() },
+                        onInstallApk = { apkFile -> startInPlaceInstall(apkFile) },
+                        onOpenSignatureMismatchDialog = { file, msg ->
+                            compatibilityWarningDialog = null
+                            mainVm.openSignatureMismatchDialog(file, msg)
+                        },
+                        onOpenReleaseBrowser = { releaseUrl ->
+                            openExternalUrl(context, releaseUrl) {
+                                mainVm.showToast("Unable to open GitHub release link.", com.example.ui.components.MessageType.ERROR)
+                            }
+                        },
+                        onEditGithubRepo = { showGithubRepoDialog = true },
+                        onOpenWhatsNew = { showWhatsNewDialog = true },
+                        showTurnOnNotificationsPrompt = !settings.notificationsEnabled || !systemNotificationsAllowed,
+                        onTurnOnNotifications = openNotificationOptInFlow
+                    )
+                }
+
+                // 7. Data & Reset
+                GlassCard(
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency
+                ) {
+                    GlassSectionHeader(
+                        icon = Icons.Outlined.DeleteOutline,
+                        title = "Data & Reset",
+                        accent = accent
+                    )
+                    val clearShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.56f),
+                        shape = clearShape,
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(clearShape)
+                            .clickable { showClearRecentsConfirm = true }
+                            .testTag("settings_clear_recents_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "Clear Recent Files List",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextButton(
+                            onClick = { showResetSettingsConfirm = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_reset_defaults_button")
+                        ) {
+                            Text(
+                                text = "Reset all settings to default",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // 8. Help & Support
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
@@ -1033,480 +1236,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // 6b. Admin's Other Apps (@uniqueprince02: Snapwisp, Dhaari, etc.)
-                var isAdminAppsExpanded by rememberSaveable { mutableStateOf(false) }
-                val adminArrowRotation by animateFloatAsState(
-                    targetValue = if (isAdminAppsExpanded) 180f else 0f,
-                    label = "adminAppsArrowRotation"
-                )
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency,
-                    modifier = Modifier.testTag("settings_admin_apps_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { isAdminAppsExpanded = !isAdminAppsExpanded }
-                            .padding(vertical = 2.dp)
-                            .testTag("settings_admin_apps_toggle"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AdminPortfolioAppIcon(size = 40.dp)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Other Apps by @${SupportConstants.ADMIN_GITHUB_USERNAME}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                    shape = RoundedCornerShape(99.dp),
-                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
-                                    modifier = Modifier.align(Alignment.CenterVertically)
-                                ) {
-                                    Text(
-                                        text = "Admin",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accent,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                SnapwispAppIcon(size = 16.dp)
-                                DhaariAppIcon(size = 16.dp)
-                                Text(
-                                    text = if (isAdminAppsExpanded) {
-                                        "Snapwisp, Dhaari & more projects"
-                                    } else {
-                                        "Tap arrow to view Snapwisp, Dhaari & more"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = if (isDark) 0.16f else 0.10f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = if (isAdminAppsExpanded) {
-                                    "Collapse other apps"
-                                } else {
-                                    "Expand other apps"
-                                },
-                                tint = accent,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .rotate(if (a11y.reduceMotion) (if (isAdminAppsExpanded) 180f else 0f) else adminArrowRotation)
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = isAdminAppsExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            )
-                            Text(
-                                text = "Apps built by @${SupportConstants.ADMIN_GITHUB_USERNAME}. Tap any app to open its page & releases on GitHub.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            SupportConstants.ADMIN_OTHER_APPS.forEachIndexed { idx, appInfo ->
-                                val badgeColor = when (idx % 2) {
-                                    0 -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-                                    else -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-                                }
-                                GlassRow(
-                                    title = appInfo.name,
-                                    subtitle = appInfo.subtitle,
-                                    accessibilityLabel = "${appInfo.name} by @${SupportConstants.ADMIN_GITHUB_USERNAME}, opens GitHub in browser",
-                                    isDark = isDark,
-                                    reduceMotion = a11y.reduceMotion,
-                                    reduceTransparency = a11y.reduceTransparency,
-                                    onClick = {
-                                        openExternalUrl(context, appInfo.githubUrl) {
-                                            mainVm.showToast(
-                                                "Unable to open ${appInfo.name} link.",
-                                                com.example.ui.components.MessageType.ERROR
-                                            )
-                                        }
-                                    },
-                                    leadingContent = {
-                                        when (appInfo.id) {
-                                            "snapwisp" -> SnapwispAppIcon(size = 42.dp)
-                                            "dhaari" -> DhaariAppIcon(size = 42.dp)
-                                            else -> AdminPortfolioAppIcon(size = 42.dp)
-                                        }
-                                    },
-                                    trailingAction = {
-                                        Surface(
-                                            color = badgeColor.copy(alpha = if (isDark) 0.16f else 0.10f),
-                                            shape = RoundedCornerShape(99.dp),
-                                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f))
-                                        ) {
-                                            Text(
-                                                text = appInfo.badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = badgeColor,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(4.dp))
-                                    },
-                                    trailingChevron = {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.OpenInNew,
-                                            contentDescription = null,
-                                            tint = badgeColor,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("settings_admin_app_${appInfo.id}")
-                                )
-                            }
-
-                            GlassRow(
-                                title = "All @${SupportConstants.ADMIN_GITHUB_USERNAME} Apps & Projects",
-                                subtitle = "Browse Snapwisp, Dhaari & more on GitHub",
-                                accessibilityLabel = "Explore all apps by @${SupportConstants.ADMIN_GITHUB_USERNAME} on GitHub",
-                                isDark = isDark,
-                                reduceMotion = a11y.reduceMotion,
-                                reduceTransparency = a11y.reduceTransparency,
-                                highlightTint = accent.copy(alpha = if (isDark) 0.12f else 0.08f),
-                                highlightBorder = accent.copy(alpha = 0.30f),
-                                onClick = {
-                                    openExternalUrl(context, SupportConstants.ADMIN_GITHUB_REPOS_URL) {
-                                        mainVm.showToast(
-                                            "Unable to open GitHub profile.",
-                                            com.example.ui.components.MessageType.ERROR
-                                        )
-                                    }
-                                },
-                                leadingContent = {
-                                    AdminPortfolioAppIcon(size = 42.dp)
-                                },
-                                trailingChevron = {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.OpenInNew,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                modifier = Modifier.testTag("settings_admin_apps_more")
-                            )
-                        }
-                    }
-                }
-
-                // 7. Privacy Card (tinted glass card with shield icon)
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency,
-                    tintColor = accent.copy(alpha = if (isDark) 0.10f else 0.08f)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            GlassIconBadge(isDark = isDark, tint = accent) {
-                                Icon(
-                                    Icons.Outlined.Shield,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "100% On-Device Privacy",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Dakhale processes every PDF, Word document, spreadsheet, image and scan completely on your device with zero uploads. The only internet use is the optional update check, which sends no personal data.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Hide protected PDFs in recents and screenshots",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Applies FLAG_SECURE on password dialogs and locked PDF screens so previews are hidden in Recents and screenshots.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = settings.hideProtectedPdfsInRecentsAndScreenshots,
-                                onCheckedChange = { mainVm.setHideProtectedPdfsInRecentsAndScreenshots(it) },
-                                modifier = Modifier.testTag("settings_hide_protected_switch")
-                            )
-                        }
-                    }
-                }
-
-                // 7b. Made in India Badge Card (above About Paperly)
-                val tricolourGradient = Brush.horizontalGradient(
-                    colors = listOf(
-                        BrandConstants.IndiaSaffron,
-                        if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFFEAEAEA),
-                        BrandConstants.IndiaGreen
-                    )
-                )
-                GlassCard(
-                    isDark = isDark,
-                    reduceTransparency = a11y.reduceTransparency,
-                    modifier = Modifier.testTag("settings_made_in_india_card")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(tricolourGradient)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isDark) Color.White.copy(alpha = 0.08f)
-                                    else Color.White.copy(alpha = 0.72f)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isDark) Color.White.copy(alpha = 0.14f)
-                                    else Color.Black.copy(alpha = 0.08f),
-                                    RoundedCornerShape(14.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            IndiaFlagBadge(
-                                reduceMotion = a11y.reduceMotion,
-                                width = 34.dp
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = BrandConstants.MADE_IN_INDIA_TITLE,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = BrandConstants.SLOGAN,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent
-                            )
-                            Text(
-                                text = BrandConstants.MADE_IN_INDIA_SUBTITLE,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(CircleShape)
-                            .background(tricolourGradient)
-                    )
-                }
-
-                // 7c. Notifications Card
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        notificationsCardTopPx = coords.positionInParent().y.toInt()
-                    }
-                ) {
-                    com.example.ui.components.NotificationsSettingsCard(
-                        settings = settings,
-                        systemNotificationsAllowed = systemNotificationsAllowed,
-                        showDeniedHelper = showNotificationDeniedHelper,
-                        isDark = isDark,
-                        a11y = a11y,
-                        accent = accent,
-                        onMasterSwitchChanged = { enabled ->
-                            if (enabled) {
-                                openNotificationOptInFlow()
-                            } else {
-                                showNotificationDeniedHelper = false
-                                mainVm.setNotificationsEnabled(false)
-                            }
-                        },
-                        onNewVersionChanged = { mainVm.setNotificationsNewVersionEnabled(it) },
-                        onWhatsNewChanged = { mainVm.setNotificationsWhatsNewEnabled(it) },
-                        onFeatureTipsChanged = { mainVm.setNotificationsFeatureTipsEnabled(it) },
-                        onQuietHoursChanged = { s, e -> mainVm.setQuietHours(s, e) },
-                        onBackgroundCheckChanged = { mainVm.setBackgroundUpdateCheckEnabled(it) },
-                        onBackgroundIntervalChanged = { mainVm.setBackgroundUpdateIntervalHours(it) },
-                        onBackgroundWifiOnlyChanged = { mainVm.setBackgroundUpdateWifiOnly(it) },
-                        onOpenSystemSettings = {
-                            runCatching {
-                                context.startActivity(
-                                    com.example.notifications.DakhaleNotificationManager
-                                        .createSystemNotificationSettingsIntent(context)
-                                )
-                            }
-                        },
-                        onSendTestNotification = { mainVm.sendDebugTestNotification() },
-                        onRunProtectSelfTest = if (com.example.BuildConfig.DEBUG) {
-                            {
-                                mainVm.runTask("Protect Self-Test", "Testing AES-256 protect & unlock...") {
-                                    val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        com.example.service.PdfSecurityEngine.runProtectSelfTest(context.cacheDir)
-                                    }
-                                    val summary = if (report.providerError != null) {
-                                        report.providerError
-                                    } else {
-                                        "${report.passedCount}/${report.totalCount} passed • " +
-                                            report.cases.joinToString(", ") { "${it.label}: ${if (it.passed) "OK" else "FAIL (${it.detail})"}" }
-                                    }
-                                    mainVm.showToast(
-                                        summary,
-                                        if (report.allPassed) com.example.ui.components.MessageType.INFO else com.example.ui.components.MessageType.ERROR
-                                    )
-                                }
-                            }
-                        } else null
-                    )
-                }
-
-                // 8. Dedicated App Updates Card (right above About Paperly)
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        appUpdatesCardTopPx = coords.positionInParent().y.toInt()
-                    }
-                ) {
-                    AppUpdatesGlassCard(
-                        settings = settings,
-                        updateState = updateState,
-                        effectiveGithubRepo = effectiveGithubRepo,
-                        showWhatsNewBadge = showWhatsNewBadge,
-                        hasUpdateDot = sharedUpdateState.showNotificationDot,
-                        isDark = isDark,
-                        reduceTransparency = a11y.reduceTransparency,
-                        onCheckForUpdates = {
-                            if (effectiveGithubRepo.isBlank()) {
-                                showGithubRepoDialog = true
-                            } else {
-                                mainVm.checkForAppUpdates()
-                            }
-                        },
-                        onToggleAutoCheck = { mainVm.setAutoCheckUpdatesOnLaunch(it) },
-                        onToggleWifiOnly = { mainVm.setDownloadUpdatesOnWifiOnly(it) },
-                        onToggleShowBubbleOnHome = { mainVm.setShowUpdateBubbleOnHome(it) },
-                    onDownloadUpdate = { available ->
-                        mainVm.downloadAndPrepareAppUpdate(
-                            available = available,
-                            onFallbackOpenReleaseUrl = { releaseUrl ->
-                                openExternalUrl(context, releaseUrl) {
-                                    mainVm.showToast("Unable to open GitHub release link.", com.example.ui.components.MessageType.ERROR)
-                                }
-                            },
-                            onReadyToInstall = { apkFile, warning, isSigMismatch ->
-                                if (isSigMismatch && warning != null) {
-                                    // ViewModel updates signatureMismatchPrompt cleanly
-                                } else if (warning != null) {
-                                    compatibilityWarningDialog = apkFile to warning
-                                } else {
-                                    startInPlaceInstall(apkFile)
-                                }
-                            }
-                        )
-                    },
-                    onLaterUpdate = { mainVm.dismissAvailableUpdate() },
-                    onPauseDownload = { mainVm.pauseUpdateDownload() },
-                    onResumeDownload = {
-                        mainVm.resumePausedUpdateDownload(
-                            onReadyToInstall = { apkFile, warning, isSigMismatch ->
-                                if (!isSigMismatch && warning != null) {
-                                    compatibilityWarningDialog = apkFile to warning
-                                } else if (!isSigMismatch) {
-                                    startInPlaceInstall(apkFile)
-                                }
-                            }
-                        )
-                    },
-                    onCancelDownload = { mainVm.cancelUpdateDownload() },
-                    onInstallApk = { apkFile -> startInPlaceInstall(apkFile) },
-                    onOpenSignatureMismatchDialog = { file, msg ->
-                        compatibilityWarningDialog = null
-                        mainVm.openSignatureMismatchDialog(file, msg)
-                    },
-                    onOpenReleaseBrowser = { releaseUrl ->
-                        openExternalUrl(context, releaseUrl) {
-                            mainVm.showToast("Unable to open GitHub release link.", com.example.ui.components.MessageType.ERROR)
-                        }
-                    },
-                    onEditGithubRepo = { showGithubRepoDialog = true },
-                    onOpenWhatsNew = { showWhatsNewDialog = true },
-                    showTurnOnNotificationsPrompt = !settings.notificationsEnabled || !systemNotificationsAllowed,
-                    onTurnOnNotifications = openNotificationOptInFlow
-                )
-                }
-
-                // 9. About Dakhale Card
+                // 9. About Dakhale (includes compact Made in India badge)
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
@@ -1561,10 +1291,42 @@ fun SettingsScreen(
                         }
                     }
 
+                    val tricolourGradient = Brush.horizontalGradient(
+                        colors = listOf(
+                            BrandConstants.IndiaSaffron,
+                            if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFFEAEAEA),
+                            BrandConstants.IndiaGreen
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(tricolourGradient)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IndiaFlagBadge(
+                            reduceMotion = a11y.reduceMotion,
+                            width = 24.dp
+                        )
+                        Text(
+                            text = "${BrandConstants.MADE_IN_INDIA_TITLE} · ${BrandConstants.SLOGAN}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     GlassRow(
                         title = "What's new",
-                        subtitle = "Changes in v1.18.2+ and every new release",
-                        accessibilityLabel = "View release notes for version $versionName and v1.18.2 onward",
+                        subtitle = "What's in v$versionName (Build $versionCode)",
+                        accessibilityLabel = "View what's new in version $versionName, build $versionCode",
                         isDark = isDark,
                         reduceMotion = a11y.reduceMotion,
                         reduceTransparency = a11y.reduceTransparency,

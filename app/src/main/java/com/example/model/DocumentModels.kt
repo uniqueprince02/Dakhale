@@ -81,6 +81,20 @@ enum class HomeEffectQuality(val label: String) {
 }
 
 @Serializable
+enum class SeasonScheduleMode(val label: String) {
+    CALENDAR("Calendar"),
+    ROTATE_DAILY("Daily"),
+    ROTATE_HOURLY("Hourly")
+}
+
+@Serializable
+enum class SeasonActivityPace(val label: String, val durationScale: Float) {
+    SHORT("Short", 0.55f),
+    NORMAL("Normal", 1.0f),
+    LONG("Long", 1.5f)
+}
+
+@Serializable
 data class AppSettings(
     val schemaVersion: Int = 10,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -118,6 +132,8 @@ data class AppSettings(
     val homeEffectMoreFestivalsEnabled: Boolean = false,
     val homeEffectGreetingEnabled: Boolean = true,
     val homeEffectQuality: HomeEffectQuality = HomeEffectQuality.AUTO,
+    val homeSeasonScheduleMode: SeasonScheduleMode = SeasonScheduleMode.CALENDAR,
+    val homeSeasonActivityPace: SeasonActivityPace = SeasonActivityPace.NORMAL,
     val notificationsEnabled: Boolean = false,
     val notificationsNewVersionEnabled: Boolean = true,
     val notificationsWhatsNewEnabled: Boolean = true,

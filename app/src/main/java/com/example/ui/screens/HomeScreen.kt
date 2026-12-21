@@ -197,7 +197,10 @@ import com.example.effects.FestivalCalendarRepository
 import com.example.effects.ResolvedHomeTheme
 import com.example.effects.SeasonalEffectBackdropLayer
 import com.example.effects.SeasonalEffectForegroundCanvas
+import com.example.effects.AutumnWorldOverlay
+import com.example.effects.MonsoonWorldOverlay
 import com.example.effects.SeasonalThemeEngine
+import com.example.effects.SummerWorldOverlay
 import com.example.effects.SystemClockProvider
 import com.example.effects.WinterFrozenGlassOverlay
 import com.example.effects.rememberEffectPowerProfile
@@ -393,6 +396,8 @@ fun HomeScreen(
         settings.homeEffectNationalDaysEnabled,
         settings.homeEffectFestivalsEnabled,
         settings.homeEffectMoreFestivalsEnabled,
+        settings.homeEffectQuality,
+        settings.homeSeasonScheduleMode,
         settings.homeEffectGreetingEnabled,
         previewHomeThemeId,
         festivalRepo
@@ -617,6 +622,7 @@ fun HomeScreen(
                                     resolvedTheme = resolvedHeroTheme,
                                     isEffectVisible = isHeroEffectVisible,
                                     previewSecondsRemaining = previewHomeSecondsRemaining,
+                                    seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                     onCancelPreview = onCancelHomeThemePreview,
                                     onOpenSingle = onOpenSingleFile,
                                     onOpenMultiple = onOpenMultipleFiles
@@ -644,6 +650,7 @@ fun HomeScreen(
                                 resolvedTheme = resolvedHeroTheme,
                                 isEffectVisible = isHeroEffectVisible,
                                 previewSecondsRemaining = previewHomeSecondsRemaining,
+                                seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                 onCancelPreview = onCancelHomeThemePreview,
                                 onOpenSingle = onOpenSingleFile,
                                 onOpenMultiple = onOpenMultipleFiles
@@ -1760,6 +1767,7 @@ internal fun OpenFilesHeroCard(
     resolvedTheme: ResolvedHomeTheme,
     isEffectVisible: Boolean,
     previewSecondsRemaining: Int = 0,
+    seasonActivityDurationScale: Float = 1.0f,
     onCancelPreview: () -> Unit = {},
     onOpenSingle: () -> Unit,
     onOpenMultiple: () -> Unit
@@ -1783,12 +1791,45 @@ internal fun OpenFilesHeroCard(
     }
 
     val isFullCardWinter = activeTheme?.id == "season_winter"
+    val isFullCardSummer = activeTheme?.id == "season_summer"
+    val isFullCardMonsoon = activeTheme?.id == "season_monsoon"
+    val isFullCardAutumn = activeTheme?.id == "season_autumn"
     var winterFrozenDismissed by remember(activeTheme?.id, resolvedTheme.isPreview) { mutableStateOf(false) }
+    var summerWorldDismissed by remember(activeTheme?.id, resolvedTheme.isPreview) { mutableStateOf(false) }
+    var monsoonWorldDismissed by remember(activeTheme?.id, resolvedTheme.isPreview) { mutableStateOf(false) }
+    var autumnWorldDismissed by remember(activeTheme?.id, resolvedTheme.isPreview) { mutableStateOf(false) }
     var winterFreezeProgress by remember(activeTheme?.id, resolvedTheme.isPreview) {
         androidx.compose.runtime.mutableFloatStateOf(if (a11y.reduceMotion && isFullCardWinter) 1f else 0f)
     }
+    var summerBlurProgress by remember(activeTheme?.id, resolvedTheme.isPreview) {
+        androidx.compose.runtime.mutableFloatStateOf(if (a11y.reduceMotion && isFullCardSummer) 1f else 0f)
+    }
+    var monsoonBlurProgress by remember(activeTheme?.id, resolvedTheme.isPreview) {
+        androidx.compose.runtime.mutableFloatStateOf(if (a11y.reduceMotion && isFullCardMonsoon) 1f else 0f)
+    }
+    var autumnBlurProgress by remember(activeTheme?.id, resolvedTheme.isPreview) {
+        androidx.compose.runtime.mutableFloatStateOf(if (a11y.reduceMotion && isFullCardAutumn) 1f else 0f)
+    }
     val showFullCardWinterOverlay = isFullCardWinter && !winterFrozenDismissed
-    val cardTheme = if (isFullCardWinter && winterFrozenDismissed) null else activeTheme
+    val showFullCardSummerOverlay = isFullCardSummer && !summerWorldDismissed
+    val showFullCardMonsoonOverlay = isFullCardMonsoon && !monsoonWorldDismissed
+    val showFullCardAutumnOverlay = isFullCardAutumn && !autumnWorldDismissed
+    val showAnyFullCardSeasonOverlay = showFullCardWinterOverlay ||
+        showFullCardSummerOverlay ||
+        showFullCardMonsoonOverlay ||
+        showFullCardAutumnOverlay
+    val activeOverlayBlurProgress = when {
+        showFullCardWinterOverlay -> winterFreezeProgress
+        showFullCardSummerOverlay -> summerBlurProgress
+        showFullCardMonsoonOverlay -> monsoonBlurProgress
+        showFullCardAutumnOverlay -> autumnBlurProgress
+        else -> 0f
+    }
+    val cardTheme = if ((isFullCardWinter && winterFrozenDismissed) ||
+        (isFullCardSummer && summerWorldDismissed) ||
+        (isFullCardMonsoon && monsoonWorldDismissed) ||
+        (isFullCardAutumn && autumnWorldDismissed)
+    ) null else activeTheme
     val cardOuterGlowColor = if (cardTheme != null) outerGlowColor else primary
 
     Box(
@@ -1901,7 +1942,7 @@ internal fun OpenFilesHeroCard(
                 isLightMode = powerProfile.effectiveLightMode,
                 modifier = Modifier.matchParentSize()
             )
-            if (!showFullCardWinterOverlay) {
+            if (!showAnyFullCardSeasonOverlay) {
                 SeasonalEffectForegroundCanvas(
                     theme = cardTheme,
                     isDark = isDark,
@@ -1918,9 +1959,9 @@ internal fun OpenFilesHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (showFullCardWinterOverlay) {
+                    if (showAnyFullCardSeasonOverlay) {
                         winterFrostedContentModifier(
-                            freezeProgress = winterFreezeProgress,
+                            freezeProgress = activeOverlayBlurProgress,
                             reduceTransparency = reduceTransparency,
                             isLightMode = powerProfile.effectiveLightMode
                         )
@@ -2064,6 +2105,45 @@ internal fun OpenFilesHeroCard(
                 powerProfile = powerProfile,
                 onFreezeProgressChanged = { winterFreezeProgress = it },
                 onDismiss = { winterFrozenDismissed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        if (showFullCardSummerOverlay) {
+            SummerWorldOverlay(
+                isDark = isDark,
+                isVisible = isEffectVisible,
+                reduceMotion = a11y.reduceMotion,
+                reduceTransparency = reduceTransparency,
+                powerProfile = powerProfile,
+                durationScale = seasonActivityDurationScale,
+                onBlurProgressChanged = { summerBlurProgress = it },
+                onDismiss = { summerWorldDismissed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        if (showFullCardMonsoonOverlay) {
+            MonsoonWorldOverlay(
+                isDark = isDark,
+                isVisible = isEffectVisible,
+                reduceMotion = a11y.reduceMotion,
+                reduceTransparency = reduceTransparency,
+                powerProfile = powerProfile,
+                durationScale = seasonActivityDurationScale,
+                onBlurProgressChanged = { monsoonBlurProgress = it },
+                onDismiss = { monsoonWorldDismissed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        if (showFullCardAutumnOverlay) {
+            AutumnWorldOverlay(
+                isDark = isDark,
+                isVisible = isEffectVisible,
+                reduceMotion = a11y.reduceMotion,
+                reduceTransparency = reduceTransparency,
+                powerProfile = powerProfile,
+                durationScale = seasonActivityDurationScale,
+                onBlurProgressChanged = { autumnBlurProgress = it },
+                onDismiss = { autumnWorldDismissed = true },
                 modifier = Modifier.matchParentSize()
             )
         }

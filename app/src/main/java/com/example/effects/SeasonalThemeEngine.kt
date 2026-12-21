@@ -3,6 +3,7 @@ package com.example.effects
 import android.content.Context
 import com.example.model.AppSettings
 import com.example.model.HomeEffectMode
+import com.example.model.SeasonScheduleMode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.InputStream
@@ -135,6 +136,29 @@ object SeasonalThemeEngine {
         return requireNotNull(SeasonalThemeCatalog.findById(themeId))
     }
 
+    /**
+     * Resolves the active season theme according to the user's configured schedule:
+     * - CALENDAR: Meteorological/traditional calendar seasons (default).
+     * - ROTATE_DAILY: Cycles smoothly through Winter → Summer → Monsoon → Autumn each day.
+     * - ROTATE_HOURLY: Cycles smoothly through Winter → Summer → Monsoon → Autumn each hour.
+     */
+    fun resolveSeasonTheme(
+        date: LocalDate,
+        hourOfDay: Int,
+        scheduleMode: SeasonScheduleMode
+    ): SeasonalTheme {
+        if (scheduleMode == SeasonScheduleMode.CALENDAR) {
+            return resolveSeasonTheme(date)
+        }
+        val fourSeasons = SeasonId.entries
+        val index = when (scheduleMode) {
+            SeasonScheduleMode.ROTATE_DAILY -> Math.floorMod(date.toEpochDay(), fourSeasons.size.toLong()).toInt()
+            SeasonScheduleMode.ROTATE_HOURLY -> Math.floorMod(hourOfDay, fourSeasons.size)
+            SeasonScheduleMode.CALENDAR -> 0
+        }
+        return requireNotNull(SeasonalThemeCatalog.findById(fourSeasons[index].themeId))
+    }
+
     fun resolveTheme(
         date: LocalDate,
         hourOfDay: Int,
@@ -240,7 +264,7 @@ object SeasonalThemeEngine {
             return ResolvedHomeTheme(theme = null)
         }
 
-        val seasonTheme = resolveSeasonTheme(date)
+        val seasonTheme = resolveSeasonTheme(date, hourOfDay, settings.homeSeasonScheduleMode)
         return ResolvedHomeTheme(
             theme = seasonTheme,
             calendarEntry = null,
