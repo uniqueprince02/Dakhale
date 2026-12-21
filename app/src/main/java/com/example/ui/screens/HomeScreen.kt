@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
@@ -243,6 +244,7 @@ fun HomeScreen(
     onNewDocument: () -> Unit,
     onNewTextFile: () -> Unit,
     onNewPresentation: () -> Unit = {},
+    onOpenResumeBuilder: () -> Unit = {},
     onOpenScreenshotEditor: () -> Unit = {},
     onOpenRecent: (RecentFileItem) -> Unit,
     onClearRecents: () -> Unit,
@@ -250,6 +252,8 @@ fun HomeScreen(
     onOpenToolsHub: () -> Unit,
     onCycleTheme: () -> Unit,
     pinnedQuickToolIds: List<String> = emptyList(),
+    homeSmartToolIds: List<String> = com.example.model.HomeSmartToolsResolver.defaultFourTools(),
+    onOpenSmartTool: (String) -> Unit = {},
     onOpenPinnedTool: (String) -> Unit = {},
     onTogglePinTool: (String, String) -> Unit = { _, _ -> },
     onToggleDocViewMode: () -> Unit = {},
@@ -633,11 +637,20 @@ fun HomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 QuickStartButtons(
-                                    onNewDocument = onNewDocument,
-                                    onNewTextFile = onNewTextFile,
-                                    onNewPresentation = onNewPresentation,
-                                    onPickImagesForPdf = onPickImagesForPdf,
-                                    onOpenScreenshotEditor = onOpenScreenshotEditor
+                                    toolIds = homeSmartToolIds,
+                                    isDark = isDark,
+                                    reduceTransparency = a11y.reduceTransparency,
+                                    onOpenTool = { toolId ->
+                                        when (toolId) {
+                                            com.example.model.HomeSmartToolsResolver.TOOL_IMAGES_TO_PDF -> onPickImagesForPdf()
+                                            com.example.model.HomeSmartToolsResolver.TOOL_SCREENSHOT_EDITOR -> onOpenScreenshotEditor()
+                                            com.example.model.HomeSmartToolsResolver.TOOL_NEW_DOC -> onNewDocument()
+                                            com.example.model.HomeSmartToolsResolver.TOOL_NEW_PPT -> onNewPresentation()
+                                            com.example.model.HomeSmartToolsResolver.TOOL_NEW_TEXT -> onNewTextFile()
+                                            com.example.model.HomeSmartToolsResolver.TOOL_RESUME_BUILDER -> onOpenResumeBuilder()
+                                            else -> onOpenSmartTool(toolId)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -656,11 +669,20 @@ fun HomeScreen(
                                 onOpenMultiple = onOpenMultipleFiles
                             )
                             QuickStartButtons(
-                                onNewDocument = onNewDocument,
-                                onNewTextFile = onNewTextFile,
-                                onNewPresentation = onNewPresentation,
-                                onPickImagesForPdf = onPickImagesForPdf,
-                                onOpenScreenshotEditor = onOpenScreenshotEditor
+                                toolIds = homeSmartToolIds,
+                                isDark = isDark,
+                                reduceTransparency = a11y.reduceTransparency,
+                                onOpenTool = { toolId ->
+                                    when (toolId) {
+                                        com.example.model.HomeSmartToolsResolver.TOOL_IMAGES_TO_PDF -> onPickImagesForPdf()
+                                        com.example.model.HomeSmartToolsResolver.TOOL_SCREENSHOT_EDITOR -> onOpenScreenshotEditor()
+                                        com.example.model.HomeSmartToolsResolver.TOOL_NEW_DOC -> onNewDocument()
+                                        com.example.model.HomeSmartToolsResolver.TOOL_NEW_PPT -> onNewPresentation()
+                                        com.example.model.HomeSmartToolsResolver.TOOL_NEW_TEXT -> onNewTextFile()
+                                        com.example.model.HomeSmartToolsResolver.TOOL_RESUME_BUILDER -> onOpenResumeBuilder()
+                                        else -> onOpenSmartTool(toolId)
+                                    }
+                                }
                             )
                         }
                     }
@@ -2322,84 +2344,38 @@ private fun HeroGlassSecondaryPillButton(
 
 @Composable
 private fun QuickStartButtons(
-    onNewDocument: () -> Unit,
-    onNewTextFile: () -> Unit,
-    onNewPresentation: () -> Unit,
-    onPickImagesForPdf: () -> Unit,
-    onOpenScreenshotEditor: () -> Unit
+    toolIds: List<String>,
+    isDark: Boolean,
+    reduceTransparency: Boolean,
+    onOpenTool: (String) -> Unit
 ) {
+    val fourTools = remember(toolIds) {
+        val merged = (toolIds + com.example.model.HomeSmartToolsResolver.defaultFourTools())
+            .distinct()
+            .take(4)
+        merged
+    }
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val stackRow = ResponsiveLayoutRules.shouldStackSideBySideButtons(
             availableWidthDp = maxWidth.value,
             fontScale = fontScale,
-            minLabelWidthAt1xDp = 92f,
-            extraChromePerButtonDp = 50f
+            minLabelWidthAt1xDp = 96f,
+            extraChromePerButtonDp = 58f
         )
         if (stackRow) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FilledTonalButton(
-                    onClick = onNewDocument,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_new_document_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New Doc", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                FilledTonalButton(
-                    onClick = onNewTextFile,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_new_text_button")
-                ) {
-                    Icon(Icons.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New Text", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                FilledTonalButton(
-                    onClick = onNewPresentation,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_new_slides_button")
-                ) {
-                    Icon(Icons.Default.Slideshow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New Slides", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onPickImagesForPdf,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_images_to_pdf_button")
-                ) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Images to PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onOpenScreenshotEditor,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_screenshot_editor_button")
-                ) {
-                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Screenshot Editor", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                fourTools.forEach { toolId ->
+                    HomeSmartToolCard(
+                        toolId = toolId,
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onClick = { onOpenTool(toolId) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         } else {
@@ -2408,78 +2384,147 @@ private fun QuickStartButtons(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalButton(
-                        onClick = onNewDocument,
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_new_document_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("New Doc", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = onNewTextFile,
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_new_text_button")
-                    ) {
-                        Icon(Icons.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("New Text", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
+                    HomeSmartToolCard(
+                        toolId = fourTools[0],
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onClick = { onOpenTool(fourTools[0]) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeSmartToolCard(
+                        toolId = fourTools[1],
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onClick = { onOpenTool(fourTools[1]) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalButton(
-                        onClick = onNewPresentation,
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_new_slides_button")
-                    ) {
-                        Icon(Icons.Default.Slideshow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("New Slides", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = onPickImagesForPdf,
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_images_to_pdf_button")
-                    ) {
-                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Images to PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                OutlinedButton(
-                    onClick = onOpenScreenshotEditor,
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_screenshot_editor_button")
-                ) {
-                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Screenshot Editor", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    HomeSmartToolCard(
+                        toolId = fourTools[2],
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onClick = { onOpenTool(fourTools[2]) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeSmartToolCard(
+                        toolId = fourTools[3],
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onClick = { onOpenTool(fourTools[3]) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeSmartToolCard(
+    toolId: String,
+    isDark: Boolean,
+    reduceTransparency: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val (label, icon, tag) = when (toolId) {
+        com.example.model.HomeSmartToolsResolver.TOOL_IMAGES_TO_PDF -> Triple(
+            "Images to PDF",
+            Icons.Default.Image,
+            "home_images_to_pdf_button"
+        )
+        com.example.model.HomeSmartToolsResolver.TOOL_SCREENSHOT_EDITOR -> Triple(
+            "Screenshot Editor",
+            Icons.Default.Draw,
+            "home_screenshot_editor_button"
+        )
+        com.example.model.HomeSmartToolsResolver.TOOL_NEW_DOC -> Triple(
+            "New Doc",
+            Icons.AutoMirrored.Filled.NoteAdd,
+            "home_new_document_button"
+        )
+        com.example.model.HomeSmartToolsResolver.TOOL_NEW_PPT -> Triple(
+            "New Slides",
+            Icons.Default.Slideshow,
+            "home_new_slides_button"
+        )
+        com.example.model.HomeSmartToolsResolver.TOOL_NEW_TEXT -> Triple(
+            "New Text",
+            Icons.Outlined.NoteAdd,
+            "home_new_text_button"
+        )
+        com.example.model.HomeSmartToolsResolver.TOOL_RESUME_BUILDER -> Triple(
+            "Resume Builder",
+            Icons.Default.Description,
+            "home_resume_builder_button"
+        )
+        else -> {
+            val catalogItem = QuickToolsCatalog.findById(toolId)
+            Triple(
+                catalogItem?.title ?: toolId,
+                catalogItem?.icon ?: Icons.Default.Description,
+                "home_smart_tool_${toolId.lowercase()}"
+            )
+        }
+    }
+
+    val containerColor = when {
+        reduceTransparency -> MaterialTheme.colorScheme.surfaceContainerHigh
+        isDark -> Color(0xFF1F1C19).copy(alpha = 0.86f)
+        else -> Color.White.copy(alpha = 0.90f)
+    }
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    val iconBadgeBg = accent.copy(alpha = if (isDark) 0.18f else 0.12f)
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = if (isDark) 1.dp else 2.dp,
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconBadgeBg)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

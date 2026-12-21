@@ -44,3 +44,5 @@ data class PptTemplatesRoute(val openGalleryImmediately: Boolean = false)
 @Serializable
 data class ScreenshotEditorRoute(val resumeDraft: Boolean = false)
 
+@Serializable
+data object ResumeBuilderRoute

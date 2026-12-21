@@ -78,6 +78,7 @@ import com.example.ui.navigation.PageComposerRoute
 import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptTemplatesRoute
 import com.example.ui.navigation.PptxWorkspaceRoute
+import com.example.ui.navigation.ResumeBuilderRoute
 import com.example.ui.navigation.ScannerRoute
 import com.example.ui.navigation.ScreenshotEditorRoute
 import com.example.ui.navigation.SettingsRoute
@@ -94,6 +95,7 @@ import com.example.ui.screens.SpreadsheetWorkspaceScreen
 import com.example.ui.screens.TextCodeWorkspaceScreen
 import com.example.ui.screens.ToolsHubScreen
 import com.example.ui.screens.pptx.PptCreatorScreen
+import com.example.ui.screens.resume.ResumeBuilderScreen
 import com.example.ui.theme.PaperlyTheme
 import com.example.widget.PaperlyWidgetActions
 
@@ -245,6 +247,7 @@ fun PaperlyRootApp(
     val updateState by mainVm.updateState.collectAsStateWithLifecycle()
     val showSettingsUpdateDot by mainVm.showSettingsUpdateDot.collectAsStateWithLifecycle()
     val pinnedQuickToolIds by mainVm.pinnedQuickToolIds.collectAsStateWithLifecycle()
+    val homeSmartToolIds by mainVm.homeSmartToolIds.collectAsStateWithLifecycle()
     val hasSeenTour by mainVm.hasSeenOnboardingTour.collectAsStateWithLifecycle()
     val hasPromptedNotif by mainVm.hasPromptedNotificationPermission.collectAsStateWithLifecycle()
     val openedExternally by mainVm.openedExternally.collectAsStateWithLifecycle()
@@ -734,15 +737,25 @@ fun PaperlyRootApp(
                             onOpenSingleFile = { openSinglePicker.launch(arrayOf("*/*")) },
                             onOpenMultipleFiles = { openMultiplePicker.launch(arrayOf("*/*")) },
                             onPickImagesForPdf = {
+                                mainVm.recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_IMAGES_TO_PDF)
                                 pickImagesForPdf.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
                             onNewDocument = { mainVm.createNewDocx() },
                             onNewTextFile = { mainVm.createNewTextFile() },
-                            onNewPresentation = { navController.navigate(PptTemplatesRoute(openGalleryImmediately = false)) },
+                            onNewPresentation = {
+                                mainVm.recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_NEW_PPT)
+                                navController.navigate(PptTemplatesRoute(openGalleryImmediately = false))
+                            },
+                            onOpenResumeBuilder = {
+                                mainVm.recordFeatureUsed("resume_builder")
+                                mainVm.recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_RESUME_BUILDER)
+                                navController.navigate(ResumeBuilderRoute)
+                            },
                             onOpenScreenshotEditor = {
                                 mainVm.recordFeatureUsed("screenshot_editor")
+                                mainVm.recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_SCREENSHOT_EDITOR)
                                 navController.navigate(ScreenshotEditorRoute())
                             },
                             onOpenRecent = { item ->
@@ -762,11 +775,50 @@ fun PaperlyRootApp(
                             onOpenToolsHub = { navController.navigate(ToolsHubRoute("QUICK_TOOLS")) },
                             onCycleTheme = { mainVm.cycleThemeMode() },
                             pinnedQuickToolIds = pinnedQuickToolIds,
-                            onOpenPinnedTool = { toolId ->
+                            homeSmartToolIds = homeSmartToolIds,
+                            onOpenSmartTool = { toolId ->
+                                mainVm.recordToolUsage(toolId)
                                 when (toolId) {
                                     "NEW_SHEET" -> mainVm.createNewSpreadsheet()
                                     "NEW_PPT" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = false))
                                     "PPT_TEMPLATES" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = true))
+                                    "RESUME_BUILDER" -> {
+                                        mainVm.recordFeatureUsed("resume_builder")
+                                        navController.navigate(ResumeBuilderRoute)
+                                    }
+                                    "PAGE_COMPOSER" -> {
+                                        mainVm.recordFeatureUsed("page_composer")
+                                        navController.navigate(PageComposerRoute)
+                                    }
+                                    "SCREENSHOT_EDITOR" -> {
+                                        mainVm.recordFeatureUsed("screenshot_editor")
+                                        navController.navigate(ScreenshotEditorRoute())
+                                    }
+                                    "MERGE", "IMAGES_TO_PDF", "BATCH", "DIFF", "CONVERT", "UNLOCK_PDF", "PROTECT_PDF" -> {
+                                        if (toolId == "MERGE") mainVm.recordFeatureUsed("merge_pdf")
+                                        if (toolId == "UNLOCK_PDF") mainVm.recordFeatureUsed("unlock_pdf")
+                                        navController.navigate(ToolsHubRoute(toolId))
+                                    }
+                                    "CONVERT_PDF_XLSX" -> pinnedPdfToExcelLauncher.launch(arrayOf("application/pdf"))
+                                    "CONVERT_XLSX_PDF" -> pinnedExcelToPdfLauncher.launch(arrayOf("*/*"))
+                                    "CONVERT_PDF_DOCX" -> pinnedPdfToWordLauncher.launch(arrayOf("application/pdf"))
+                                    "CONVERT_DOCX_PDF" -> pinnedWordToPdfLauncher.launch(arrayOf("*/*"))
+                                    "SPLIT", "COMPRESS", "OCR", "SIGN" -> {
+                                        openSinglePicker.launch(arrayOf("application/pdf", "image/*"))
+                                    }
+                                    else -> navController.navigate(ToolsHubRoute("QUICK_TOOLS"))
+                                }
+                            },
+                            onOpenPinnedTool = { toolId ->
+                                mainVm.recordToolUsage(toolId)
+                                when (toolId) {
+                                    "NEW_SHEET" -> mainVm.createNewSpreadsheet()
+                                    "NEW_PPT" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = false))
+                                    "PPT_TEMPLATES" -> navController.navigate(PptTemplatesRoute(openGalleryImmediately = true))
+                                    "RESUME_BUILDER" -> {
+                                        mainVm.recordFeatureUsed("resume_builder")
+                                        navController.navigate(ResumeBuilderRoute)
+                                    }
                                     "PAGE_COMPOSER" -> {
                                         mainVm.recordFeatureUsed("page_composer")
                                         navController.navigate(PageComposerRoute)
@@ -919,6 +971,10 @@ fun PaperlyRootApp(
                         onOpenPptCreator = { openGallery ->
                             navController.navigate(PptTemplatesRoute(openGalleryImmediately = openGallery))
                         },
+                        onOpenResumeBuilder = {
+                            mainVm.recordFeatureUsed("resume_builder")
+                            navController.navigate(ResumeBuilderRoute)
+                        },
                         onNavigateBack = onWorkspaceNavigateBack,
                         onOpenPaperlyHome = if (openedExternally) onOpenPaperlyHome else null
                     )
@@ -935,6 +991,13 @@ fun PaperlyRootApp(
                             activePdfTabCallback = null
                             activeOptionsTarget = target
                         }
+                    )
+                }
+
+                composable<ResumeBuilderRoute> {
+                    ResumeBuilderScreen(
+                        mainVm = mainVm,
+                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
 

@@ -247,6 +247,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pinnedQuickToolIds: StateFlow<List<String>> = prefsRepo.pinnedQuickToolIdsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val homeSmartToolIds: StateFlow<List<String>> = prefsRepo.toolUsageStatsFlow
+        .map { com.example.model.HomeSmartToolsResolver.resolveFourHomeTools(it) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            com.example.model.HomeSmartToolsResolver.defaultFourTools()
+        )
+
     val hasSeenOnboardingTour: StateFlow<Boolean?> = prefsRepo.hasSeenOnboardingTourFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -1757,6 +1765,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createNewDocx() {
+        recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_NEW_DOC)
         viewModelScope.launch {
             val file = fileHelper.createTempFile("Untitled_Document", "docx")
             docxService.writeDocx(
@@ -1777,7 +1786,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun createResumeDocx(
+        template: com.example.service.resume.ResumeTemplate,
+        palette: com.example.service.resume.ResumeColorPalette,
+        data: com.example.service.resume.ResumeData,
+        fileBaseName: String
+    ) {
+        recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_RESUME_BUILDER)
+        viewModelScope.launch {
+            val safeBase = fileBaseName
+                .trim()
+                .removeSuffix(".docx")
+                .removeSuffix(".DOCX")
+                .replace(Regex("""[^A-Za-z0-9 _-]+"""), "_")
+                .replace(Regex("""\s+"""), "_")
+                .trim('_')
+                .ifBlank { "Resume_${template.name}" }
+            runTask("Creating Resume", "Building ${template.name} DOCX...") {
+                val file = fileHelper.createTempFile(safeBase, "docx")
+                val encodedPhoto = com.example.service.resume.ResumePhotoLoader.loadForStyle(
+                    context = getApplication(),
+                    uriString = data.profilePhotoUri,
+                    style = template.style
+                )
+                com.example.service.resume.ResumeDocxGenerator.generate(
+                    template = template,
+                    palette = palette,
+                    data = data,
+                    outputFile = file,
+                    profilePhotoBytes = encodedPhoto?.bytes,
+                    profilePhotoExt = encodedPhoto?.extension ?: "png"
+                )
+                _activeSession.value = ActiveDocumentSession(
+                    fileName = "$safeBase.docx",
+                    workingFile = file,
+                    docType = DocType.DOCX,
+                    sizeBytes = file.length(),
+                    isDirty = true
+                )
+                _navEvents.trySend(MainNavEvent.OpenWorkspace(DocType.DOCX))
+            }
+        }
+    }
+
     fun createNewTextFile() {
+        recordToolUsage(com.example.model.HomeSmartToolsResolver.TOOL_NEW_TEXT)
         viewModelScope.launch {
             val file = fileHelper.createTempFile("notes", "md")
             file.writeText("# New Note\n\nWrite Markdown, plain text, or paste JSON here.\n")
@@ -1793,6 +1846,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createNewSpreadsheet() {
+        recordToolUsage("NEW_SHEET")
         viewModelScope.launch {
             val file = fileHelper.createTempFile("New_Sheet", "xlsx")
             val initialSheet = com.example.model.SpreadsheetSheet(
@@ -2909,6 +2963,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun togglePinnedQuickTool(toolId: String, label: String) = viewModelScope.launch {
         prefsRepo.togglePinnedQuickTool(toolId)
+    }
+
+    fun recordToolUsage(toolId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { prefsRepo.recordToolUsage(toolId) }
+        }
     }
 
     fun completeOnboardingTour() = viewModelScope.launch {

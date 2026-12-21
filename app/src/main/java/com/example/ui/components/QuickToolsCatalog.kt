@@ -33,6 +33,7 @@ object QuickToolsCatalog {
 
     val viewerTools = listOf(
         QuickToolItem("OPEN_WORD", "Word Viewer", "Read & edit DOCX", Icons.Default.Description),
+        QuickToolItem("RESUME_BUILDER", "Resume Builder", "DOCX templates & editor", Icons.Default.Description),
         QuickToolItem("OPEN_EXCEL", "Excel Editor", "View & edit XLSX/CSV", Icons.Default.TableChart),
         QuickToolItem("NEW_SHEET", "New Sheet", "Blank XLSX workbook", Icons.Default.AddCircleOutline),
         QuickToolItem("OPEN_PPT", "PPT Editor", "View & edit PPTX/PPT", Icons.Default.Slideshow),

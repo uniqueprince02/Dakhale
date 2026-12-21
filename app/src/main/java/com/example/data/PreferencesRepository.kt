@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppSettings
 import com.example.model.RecentFileItem
+import com.example.model.ToolUsageStat
 import com.example.service.CachedRemoteUpdate
 import com.example.service.PendingUpdateDownload
 import com.example.service.ReleaseChangelogEntry
@@ -43,6 +44,7 @@ class PreferencesRepository(private val context: Context) {
         val GITHUB_REPO = stringPreferencesKey("github_repo")
         val LAST_SEEN_UPDATE_VERSION = stringPreferencesKey("last_seen_update_version")
         val PINNED_QUICK_TOOLS = stringPreferencesKey("pinned_quick_tools")
+        val TOOL_USAGE_STATS = stringPreferencesKey("tool_usage_stats")
         val HAS_SEEN_ONBOARDING_TOUR = booleanPreferencesKey("has_seen_onboarding_tour")
         val HAS_PROMPTED_NOTIFICATION_PERMISSION = booleanPreferencesKey("has_prompted_notification_permission")
         val FILE_SAVE_COUNTER = intPreferencesKey("file_save_counter")
@@ -117,6 +119,15 @@ class PreferencesRepository(private val context: Context) {
             emptyList()
         } else {
             runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+        }
+    }
+
+    val toolUsageStatsFlow: Flow<Map<String, ToolUsageStat>> = context.paperlyDataStore.data.map { prefs ->
+        val raw = prefs[Keys.TOOL_USAGE_STATS]
+        if (raw.isNullOrBlank()) {
+            emptyMap()
+        } else {
+            runCatching { json.decodeFromString<Map<String, ToolUsageStat>>(raw) }.getOrDefault(emptyMap())
         }
     }
 
@@ -305,6 +316,19 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.PINNED_QUICK_TOOLS] = json.encodeToString(updated)
         }
         return nowPinned
+    }
+
+    suspend fun recordToolUsage(toolId: String, nowMs: Long = System.currentTimeMillis()) {
+        val cleanId = toolId.trim()
+        if (cleanId.isEmpty()) return
+        context.paperlyDataStore.edit { prefs ->
+            val current = prefs[Keys.TOOL_USAGE_STATS]?.let {
+                runCatching { json.decodeFromString<Map<String, ToolUsageStat>>(it) }.getOrNull()
+            } ?: emptyMap()
+            val prev = current[cleanId] ?: ToolUsageStat()
+            val updated = current + (cleanId to ToolUsageStat(count = prev.count + 1, lastUsedMs = nowMs))
+            prefs[Keys.TOOL_USAGE_STATS] = json.encodeToString(updated)
+        }
     }
 
     suspend fun setHasSeenOnboardingTour(seen: Boolean) {

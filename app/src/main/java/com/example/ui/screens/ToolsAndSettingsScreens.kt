@@ -135,6 +135,7 @@ fun ToolsHubScreen(
     onOpenPageComposer: () -> Unit,
     onOpenScreenshotEditor: () -> Unit = {},
     onOpenPptCreator: (Boolean) -> Unit = {},
+    onOpenResumeBuilder: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onOpenPaperlyHome: (() -> Unit)? = null
 ) {
@@ -276,6 +277,7 @@ fun ToolsHubScreen(
                         pinnedToolIds = pinnedToolIds,
                         onTogglePinTool = { id, title -> mainVm.togglePinnedQuickTool(id, title) },
                         onSelectTool = { toolId ->
+                            mainVm.recordToolUsage(toolId)
                             when (toolId) {
                                 "MERGE" -> selectedTab = 1
                                 "IMAGES_TO_PDF" -> selectedTab = 2
@@ -287,6 +289,7 @@ fun ToolsHubScreen(
                                 "NEW_SHEET" -> mainVm.createNewSpreadsheet()
                                 "NEW_PPT" -> onOpenPptCreator(false)
                                 "PPT_TEMPLATES" -> onOpenPptCreator(true)
+                                "RESUME_BUILDER" -> onOpenResumeBuilder()
                                 "OPEN_WORD" -> openOfficeViewerLauncher.launch(arrayOf("*/*"))
                                 "OPEN_EXCEL" -> openOfficeViewerLauncher.launch(arrayOf("*/*"))
                                 "OPEN_PPT" -> openOfficeViewerLauncher.launch(arrayOf("*/*"))
