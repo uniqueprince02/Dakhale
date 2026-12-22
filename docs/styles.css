@@ -907,6 +907,46 @@ table.compare {
   border: 1px solid var(--border);
   margin-bottom: 16px;
 }
+.upi-id-box-featured {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  margin-bottom: 8px;
+}
+.upi-tip {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-border);
+  color: var(--text);
+  font-size: 0.83rem;
+  margin-bottom: 16px;
+}
+.upi-tip code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+.prefill-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 4px 0 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+.prefill-toggle input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.prefill-toggle small {
+  color: var(--muted);
+  font-weight: 500;
+}
 .upi-id-label {
   display: block;
   font-size: 0.72rem;

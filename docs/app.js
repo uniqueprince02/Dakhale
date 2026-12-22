@@ -400,9 +400,11 @@
   // ── Support Developer (Voluntary UPI + Local QR Code) ──
   var amtChips = Array.from(document.querySelectorAll(".amt-chip"));
   var customAmtInput = document.getElementById("customAmount");
+  var prefillToggle = document.getElementById("prefillAmountToggle");
   var amtError = document.getElementById("amtError");
   var qrCanvas = document.getElementById("upiQrCanvas");
   var qrAmountBadge = document.getElementById("qrAmountBadge");
+  var qrModeHint = document.getElementById("qrModeHint");
   var upiGenericBtn = document.getElementById("upiGenericBtn");
   var upiGpayBtn = document.getElementById("upiGpayBtn");
   var upiPhonePeBtn = document.getElementById("upiPhonePeBtn");
@@ -415,25 +417,27 @@
 
   var selectedAmount = 50;
 
-  function buildUpiUri(amount) {
+  function buildUpiUri(amount, includeAmount) {
+    // Use unencoded '@' in pa= and omit tn= for maximum compatibility with personal (non-merchant) VPAs
     var params = [
-      "pa=" + encodeURIComponent(UPI_ID),
+      "pa=" + UPI_ID,
       "pn=" + encodeURIComponent(UPI_NAME),
-      "cu=INR",
-      "tn=" + encodeURIComponent("Support Dakhale App")
+      "cu=INR"
     ];
-    if (amount && amount > 0) {
-      params.push("am=" + encodeURIComponent(Number(amount).toFixed(2)));
+    if (includeAmount && amount && amount > 0) {
+      params.push("am=" + Number(amount).toFixed(2));
     }
     return "upi://pay?" + params.join("&");
   }
 
   function buildAppIntent(baseQuery, pkg) {
-    return "intent://pay?" + baseQuery + "#Intent;scheme=upi;package=" + pkg + ";end";
+    var fallback = encodeURIComponent(SITE_URL + "#support");
+    return "intent://pay?" + baseQuery + "#Intent;scheme=upi;package=" + pkg + ";S.browser_fallback_url=" + fallback + ";end";
   }
 
   function updateUpiUi(amount) {
-    var uri = buildUpiUri(amount);
+    var includeAmount = Boolean(prefillToggle && prefillToggle.checked);
+    var uri = buildUpiUri(amount, includeAmount);
     var query = uri.slice("upi://pay?".length);
 
     if (upiGenericBtn) upiGenericBtn.href = uri;
@@ -443,13 +447,24 @@
     if (upiBhimBtn) upiBhimBtn.href = buildAppIntent(query, "in.org.npci.upiapp");
 
     if (qrAmountBadge) {
-      qrAmountBadge.textContent = amount && amount > 0 ? ("₹" + amount + " • Voluntary Support") : "Any Amount • Voluntary Support";
+      if (includeAmount && amount && amount > 0) {
+        qrAmountBadge.textContent = "₹" + amount + " • Pre-filled in QR & link";
+      } else if (amount && amount > 0) {
+        qrAmountBadge.textContent = "Suggested: ₹" + amount + " • Enter in UPI app";
+      } else {
+        qrAmountBadge.textContent = "Any Amount • Voluntary Support";
+      }
+    }
+    if (qrModeHint) {
+      qrModeHint.textContent = includeAmount
+        ? "Pre-filled mode is on. If your UPI app declines the payment, turn off pre-fill or copy the UPI ID and pay directly."
+        : "Using static P2P QR mode (no pre-filled amount) for highest bank & UPI app success rate. Enter your chosen amount inside the app.";
     }
     if (qrCanvas && window.DakhaleQR) {
       try {
         window.DakhaleQR.renderToCanvas(qrCanvas, uri, {
           size: 210,
-          quietZone: 3,
+          quietZone: 4,
           foreground: "#1E1815",
           background: "#FFFFFF"
         });
@@ -496,10 +511,16 @@
     });
   }
 
+  if (prefillToggle) {
+    prefillToggle.addEventListener("change", function () {
+      updateUpiUi(selectedAmount);
+    });
+  }
+
   if (copyUpiBtn) {
     copyUpiBtn.addEventListener("click", function () {
       copyText(UPI_ID).then(function () {
-        showToast(upiStatus, "UPI ID copied: " + UPI_ID);
+        showToast(upiStatus, "UPI ID copied: " + UPI_ID + " — paste it in your UPI app to pay ₹" + selectedAmount + ".");
       }).catch(function () {
         showToast(upiStatus, "Please copy manually: " + UPI_ID);
       });

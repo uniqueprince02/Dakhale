@@ -597,7 +597,22 @@
 
         <div class="support-grid">
           <div class="panel">
-            <span class="upi-id-label">Choose an optional amount (INR)</span>
+            <div class="upi-id-box upi-id-box-featured">
+              <div>
+                <span class="upi-id-label">Official UPI ID • Most Reliable</span>
+                <span class="upi-id-val">prathap.r24@ptyes</span>
+              </div>
+              <button class="btn btn-primary" type="button" id="copyUpiBtn" aria-label="Copy UPI ID prathap.r24@ptyes">
+                Copy UPI ID
+              </button>
+            </div>
+            <div class="status-msg" id="upiStatus" role="status" aria-live="polite" style="margin:0 0 12px;"></div>
+
+            <div class="upi-tip">
+              <strong>Why direct UPI ID works best:</strong> Some UPI apps (including super.money, Google Pay, and PhonePe) decline browser-launched links or pre-filled amounts to personal UPI IDs. If a direct button fails, copy <code>prathap.r24@ptyes</code> and pay inside your UPI app.
+            </div>
+
+            <span class="upi-id-label">Choose a suggested amount (INR)</span>
             <div class="amount-chips" role="group" aria-label="Preset support amounts">
               <button class="amt-chip" type="button" data-amount="10" aria-pressed="false">₹10</button>
               <button class="amt-chip" type="button" data-amount="20" aria-pressed="false">₹20</button>
@@ -616,27 +631,21 @@
             </div>
             <div class="amt-error" id="amtError" role="alert" aria-live="polite"></div>
 
-            <div class="upi-id-box">
-              <div>
-                <span class="upi-id-label">Official UPI ID</span>
-                <span class="upi-id-val">prathap.r24@ptyes</span>
-              </div>
-              <button class="btn btn-secondary" type="button" id="copyUpiBtn" aria-label="Copy UPI ID prathap.r24@ptyes">
-                Copy UPI ID
-              </button>
-            </div>
-            <div class="status-msg" id="upiStatus" role="status" aria-live="polite" style="margin:0 0 12px;"></div>
+            <label class="prefill-toggle" for="prefillAmountToggle">
+              <input type="checkbox" id="prefillAmountToggle" />
+              <span>Pre-fill amount in QR &amp; app link <small>(leave off if your UPI app declines the payment)</small></span>
+            </label>
 
-            <a class="btn btn-primary upi-primary-btn" id="upiGenericBtn" href="upi://pay?pa=prathap.r24%40ptyes&amp;pn=Prathap%20R&amp;cu=INR&amp;tn=Support%20Dakhale%20App&amp;am=50.00">
+            <a class="btn btn-secondary upi-primary-btn" id="upiGenericBtn" href="upi://pay?pa=prathap.r24@ptyes&amp;pn=Prathap%20R&amp;cu=INR">
               Open Any UPI App
             </a>
 
             <p class="upi-apps-label">Or choose a specific UPI app on Android:</p>
             <div class="upi-app-grid">
-              <a class="upi-app-btn" id="upiGpayBtn" href="upi://pay?pa=prathap.r24%40ptyes&amp;pn=Prathap%20R&amp;cu=INR&amp;tn=Support%20Dakhale%20App&amp;am=50.00">Google Pay</a>
-              <a class="upi-app-btn" id="upiPhonePeBtn" href="upi://pay?pa=prathap.r24%40ptyes&amp;pn=Prathap%20R&amp;cu=INR&amp;tn=Support%20Dakhale%20App&amp;am=50.00">PhonePe</a>
-              <a class="upi-app-btn" id="upiPaytmBtn" href="upi://pay?pa=prathap.r24%40ptyes&amp;pn=Prathap%20R&amp;cu=INR&amp;tn=Support%20Dakhale%20App&amp;am=50.00">Paytm</a>
-              <a class="upi-app-btn" id="upiBhimBtn" href="upi://pay?pa=prathap.r24%40ptyes&amp;pn=Prathap%20R&amp;cu=INR&amp;tn=Support%20Dakhale%20App&amp;am=50.00">BHIM</a>
+              <a class="upi-app-btn" id="upiGpayBtn" href="upi://pay?pa=prathap.r24@ptyes&amp;pn=Prathap%20R&amp;cu=INR">Google Pay</a>
+              <a class="upi-app-btn" id="upiPhonePeBtn" href="upi://pay?pa=prathap.r24@ptyes&amp;pn=Prathap%20R&amp;cu=INR">PhonePe</a>
+              <a class="upi-app-btn" id="upiPaytmBtn" href="upi://pay?pa=prathap.r24@ptyes&amp;pn=Prathap%20R&amp;cu=INR">Paytm</a>
+              <a class="upi-app-btn" id="upiBhimBtn" href="upi://pay?pa=prathap.r24@ptyes&amp;pn=Prathap%20R&amp;cu=INR">BHIM</a>
             </div>
 
             <div class="upi-disclaimer">
@@ -654,9 +663,12 @@
             <div class="qr-frame">
               <canvas id="upiQrCanvas" width="210" height="210" role="img" aria-label="UPI payment QR code for prathap.r24@ptyes"></canvas>
             </div>
-            <div class="qr-amount-badge" id="qrAmountBadge">₹50 • Voluntary Support</div>
+            <div class="qr-amount-badge" id="qrAmountBadge">Suggested: ₹50 • Enter in UPI app</div>
+            <p class="qr-hint" id="qrModeHint">
+              Using static P2P QR mode (no pre-filled amount) for highest bank &amp; UPI app success rate. Enter your chosen amount inside the app.
+            </p>
             <p class="qr-hint">
-              Generated privately right in your browser with zero external tracking or third-party QR servers. Works with Google Pay, PhonePe, Paytm, BHIM, and all UPI apps.
+              Generated privately in your browser with zero external tracking or third-party QR servers.
             </p>
           </div>
         </div>
