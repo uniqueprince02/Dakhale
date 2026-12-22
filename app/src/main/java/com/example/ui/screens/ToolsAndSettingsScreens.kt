@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -75,7 +79,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -140,7 +146,22 @@ fun ToolsHubScreen(
     onNavigateBack: () -> Unit,
     onOpenPaperlyHome: (() -> Unit)? = null
 ) {
-    val tabs = listOf("Quick Tools", "Merge PDF", "Images to PDF", "Batch Queue", "Compare Text", "Convert", "Unlock PDF", "Protect PDF")
+    val primaryTabs = remember {
+        listOf(
+            0 to "Tools",
+            1 to "Merge",
+            2 to "Img→PDF",
+            5 to "Convert"
+        )
+    }
+    val secondaryPaneTitles = remember {
+        mapOf(
+            3 to "Batch Queue",
+            4 to "Compare Text",
+            6 to "Unlock PDF",
+            7 to "Protect PDF"
+        )
+    }
     var selectedTab by remember(initialTool) {
         mutableIntStateOf(
             when (initialTool) {
@@ -155,12 +176,20 @@ fun ToolsHubScreen(
             }
         )
     }
+    val secondaryTitle = secondaryPaneTitles[selectedTab]
+    val handleBack: () -> Unit = {
+        if (secondaryTitle != null && initialTool == "QUICK_TOOLS") {
+            selectedTab = 0
+        } else {
+            onNavigateBack()
+        }
+    }
 
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
 
-    BackHandler(onBack = onNavigateBack)
+    BackHandler(onBack = handleBack)
 
     LiquidGlassBackground(
         isDark = isDark,
@@ -195,13 +224,13 @@ fun ToolsHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         IconButton(
-                            onClick = onNavigateBack,
+                            onClick = handleBack,
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                         Text(
-                            text = "Dakhale Tools",
+                            text = secondaryTitle ?: "Dakhale Tools",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -218,13 +247,27 @@ fun ToolsHubScreen(
                             }
                         }
                     }
-                    ScrollableTabRow(
-                        selectedTabIndex = selectedTab,
-                        edgePadding = 8.dp,
-                        containerColor = Color.Transparent
-                    ) {
-                        tabs.forEachIndexed { idx, title ->
-                            Tab(selected = selectedTab == idx, onClick = { selectedTab = idx }, text = { Text(title) })
+                    if (secondaryTitle == null) {
+                        val activePrimaryIdx = primaryTabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
+                        PrimaryTabRow(
+                            selectedTabIndex = activePrimaryIdx,
+                            containerColor = Color.Transparent
+                        ) {
+                            primaryTabs.forEach { (tabId, title) ->
+                                Tab(
+                                    selected = selectedTab == tabId,
+                                    onClick = { selectedTab = tabId },
+                                    text = {
+                                        Text(
+                                            text = title,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            fontWeight = if (selectedTab == tabId) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("tools_tab_${tabId}")
+                                )
+                            }
                         }
                     }
                     HorizontalDivider(color = glassBarHairlineColor(isDark))
@@ -341,95 +384,169 @@ private fun QuickToolsPane(
     onTogglePinTool: (String, String) -> Unit,
     onSelectTool: (String) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
     val pinnedTools = remember(pinnedToolIds) {
         pinnedToolIds.mapNotNull { QuickToolsCatalog.findById(it) }
     }
     val pinnedSet = remember(pinnedToolIds) { pinnedToolIds.toSet() }
+    val trimmedQuery = searchQuery.trim()
+    val filteredTools = remember(trimmedQuery) {
+        if (trimmedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            QuickToolsCatalog.allTools.filter { tool ->
+                tool.title.contains(trimmedQuery, ignoreCase = true) ||
+                    tool.subtitle.contains(trimmedQuery, ignoreCase = true)
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         val cols = if (maxWidth >= 720.dp) 4 else 2
 
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ToolsInfoSlider(
-                isDark = isDark,
-                reduceMotion = reduceMotion,
-                onSelectTool = onSelectTool
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(
-                        isDark = isDark,
-                        reduceTransparency = reduceTransparency,
-                        cornerRadius = 14.dp,
-                        elevation = 2.dp
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Default.PushPin,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Hold any tool card to pin or unpin it on Home for fast access.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (trimmedQuery.isEmpty()) {
+                ToolsInfoSlider(
+                    isDark = isDark,
+                    reduceMotion = reduceMotion,
+                    onSelectTool = onSelectTool
                 )
             }
 
-            if (pinnedTools.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search tools (Resume, Merge, OCR…)") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search"
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (isDark) {
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+                    } else {
+                        Color.White.copy(alpha = 0.78f)
+                    },
+                    unfocusedContainerColor = if (isDark) {
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.56f)
+                    } else {
+                        Color.White.copy(alpha = 0.62f)
+                    },
+                    unfocusedBorderColor = glassBarHairlineColor(isDark),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_search_input")
+            )
+
+            if (trimmedQuery.isNotEmpty()) {
+                if (filteredTools.isEmpty()) {
+                    EmptyStateView(
+                        icon = Icons.Default.Search,
+                        title = "No matching tools",
+                        subtitle = "Try searching for PDF, Word, Excel, PPT, OCR, or Resume."
+                    )
+                } else {
+                    QuickToolsSection(
+                        title = "Results (${filteredTools.size})",
+                        tools = filteredTools,
+                        cols = cols,
+                        pinnedSet = pinnedSet,
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onSelectTool = onSelectTool,
+                        onTogglePinTool = onTogglePinTool
+                    )
+                }
+            } else {
+                if (pinnedTools.isNotEmpty()) {
+                    QuickToolsSection(
+                        title = "Pinned to Home",
+                        tools = pinnedTools,
+                        cols = cols,
+                        pinnedSet = pinnedSet,
+                        isDark = isDark,
+                        reduceTransparency = reduceTransparency,
+                        onSelectTool = onSelectTool,
+                        onTogglePinTool = onTogglePinTool,
+                        trailingHint = "Hold to unpin"
+                    )
+                }
+
                 QuickToolsSection(
-                    title = "Pinned to Home",
-                    tools = pinnedTools,
+                    title = "Create & Edit Docs",
+                    tools = QuickToolsCatalog.viewerTools,
                     cols = cols,
                     pinnedSet = pinnedSet,
                     isDark = isDark,
                     reduceTransparency = reduceTransparency,
                     onSelectTool = onSelectTool,
-                    onTogglePinTool = onTogglePinTool
+                    onTogglePinTool = onTogglePinTool,
+                    trailingHint = if (pinnedTools.isEmpty()) "Hold to pin" else null,
+                    accentContainer = MaterialTheme.colorScheme.primaryContainer,
+                    accentTint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                QuickToolsSection(
+                    title = "Image & Design",
+                    tools = QuickToolsCatalog.imageAndDesignTools,
+                    cols = cols,
+                    pinnedSet = pinnedSet,
+                    isDark = isDark,
+                    reduceTransparency = reduceTransparency,
+                    onSelectTool = onSelectTool,
+                    onTogglePinTool = onTogglePinTool,
+                    accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                    accentTint = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                QuickToolsSection(
+                    title = "PDF Tools",
+                    tools = QuickToolsCatalog.pdfTools,
+                    cols = cols,
+                    pinnedSet = pinnedSet,
+                    isDark = isDark,
+                    reduceTransparency = reduceTransparency,
+                    onSelectTool = onSelectTool,
+                    onTogglePinTool = onTogglePinTool,
+                    accentContainer = MaterialTheme.colorScheme.secondaryContainer,
+                    accentTint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                QuickToolsSection(
+                    title = "Convert Files",
+                    tools = QuickToolsCatalog.converterTools,
+                    cols = cols,
+                    pinnedSet = pinnedSet,
+                    isDark = isDark,
+                    reduceTransparency = reduceTransparency,
+                    onSelectTool = onSelectTool,
+                    onTogglePinTool = onTogglePinTool,
+                    accentContainer = MaterialTheme.colorScheme.primaryContainer,
+                    accentTint = MaterialTheme.colorScheme.primary
                 )
             }
-
-            QuickToolsSection(
-                title = "Viewers & Editors",
-                tools = QuickToolsCatalog.viewerTools,
-                cols = cols,
-                pinnedSet = pinnedSet,
-                isDark = isDark,
-                reduceTransparency = reduceTransparency,
-                onSelectTool = onSelectTool,
-                onTogglePinTool = onTogglePinTool
-            )
-            QuickToolsSection(
-                title = "Quick Converters",
-                tools = QuickToolsCatalog.converterTools,
-                cols = cols,
-                pinnedSet = pinnedSet,
-                isDark = isDark,
-                reduceTransparency = reduceTransparency,
-                onSelectTool = onSelectTool,
-                onTogglePinTool = onTogglePinTool
-            )
-            QuickToolsSection(
-                title = "PDF & Document Tools",
-                tools = QuickToolsCatalog.pdfTools,
-                cols = cols,
-                pinnedSet = pinnedSet,
-                isDark = isDark,
-                reduceTransparency = reduceTransparency,
-                onSelectTool = onSelectTool,
-                onTogglePinTool = onTogglePinTool
-            )
         }
     }
 }
@@ -443,19 +560,49 @@ private fun QuickToolsSection(
     isDark: Boolean,
     reduceTransparency: Boolean,
     onSelectTool: (String) -> Unit,
-    onTogglePinTool: (String, String) -> Unit
+    onTogglePinTool: (String, String) -> Unit,
+    trailingHint: String? = null,
+    accentContainer: Color = MaterialTheme.colorScheme.primaryContainer,
+    accentTint: Color = MaterialTheme.colorScheme.primary
 ) {
     val chunked = tools.chunked(cols)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (trailingHint != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = trailingHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             chunked.forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     rowItems.forEach { tool ->
@@ -464,9 +611,13 @@ private fun QuickToolsSection(
                             isPinned = tool.id in pinnedSet,
                             isDark = isDark,
                             reduceTransparency = reduceTransparency,
+                            accentContainer = accentContainer,
+                            accentTint = accentTint,
                             onClick = { onSelectTool(tool.id) },
                             onLongClick = { onTogglePinTool(tool.id, tool.title) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     repeat(cols - rowItems.size) {
@@ -485,6 +636,8 @@ private fun QuickToolWidgetCard(
     isPinned: Boolean,
     isDark: Boolean,
     reduceTransparency: Boolean,
+    accentContainer: Color = MaterialTheme.colorScheme.primaryContainer,
+    accentTint: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -523,20 +676,21 @@ private fun QuickToolWidgetCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .align(Alignment.CenterStart)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                color = accentContainer,
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         tool.icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accentTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -727,7 +881,7 @@ private fun ImagesToPdfToolPane(
         ) {
             Icon(Icons.Default.GridView, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Page Composer (Collage to A4)")
+            Text("Open Page Composer (A4 Layout)")
         }
 
         resultPdf?.let { (file, name) ->
@@ -1044,9 +1198,6 @@ private fun UniversalConvertPane(
         },
         Triple("PowerPoint (.ppt / .pptx)  →  Images (.zip)", "Save every slide as a high-res PNG bundle", Icons.Default.Image) to {
             pptxToImagesLauncher.launch(arrayOf("*/*"))
-        },
-        Triple("Images  →  PDF (.pdf)", "Combine photos or scans into A4/Letter PDF", Icons.Default.Image) to {
-            onOpenImagesToPdf()
         }
     )
 

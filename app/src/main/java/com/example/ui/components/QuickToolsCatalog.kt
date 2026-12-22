@@ -2,20 +2,24 @@ package com.example.ui.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
-import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.AddToQueue
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.runtime.Immutable
@@ -32,39 +36,42 @@ data class QuickToolItem(
 object QuickToolsCatalog {
 
     val viewerTools = listOf(
-        QuickToolItem("OPEN_WORD", "Word Viewer", "Read & edit DOCX", Icons.Default.Description),
-        QuickToolItem("RESUME_BUILDER", "Resume Builder", "DOCX templates & editor", Icons.Default.Description),
-        QuickToolItem("OPEN_EXCEL", "Excel Editor", "View & edit XLSX/CSV", Icons.Default.TableChart),
-        QuickToolItem("NEW_SHEET", "New Sheet", "Blank XLSX workbook", Icons.Default.AddCircleOutline),
-        QuickToolItem("OPEN_PPT", "PPT Editor", "View & edit PPTX/PPT", Icons.Default.Slideshow),
-        QuickToolItem("NEW_PPT", "PPT Creator", "Blank & starter templates", Icons.Default.AddCircleOutline),
-        QuickToolItem("PPT_TEMPLATES", "PPT Templates", "Designer slide decks", Icons.Default.GridView)
+        QuickToolItem("RESUME_BUILDER", "Resume Builder", "Templates & PDF export", Icons.Default.Badge),
+        QuickToolItem("OPEN_WORD", "Word Editor", "Open & edit DOCX", Icons.Default.Description),
+        QuickToolItem("OPEN_EXCEL", "Excel Editor", "Edit XLSX & CSV", Icons.Default.TableChart),
+        QuickToolItem("NEW_SHEET", "New Sheet", "Blank workbook", Icons.Default.PostAdd),
+        QuickToolItem("OPEN_PPT", "PPT Editor", "Edit PPT & PPTX", Icons.Default.Slideshow),
+        QuickToolItem("NEW_PPT", "PPT Creator", "Create new slides", Icons.Default.AddToQueue),
+        QuickToolItem("PPT_TEMPLATES", "PPT Templates", "Ready-made decks", Icons.Default.Style)
     )
 
-    val converterTools = listOf(
-        QuickToolItem("CONVERT_PDF_XLSX", "PDF to Excel", "Extract tables (.xlsx)", Icons.Default.TableChart),
-        QuickToolItem("CONVERT_XLSX_PDF", "Excel to PDF", "Sheets to PDF", Icons.Default.PictureAsPdf),
-        QuickToolItem("CONVERT_PDF_DOCX", "PDF to Word", "PDF to editable DOCX", Icons.Default.Description),
-        QuickToolItem("CONVERT_DOCX_PDF", "Word to PDF", "DOCX to clean PDF", Icons.Default.PictureAsPdf),
-        QuickToolItem("IMAGES_TO_PDF", "Images to PDF", "Photos & scans", Icons.Default.Image),
-        QuickToolItem("PAGE_COMPOSER", "Page Composer", "Collage & layout to A4", Icons.Default.GridView),
-        QuickToolItem("SCREENSHOT_EDITOR", "Screenshot Editor", "Edit text & markups", Icons.Default.Draw),
-        QuickToolItem("CONVERT", "All Converters", "More formats", Icons.Default.SwapHoriz)
+    val imageAndDesignTools = listOf(
+        QuickToolItem("PAGE_COMPOSER", "Page Composer", "A4 layout & collage", Icons.Default.DashboardCustomize),
+        QuickToolItem("SCREENSHOT_EDITOR", "Screenshot Editor", "Crop, blur & annotate", Icons.Default.Edit),
+        QuickToolItem("IMAGES_TO_PDF", "Images to PDF", "Combine photos to PDF", Icons.Default.PhotoLibrary),
+        QuickToolItem("OCR", "Scan Text (OCR)", "Extract text from photo", Icons.Default.DocumentScanner)
     )
 
     val pdfTools = listOf(
+        QuickToolItem("MERGE", "Merge PDF", "Combine multiple PDFs", Icons.Default.CallMerge),
+        QuickToolItem("SPLIT", "Split PDF", "Extract or divide pages", Icons.Default.CallSplit),
+        QuickToolItem("COMPRESS", "Compress", "Reduce PDF & image size", Icons.Default.Compress),
+        QuickToolItem("SIGN", "Sign PDF", "Draw or stamp signature", Icons.Default.Draw),
+        QuickToolItem("PROTECT_PDF", "Protect PDF", "Add password lock", Icons.Default.Lock),
         QuickToolItem("UNLOCK_PDF", "Unlock PDF", "Remove PDF password", Icons.Default.LockOpen),
-        QuickToolItem("PROTECT_PDF", "Protect PDF", "Encrypt with AES-256", Icons.Default.Lock),
-        QuickToolItem("MERGE", "Merge", "Combine PDFs", Icons.Default.CallMerge),
-        QuickToolItem("SPLIT", "Split", "Extract or divide", Icons.Default.CallSplit),
-        QuickToolItem("COMPRESS", "Compress", "Shrink PDF/Image", Icons.Default.Compress),
-        QuickToolItem("OCR", "OCR", "Scan text", Icons.Default.DocumentScanner),
-        QuickToolItem("SIGN", "Sign", "Draw or stamp", Icons.Default.Draw),
-        QuickToolItem("BATCH", "Batch", "Multi-file queue", Icons.Default.PlaylistPlay),
-        QuickToolItem("DIFF", "Compare", "Diff two texts", Icons.AutoMirrored.Filled.CompareArrows)
+        QuickToolItem("BATCH", "Batch Queue", "Process multiple files", Icons.Default.PlaylistPlay),
+        QuickToolItem("DIFF", "Compare Text", "Check file differences", Icons.AutoMirrored.Filled.CompareArrows)
     )
 
-    val allTools: List<QuickToolItem> = viewerTools + converterTools + pdfTools
+    val converterTools = listOf(
+        QuickToolItem("CONVERT_PDF_DOCX", "PDF → Word", "Editable DOCX file", Icons.Default.Description),
+        QuickToolItem("CONVERT_DOCX_PDF", "Word → PDF", "DOCX to clean PDF", Icons.Default.PictureAsPdf),
+        QuickToolItem("CONVERT_PDF_XLSX", "PDF → Excel", "Tables to XLSX sheet", Icons.Default.TableChart),
+        QuickToolItem("CONVERT_XLSX_PDF", "Excel → PDF", "Sheets to clean PDF", Icons.Default.PictureAsPdf),
+        QuickToolItem("CONVERT", "All Converters", "PPT & more formats", Icons.Default.SwapHoriz)
+    )
+
+    val allTools: List<QuickToolItem> = viewerTools + imageAndDesignTools + pdfTools + converterTools
 
     private val byId: Map<String, QuickToolItem> = allTools.associateBy { it.id }
 
