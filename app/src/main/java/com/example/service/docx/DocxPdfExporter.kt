@@ -209,6 +209,7 @@ object DocxPdfExporter {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createOffscreenWebView(context: Context, renderScale: Float): WebView {
+        com.example.PaperlyApplication.ensureWebViewWholeDocumentDraw()
         return WebView(context).apply {
             setBackgroundColor(Color.WHITE)
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)

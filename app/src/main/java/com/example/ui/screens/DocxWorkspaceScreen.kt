@@ -2015,6 +2015,7 @@ private fun DocxWebPageViewer(
 
     AndroidView(
         factory = { ctx ->
+            com.example.PaperlyApplication.ensureWebViewWholeDocumentDraw()
             WebView(ctx).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = true

@@ -108,6 +108,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.QuickToolItem
 import com.example.ui.components.QuickToolsCatalog
+import com.example.ui.components.ToolsInfoSlider
 import com.example.ui.components.glassBarContainerColor
 import com.example.ui.components.glassBarHairlineColor
 import com.example.ui.components.isPaperlyDarkTheme
@@ -274,6 +275,7 @@ fun ToolsHubScreen(
                     0 -> QuickToolsPane(
                         isDark = isDark,
                         reduceTransparency = a11y.reduceTransparency,
+                        reduceMotion = a11y.reduceMotion,
                         pinnedToolIds = pinnedToolIds,
                         onTogglePinTool = { id, title -> mainVm.togglePinnedQuickTool(id, title) },
                         onSelectTool = { toolId ->
@@ -334,6 +336,7 @@ fun ToolsHubScreen(
 private fun QuickToolsPane(
     isDark: Boolean,
     reduceTransparency: Boolean,
+    reduceMotion: Boolean,
     pinnedToolIds: List<String>,
     onTogglePinTool: (String, String) -> Unit,
     onSelectTool: (String) -> Unit
@@ -351,7 +354,13 @@ private fun QuickToolsPane(
     ) {
         val cols = if (maxWidth >= 720.dp) 4 else 2
 
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ToolsInfoSlider(
+                isDark = isDark,
+                reduceMotion = reduceMotion,
+                onSelectTool = onSelectTool
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -11,25 +11,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PaperlyApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { android.webkit.WebView.enableSlowWholeDocumentDraw() }
         com.example.notifications.DakhaleNotificationManager.ensureChannels(applicationContext)
         com.example.service.SlideFontRegistry.init(applicationContext)
-        if (BuildConfig.DEBUG) {
-            logDebugBuildSelfCheck()
-        }
-        // Initialize heavy PDFBox assets and prune expired temp screenshot artifacts off the main thread
+        // Initialize heavy PDFBox assets, debug self-check, and temp cleanup off the main thread
         appScope.launch {
+            if (BuildConfig.DEBUG) {
+                logDebugBuildSelfCheck()
+            }
             runCatching {
                 PDFBoxResourceLoader.init(applicationContext)
             }
             runCatching {
                 com.example.screenshot.model.ScreenshotDraftStorage.cleanupTempFiles(applicationContext)
+            }
+        }
+    }
+
+    companion object {
+        private val wholeDocumentDrawEnabled = AtomicBoolean(false)
+
+        /**
+         * Enables whole-document WebView drawing lazily right before the first WebView is created,
+         * avoiding eager Chromium initialization on the main thread during cold app startup.
+         */
+        fun ensureWebViewWholeDocumentDraw() {
+            if (wholeDocumentDrawEnabled.compareAndSet(false, true)) {
+                runCatching { android.webkit.WebView.enableSlowWholeDocumentDraw() }
             }
         }
     }

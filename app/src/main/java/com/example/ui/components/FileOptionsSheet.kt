@@ -98,7 +98,6 @@ import com.example.service.FileOptionAction
 import com.example.service.FileOptionRowSpec
 import com.example.service.FileOptionsConfig
 import com.example.ui.responsive.ResponsiveLayoutRules
-import com.example.ui.theme.BurntOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -161,20 +160,19 @@ fun FileOptionsSheet(
         contentVisible = true
     }
 
-    val pathAccentColor = if (isDark) Color(0xFFF09A6E) else BurntOrange.copy(alpha = 0.85f)
+    val pathAccentColor = MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = if (reduceTransparency) {
-            MaterialTheme.colorScheme.surface
-        } else if (isDark) {
-            Color(0xEE1E1916)
-        } else {
-            Color(0xF5FCF7F2)
+        containerColor = when {
+            reduceTransparency -> MaterialTheme.colorScheme.surface
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
         },
-        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f)
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = if (isDark) 0.56f else 0.36f)
     ) {
         AnimatedVisibility(
             visible = contentVisible,
@@ -401,7 +399,7 @@ private fun FileOptionsGlassGroupCard(
                     tint = if (row.isDestructive || (row.action == FileOptionAction.TOGGLE_STAR && isStarred)) {
                         tint
                     } else {
-                        BurntOrange
+                        MaterialTheme.colorScheme.primary
                     },
                     modifier = Modifier.size(22.dp)
                 )
@@ -418,7 +416,7 @@ private fun FileOptionsGlassGroupCard(
 
             if (idx < rows.lastIndex) {
                 HorizontalDivider(
-                    color = glassBarHairlineColor(isDark),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.65f),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -462,13 +460,12 @@ fun FileInfoDetailsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = if (reduceTransparency) {
-            MaterialTheme.colorScheme.surface
-        } else if (isDark) {
-            Color(0xEE1E1916)
-        } else {
-            Color(0xF5FCF7F2)
-        }
+        containerColor = when {
+            reduceTransparency -> MaterialTheme.colorScheme.surface
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
+        },
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -567,7 +564,10 @@ fun FileInfoDetailsSheet(
                             }
                             Button(
                                 onClick = onDismiss,
-                                colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
@@ -593,7 +593,10 @@ fun FileInfoDetailsSheet(
                             }
                             Button(
                                 onClick = onDismiss,
-                                colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -615,7 +618,7 @@ private fun InfoDetailRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = BurntOrange,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
         )
         Text(

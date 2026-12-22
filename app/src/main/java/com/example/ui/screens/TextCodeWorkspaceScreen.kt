@@ -914,6 +914,7 @@ fun TextCodeWorkspaceScreen(
                         if (showPreview && docType == DocType.HTML) {
                             AndroidView(
                                 factory = { ctx ->
+                                    com.example.PaperlyApplication.ensureWebViewWholeDocumentDraw()
                                     WebView(ctx).apply {
                                         this.settings.javaScriptEnabled = false
                                         this.settings.builtInZoomControls = true
