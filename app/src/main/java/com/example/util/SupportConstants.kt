@@ -4,6 +4,8 @@ object SupportConstants {
     const val SUPPORT_EMAIL = "uniqueprince0002@gmail.com"
     const val INSTAGRAM_URL = "https://www.instagram.com/the_prathap?cnvx=dmZseTVuN2V5ZnFl"
     const val COFFEE_URL = "https://buymeacoffee.com/princeprojects"
+    const val SUPPORT_UPI_ID = "prathap.r24@ptyes"
+    const val SUPPORT_UPI_NAME = "Prathap R"
     const val SUPPORT_EMAIL_SUBJECT = "Dakhale Support"
     // Single constant for the GitHub Releases repository ("owner/repo").
     // If the repository is renamed (e.g. uniqueprince02/Dakhale), update only UPDATE_REPO.

@@ -141,6 +141,7 @@ import com.example.ui.components.SignatureMismatchDialog
 import com.example.ui.components.SupportCoffeeIcon
 import com.example.ui.components.SupportInstagramIcon
 import com.example.ui.components.SupportMailIcon
+import com.example.ui.components.UpiSupportSheet
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.rememberGlassAccessibilityPrefs
@@ -193,6 +194,7 @@ fun SettingsScreen(
     var didScrollToNotifications by rememberSaveable(scrollToNotifications) { mutableStateOf(false) }
     var showHomeCardEffects by remember { mutableStateOf(false) }
     var showNotificationPermSheet by remember { mutableStateOf(false) }
+    var showSupportCoffeeSheet by remember { mutableStateOf(false) }
     var showNotificationDeniedHelper by remember { mutableStateOf(false) }
     var systemNotificationsAllowed by remember {
         mutableStateOf(com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(context))
@@ -1139,18 +1141,14 @@ fun SettingsScreen(
 
                     GlassRow(
                         title = "Support the developer",
-                        subtitle = "Buy me a coffee \u2615",
-                        accessibilityLabel = "Support the developer, buy me a coffee, opens browser",
+                        subtitle = "Buy me a coffee \u2615 \u2022 UPI & web",
+                        accessibilityLabel = "Support the developer, buy me a coffee with UPI or web link",
                         isDark = isDark,
                         reduceMotion = a11y.reduceMotion,
                         reduceTransparency = a11y.reduceTransparency,
                         highlightTint = coffeeTint,
                         highlightBorder = coffeeBorder,
-                        onClick = {
-                            openExternalUrl(context, SupportConstants.COFFEE_URL) {
-                                mainVm.showToast("Unable to open Buy Me a Coffee link.", com.example.ui.components.MessageType.ERROR)
-                            }
-                        },
+                        onClick = { showSupportCoffeeSheet = true },
                         leadingContent = {
                             GlassIconBadge(
                                 isDark = isDark,
@@ -1166,10 +1164,10 @@ fun SettingsScreen(
                         },
                         trailingChevron = {
                             Icon(
-                                Icons.AutoMirrored.Filled.OpenInNew,
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = coffeeIconColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     )
@@ -1653,6 +1651,22 @@ fun SettingsScreen(
                 showWhatsNewDialog = false
                 mainVm.markWhatsNewSeen()
             }
+        )
+    }
+
+    if (showSupportCoffeeSheet) {
+        UpiSupportSheet(
+            isDark = isDark,
+            reduceTransparency = a11y.reduceTransparency,
+            onOpenBuyMeCoffeeWeb = {
+                openExternalUrl(context, SupportConstants.COFFEE_URL) {
+                    mainVm.showToast("Unable to open Buy Me a Coffee link.", com.example.ui.components.MessageType.ERROR)
+                }
+            },
+            onShowMessage = { message, type ->
+                mainVm.showToast(message, type)
+            },
+            onDismiss = { showSupportCoffeeSheet = false }
         )
     }
 
