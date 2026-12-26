@@ -24,6 +24,7 @@
 ---
 
 Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built with Kotlin, Jetpack Compose, and Material Design 3. Every file operation runs locally on your phone or tablet—no cloud uploads, no server storage, no ads, and no accounts required.
+Prince Developz 🌐 https://uniqueprince02.github.io/
 
 ---
 
