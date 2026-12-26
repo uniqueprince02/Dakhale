@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/uniqueprince02/Paperly/releases/latest"><img src="https://img.shields.io/github/v/release/uniqueprince02/Paperly?color=C4501B&label=Latest%20Release&style=flat-square" alt="Latest Release" /></a>
+  <a href="https://github.com/uniqueprince02/Dakhale/releases/latest"><img src="https://img.shields.io/github/v/release/uniqueprince02/Paperly?color=C4501B&label=Latest%20Release&style=flat-square" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9336)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 24-36" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-C4501B?style=flat-square" alt="100% On-Device" />
   <a href="https://github.com/uniqueprince02"><img src="https://img.shields.io/badge/Developer-%40uniqueprince02-1F1A17?style=flat-square&logo=github" alt="Developer @uniqueprince02" /></a>
@@ -23,8 +23,12 @@
 
 ---
 
-Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built with Kotlin, Jetpack Compose, and Material Design 3. Every file operation runs locally on your phone or tablet—no cloud uploads, no server storage, no ads, and no accounts required.
-Prince Developz 🌐 https://uniqueprince02.github.io/
+Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built with Kotlin, Jetpack Compose, and Material Design 3. Every file operation runs locally on your phone or tablet—no cloud uploads, no server storage, no ads, and no accounts required. 
+
+<p align="centre">
+## PRINCE DEVELOPZ 🌐 https://uniqueprince02.github.io/
+  <img width="326" height="116" alt="1000066998" src="https://github.com/user-attachments/assets/6bc7f2a5-77e0-4aa4-9799-c25879db3a93" />
+</p>
 
 ---
 
@@ -65,7 +69,7 @@ Prince Developz 🌐 https://uniqueprince02.github.io/
 - **Pixel-Art Seasonal & Festival Card Effects:** Automatic on-device pixel-art visuals celebrate Indian seasons, national days, and major festivals on the Home card for a few hours each day before returning to the clean glass card.
 - **Untouched Google Scan Engine Mode:** When using Google's scanner, captured documents stay exactly as scanned with zero extra cropping, straightening, or enhancement.
 - **Double-Tap to Smart-Zoom in PDFs:** Double-tap any paragraph or column to smoothly zoom anchored at your finger (250ms ease-out with crisp tile re-rendering), or double-tap again to zoom back out in Scroll, Single, Horizontal, and Edit modes.
-- **Paperly is now Dakhale (ದಾಖಲೆ):** Refreshed wordmark, splash screen with Kannada subtitle (`ದಾಖಲೆ`), **Made in Dakhale** badge, and `Dakhale#` file naming—while keeping your existing files, Paperly-named files, counters, widgets, shortcuts, and settings completely unchanged.
+- **Dakhale (ದಾಖಲೆ):** Refreshed wordmark, splash screen with Kannada subtitle (`ದಾಖಲೆ`), **Made in Dakhale** badge, and `Dakhale#` file naming—while keeping your existing files, Dakhale-named files, counters, widgets, shortcuts, and settings completely unchanged.
 - **High-Fidelity PDF to Word (`.docx`) & Floating Text Boxes:** Preserves colors, font weights, headers, rules, and layout, plus draggable, resizable, rotatable (`-180°` to `180°`) floating text boxes saved cleanly into OOXML.
 - **More Apps by `@uniqueprince02` in Settings:** Quick links to **Snapwisp**, **Dhaari**, and `@uniqueprince02` projects on GitHub.
 
@@ -108,12 +112,12 @@ No computer is needed to create the signing key or publish signed updates:
 
 1. **Create a fine-grained token (`GH_PAT`):**
    - In the GitHub mobile app or mobile website, open **Profile → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
-   - Under **Repository access**, select **Only select repositories → `uniqueprince02/Paperly`** (or your renamed `uniqueprince02/Dakhale` repo).
+   - Under **Repository access**, select **Only select repositories → `uniqueprince02/Dakhale`** (or your renamed `uniqueprince02/Dakhale` repo).
    - Under **Repository permissions**, set **Secrets: Read and write** and **Contents: Read** (also set **Variables: Read and write** if prompted so `EXPECTED_CERT_SHA256` can be saved automatically).
    - Generate and copy the token, then open Repository **Settings → Secrets and variables → Actions → New repository secret**, name it `GH_PAT`, and paste the token.
 2. **Run "Create signing key" once:**
    - Open the **Actions** tab → **Create signing key** → **Run workflow**.
-   - Wait for it to finish, open the workflow run, scroll to **Artifacts**, download **`paperly-release-keystore-backup`** (expires in 1 day), and save it in two safe places.
+   - Wait for it to finish, open the workflow run, scroll to **Artifacts**, download **`dakhale-release-keystore-backup`** (expires in 1 day), and save it in two safe places.
    - Note: Never run this again or overwrite `KEYSTORE_BASE64`; if the key is lost, users must uninstall Dakhale once to install a build with a new key.
 3. **Update `CHANGELOG.md` + release image before tagging:**
    - Add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` and save an image at `docs/images/updates/vX.Y.Z.png` (or `.jpg`, otherwise `docs/images/updates/whats-new-latest.jpg` is embedded automatically).
@@ -129,7 +133,7 @@ No computer is needed to create the signing key or publish signed updates:
 - Full unit test suite: `./gradlew :app:testDebugUnitTest`
 - Signed release build (using your downloaded release keystore):
   ```bash
-  KEYSTORE_PATH=/path/to/paperly-release.jks STORE_PASSWORD=... KEY_PASSWORD=... \
-    ./gradlew :app:assembleRelease -PPAPERLY_VERSION_NAME=1.19.0 -PPAPERLY_VERSION_CODE=1050
+  KEYSTORE_PATH=/path/to/dakhale-release.jks STORE_PASSWORD=... KEY_PASSWORD=... \
+    ./gradlew :app:assembleRelease -DAKHALE_VERSION_NAME=1.19.0 -DAKHALE_VERSION_CODE=1050
   ```
-- **Never** change `applicationId` (`com.aistudio.paperly.k7m2xq` in `PACKAGE_NAME`) or replace the release signing keystore, and always increase `versionCode` in every release so existing users update in-place over older Paperly installs without losing any files or settings.
+- **Never** change `applicationId` (`com.aistudio.dakhale.k7m2xq` in `PACKAGE_NAME`) or replace the release signing keystore, and always increase `versionCode` in every release so existing users update in-place over older Paperly installs without losing any files or settings.
