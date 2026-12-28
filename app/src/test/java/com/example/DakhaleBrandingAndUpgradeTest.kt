@@ -70,7 +70,7 @@ class DakhaleBrandingAndUpgradeTest {
     fun visibleStringsAndBuildConfigUseDakhaleWhileKeepingPackageId() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         assertEquals("Dakhale", BuildConfig.APP_NAME)
-        assertEquals("com.aistudio.paperly.k7m2xq", BuildConfig.APPLICATION_ID)
+        assertEquals("com.princedevelopz.dakhale", BuildConfig.APPLICATION_ID)
         assertEquals("Dakhale", context.getString(R.string.app_name))
         assertEquals("Dakhale Quick Actions", context.getString(R.string.widget_paperly_name))
         assertEquals("Scan with Dakhale", context.getString(R.string.scan_with_paperly_alias))

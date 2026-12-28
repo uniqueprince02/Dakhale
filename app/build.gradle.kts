@@ -15,10 +15,10 @@ android {
 
   defaultConfig {
     val lockedPackageName = rootProject.file("PACKAGE_NAME").readText().trim()
-    require(lockedPackageName == "com.aistudio.paperly.k7m2xq") {
-      "PACKAGE_NAME ($lockedPackageName) must match locked applicationId (com.aistudio.paperly.k7m2xq)."
+    require(lockedPackageName == "com.princedevelopz.dakhale") {
+      "PACKAGE_NAME ($lockedPackageName) must match locked applicationId (com.princedevelopz.dakhale)."
     }
-    applicationId = "com.aistudio.paperly.k7m2xq" // legacy id, do not rename
+    applicationId = "com.princedevelopz.dakhale"
     minSdk = 24
     targetSdk = 36
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()

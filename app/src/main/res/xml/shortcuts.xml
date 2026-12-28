@@ -10,7 +10,7 @@
         <intent
             android:action="com.example.paperly.action.EDIT_SCREENSHOT"
             android:targetClass="com.example.MainActivity"
-            android:targetPackage="com.aistudio.paperly.k7m2xq" />
+            android:targetPackage="com.princedevelopz.dakhale" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -21,6 +21,6 @@
         <intent
             android:action="com.example.paperly.action.MICRO_NOTES_PRINT"
             android:targetClass="com.example.MainActivity"
-            android:targetPackage="com.aistudio.paperly.k7m2xq" />
+            android:targetPackage="com.princedevelopz.dakhale" />
     </shortcut>
 </shortcuts>

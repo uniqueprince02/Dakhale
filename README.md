@@ -138,4 +138,4 @@ No computer is needed to create the signing key or publish signed updates:
   KEYSTORE_PATH=/path/to/dakhale-release.jks STORE_PASSWORD=... KEY_PASSWORD=... \
     ./gradlew :app:assembleRelease -DAKHALE_VERSION_NAME=1.19.0 -DAKHALE_VERSION_CODE=1050
   ```
-- **Never** change `applicationId` (`com.aistudio.dakhale.k7m2xq` in `PACKAGE_NAME`) or replace the release signing keystore, and always increase `versionCode` in every release so existing users update in-place over older Paperly installs without losing any files or settings.
+- **Never** change `applicationId` (`com.princedevelopz.dakhale` in `PACKAGE_NAME`) or replace the release signing keystore, and always increase `versionCode` in every release so future Dakhale installs update in-place without losing any files or settings. (Because the package ID changed from `com.aistudio.paperly.k7m2xq`, Android treats Dakhale as a separate app from older Paperly builds.)
