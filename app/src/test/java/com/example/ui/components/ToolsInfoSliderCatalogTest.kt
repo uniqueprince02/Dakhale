@@ -8,13 +8,14 @@ import org.junit.Test
 class ToolsInfoSliderCatalogTest {
 
     @Test
-    fun catalogHasExactlyTenSlidesInExpectedOrder() {
+    fun catalogHasElevenSlidesWithLatestFeatureFirstAndPageComposerSecond() {
         val slides = ToolsInfoSliderCatalog.slides
-        assertEquals(10, slides.size)
+        assertEquals(11, slides.size)
         assertEquals(
             listOf(
-                "resume_builder",
+                "micro_notes_print",
                 "page_composer",
+                "resume_builder",
                 "word_viewer",
                 "excel_editor",
                 "pdf_security",
@@ -29,11 +30,18 @@ class ToolsInfoSliderCatalogTest {
     }
 
     @Test
-    fun resumeBuilderIsFirstSlideWithNewBadge() {
-        val resume = ToolsInfoSliderCatalog.slides.first()
-        assertEquals("resume_builder", resume.id)
-        assertEquals("NEW", resume.badgeText)
-        assertEquals(listOf("RESUME_BUILDER"), resume.actions.map { it.toolId })
+    fun onlyFirstSlideCarriesNewBadgeAndPreviousFeatureBecomesOld() {
+        val slides = ToolsInfoSliderCatalog.slides
+        val newest = slides.first()
+        assertEquals("micro_notes_print", newest.id)
+        assertEquals("NEW", newest.badgeText)
+        assertEquals(listOf("MICRO_NOTES_PRINT"), newest.actions.map { it.toolId })
+
+        val newBadgeSlides = slides.filter { it.badgeText == "NEW" }
+        assertEquals(1, newBadgeSlides.size)
+
+        val resume = slides.first { it.id == "resume_builder" }
+        assertEquals(null, resume.badgeText)
     }
 
     @Test

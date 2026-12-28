@@ -37,6 +37,7 @@ object HomeSmartToolsResolver {
         "NEW_SHEET",
         "PPT_TEMPLATES",
         "PAGE_COMPOSER",
+        "MICRO_NOTES_PRINT",
         "MERGE",
         "SPLIT",
         "COMPRESS",

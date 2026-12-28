@@ -73,6 +73,7 @@ import com.example.ui.components.MessageType
 import com.example.ui.navigation.DocxWorkspaceRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.ImageWorkspaceRoute
+import com.example.ui.navigation.MicroNotesRoute
 import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptxWorkspaceRoute
 import com.example.ui.navigation.ScannerRoute
@@ -114,6 +115,11 @@ sealed interface MainNavEvent {
     data object OpenHome : MainNavEvent
     data object OpenScanner : MainNavEvent
     data object OpenScreenshotEditor : MainNavEvent
+    data class OpenMicroNotesPrint(
+        val filePath: String? = null,
+        val uriString: String? = null,
+        val displayName: String? = null
+    ) : MainNavEvent
     data class OpenPptTemplates(val openGalleryImmediately: Boolean = false) : MainNavEvent
     data object LaunchSingleFilePicker : MainNavEvent
     data class OpenSettings(
@@ -1380,6 +1386,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _navEvents.trySend(MainNavEvent.OpenScreenshotEditor)
                 }
             }
+            ParsedExternalIntent.OpenMicroNotesShortcut -> {
+                if (!isWarmNewIntent) {
+                    _openedExternally.value = true
+                    _coldStartRoute.value = MicroNotesRoute()
+                    _isResolvingColdIntent.value = false
+                } else {
+                    _navEvents.trySend(MainNavEvent.OpenMicroNotesPrint())
+                }
+            }
             is ParsedExternalIntent.Invalid -> {
                 showToast(parsed.reason, MessageType.ERROR)
                 if (!isWarmNewIntent) {
@@ -2107,6 +2122,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isActiveSession = isActiveSession
         )
         _navEvents.trySend(MainNavEvent.OpenTools("PROTECT_PDF"))
+    }
+
+    fun openMicroNotesPrintForTarget(
+        displayName: String,
+        filePath: String?,
+        uriString: String?
+    ) {
+        recordFeatureUsed("micro_notes_print")
+        recordToolUsage("MICRO_NOTES_PRINT")
+        _navEvents.trySend(
+            MainNavEvent.OpenMicroNotesPrint(
+                filePath = filePath,
+                uriString = uriString,
+                displayName = displayName
+            )
+        )
     }
 
     fun consumeSecurityToolTarget(): SecurityToolTarget? {

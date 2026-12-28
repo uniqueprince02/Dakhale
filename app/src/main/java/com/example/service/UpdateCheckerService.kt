@@ -1474,6 +1474,9 @@ object ReleaseChangelogCatalog {
                 versionName = cleanInstalled,
                 title = "Dakhale v$cleanInstalled",
                 highlights = listOf(
+                    "Micro Notes Print Maker: turn any PDF (or multiple combined PDFs) into 1–36 pages-per-sheet printable sheets with smart margin crop, live legibility gauge, and ink-saver/sharpened tiny-print options.",
+                    "Double-sided (duplex) & pocket booklet layouts: exact long/short-edge back-side 180° rotation rules, mirrored binding margins, manual duplex 2-part export, duplex calibration test page & printer profiles, and saddle-stitch booklets with creep shift.",
+                    "Optional In-App Buy Me a Coffee (UPI) support sheet in Settings with UPI ID copy and QR code.",
                     "PDF Protect & Unlock fixed and hardened: supports full-length AES-256 passwords up to 127 bytes (including spaces, accents, Kannada, and emoji) with live match checks, random owner passwords when separate owner mode is off, edge-space warnings, alternate legacy encodings, and post-save verification.",
                     "Clearer PDF error messages (incorrect password, unsupported encryption, damaged file, low memory with retry, and security provider checks) plus a Retry option on protect failure.",
                     "DOCX to PDF preserves original fonts, colors, sizes, images, underlines, positions, and exact page counts unchanged.",

@@ -38,6 +38,8 @@
     <string name="widget_screenshot_description">Edit text inside screenshots, redact sensitive info, and mark up images offline.</string>
     <string name="shortcut_edit_screenshot_short">Edit screenshot</string>
     <string name="shortcut_edit_screenshot_long">Edit screenshot text</string>
+    <string name="shortcut_micro_notes_short">Micro notes</string>
+    <string name="shortcut_micro_notes_long">Micro notes print maker</string>
 
     <!-- Notification Channels -->
     <string name="notif_channel_app_updates_name">App updates</string>

@@ -46,3 +46,10 @@ data class ScreenshotEditorRoute(val resumeDraft: Boolean = false)
 
 @Serializable
 data object ResumeBuilderRoute
+
+@Serializable
+data class MicroNotesRoute(
+    val filePath: String? = null,
+    val uriString: String? = null,
+    val displayName: String? = null
+)

@@ -79,17 +79,24 @@ data class ToolsPromoSlide(
 )
 
 object ToolsInfoSliderCatalog {
-    val slides: List<ToolsPromoSlide> = listOf(
-        ToolsPromoSlide(
-            id = "resume_builder",
-            title = "Resume Builder",
-            description = "17 editable templates & reverse-chronological order with photo support and PDF export.",
-            artKind = ToolSlideArtKind.RESUME_CV,
-            badgeText = "NEW",
-            actions = listOf(
-                ToolsPromoAction(label = "CREATE RESUME", toolId = "RESUME_BUILDER", isPrimary = true)
-            )
-        ),
+    /**
+     * Single source of truth for the newest featured tool slide shown first (position 1)
+     * with the "NEW" badge. When another new feature is added in a future release, replace
+     * [latestNewSlide] and move the previous slide into [regularSlides] without a "NEW"
+     * badge so the previous feature automatically becomes an older regular slide.
+     */
+    private val latestNewSlide: ToolsPromoSlide = ToolsPromoSlide(
+        id = "micro_notes_print",
+        title = "Micro Notes Print",
+        description = "1–36 pages per sheet, smart margin crop, duplex flip & pocket booklets offline.",
+        artKind = ToolSlideArtKind.MICRO_NOTES_NUP,
+        badgeText = "NEW",
+        actions = listOf(
+            ToolsPromoAction(label = "TRY NOW", toolId = "MICRO_NOTES_PRINT", isPrimary = true)
+        )
+    )
+
+    private val regularSlides: List<ToolsPromoSlide> = listOf(
         ToolsPromoSlide(
             id = "page_composer",
             title = "Page Composer",
@@ -97,6 +104,15 @@ object ToolsInfoSliderCatalog {
             artKind = ToolSlideArtKind.PHOTO_COLLAGE_A4,
             actions = listOf(
                 ToolsPromoAction(label = "OPEN COMPOSER", toolId = "PAGE_COMPOSER", isPrimary = true)
+            )
+        ),
+        ToolsPromoSlide(
+            id = "resume_builder",
+            title = "Resume Builder",
+            description = "17 editable templates & reverse-chronological order with photo support and PDF export.",
+            artKind = ToolSlideArtKind.RESUME_CV,
+            actions = listOf(
+                ToolsPromoAction(label = "CREATE RESUME", toolId = "RESUME_BUILDER", isPrimary = true)
             )
         ),
         ToolsPromoSlide(
@@ -182,6 +198,8 @@ object ToolsInfoSliderCatalog {
             )
         )
     )
+
+    val slides: List<ToolsPromoSlide> = listOf(latestNewSlide) + regularSlides
 }
 
 private val SLIDER_CARD_HEIGHT = 158.dp
@@ -208,7 +226,7 @@ fun ToolsInfoSlider(
     val virtualCount = remember(realCount) { realCount * VIRTUAL_LOOP_MULTIPLIER }
     val initialVirtualPage = remember(realCount) {
         val mid = virtualCount / 2
-        mid - (mid % realCount) // Always lands on slide 1 (index 0: Resume Builder)
+        mid - (mid % realCount) // Always lands on slide 1 (index 0: latest NEW feature)
     }
 
     val pagerState = rememberPagerState(initialPage = initialVirtualPage, pageCount = { virtualCount })

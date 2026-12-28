@@ -73,7 +73,9 @@ import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.RenameTargetInfo
 import com.example.ui.navigation.DocxWorkspaceRoute
 import com.example.ui.navigation.HomeRoute
+import com.example.micronotes.ui.MicroNotesScreen
 import com.example.ui.navigation.ImageWorkspaceRoute
+import com.example.ui.navigation.MicroNotesRoute
 import com.example.ui.navigation.PageComposerRoute
 import com.example.ui.navigation.PdfWorkspaceRoute
 import com.example.ui.navigation.PptTemplatesRoute
@@ -571,6 +573,17 @@ fun PaperlyRootApp(
                     navController.popBackStack(HomeRoute, inclusive = false)
                     navController.navigate(ScreenshotEditorRoute()) { launchSingleTop = true }
                 }
+                is MainNavEvent.OpenMicroNotesPrint -> {
+                    activeOptionsTarget = null
+                    activeRenameTarget = null
+                    navController.navigate(
+                        MicroNotesRoute(
+                            filePath = event.filePath,
+                            uriString = event.uriString,
+                            displayName = event.displayName
+                        )
+                    ) { launchSingleTop = true }
+                }
                 is MainNavEvent.OpenPptTemplates -> {
                     activeOptionsTarget = null
                     activeRenameTarget = null
@@ -790,6 +803,10 @@ fun PaperlyRootApp(
                                         mainVm.recordFeatureUsed("page_composer")
                                         navController.navigate(PageComposerRoute)
                                     }
+                                    "MICRO_NOTES_PRINT" -> {
+                                        mainVm.recordFeatureUsed("micro_notes_print")
+                                        navController.navigate(MicroNotesRoute())
+                                    }
                                     "SCREENSHOT_EDITOR" -> {
                                         mainVm.recordFeatureUsed("screenshot_editor")
                                         navController.navigate(ScreenshotEditorRoute())
@@ -822,6 +839,10 @@ fun PaperlyRootApp(
                                     "PAGE_COMPOSER" -> {
                                         mainVm.recordFeatureUsed("page_composer")
                                         navController.navigate(PageComposerRoute)
+                                    }
+                                    "MICRO_NOTES_PRINT" -> {
+                                        mainVm.recordFeatureUsed("micro_notes_print")
+                                        navController.navigate(MicroNotesRoute())
                                     }
                                     "SCREENSHOT_EDITOR" -> {
                                         mainVm.recordFeatureUsed("screenshot_editor")
@@ -975,6 +996,10 @@ fun PaperlyRootApp(
                             mainVm.recordFeatureUsed("resume_builder")
                             navController.navigate(ResumeBuilderRoute)
                         },
+                        onOpenMicroNotesPrint = {
+                            mainVm.recordFeatureUsed("micro_notes_print")
+                            navController.navigate(MicroNotesRoute())
+                        },
                         onNavigateBack = onWorkspaceNavigateBack,
                         onOpenPaperlyHome = if (openedExternally) onOpenPaperlyHome else null
                     )
@@ -1005,6 +1030,19 @@ fun PaperlyRootApp(
                     PageComposerScreen(
                         mainVm = mainVm,
                         onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<MicroNotesRoute> { entry ->
+                    val route = entry.toRoute<MicroNotesRoute>()
+                    MicroNotesScreen(
+                        mainVm = mainVm,
+                        initialFilePath = route.filePath,
+                        initialUriString = route.uriString,
+                        initialDisplayName = route.displayName,
+                        onOpenConverters = { navController.navigate(ToolsHubRoute("CONVERT")) },
+                        onNavigateBack = onWorkspaceNavigateBack,
+                        onOpenPaperlyHome = if (openedExternally) onOpenPaperlyHome else null
                     )
                 }
 
@@ -1074,6 +1112,7 @@ fun PaperlyRootApp(
                     dest?.hasRoute<PptxWorkspaceRoute>() == true ||
                     dest?.hasRoute<ImageWorkspaceRoute>() == true ||
                     dest?.hasRoute<PageComposerRoute>() == true ||
+                    dest?.hasRoute<MicroNotesRoute>() == true ||
                     dest?.hasRoute<ScannerRoute>() == true ||
                     dest?.hasRoute<ScreenshotEditorRoute>() == true -> 92.dp
                 else -> 20.dp

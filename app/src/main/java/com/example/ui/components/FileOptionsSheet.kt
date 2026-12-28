@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
@@ -434,6 +435,7 @@ private fun iconForOptionAction(action: FileOptionAction, isStarred: Boolean): I
     FileOptionAction.CONVERT_TO_PDF -> Icons.Outlined.PictureAsPdf
     FileOptionAction.OPEN_SLIDES -> Icons.Outlined.Slideshow
     FileOptionAction.COMPRESS -> Icons.Outlined.Compress
+    FileOptionAction.MICRO_NOTES_PRINT -> Icons.Outlined.GridView
     FileOptionAction.ADD_TO_PAGE_COMPOSER -> Icons.Outlined.DashboardCustomize
     FileOptionAction.TOGGLE_STAR -> if (isStarred) Icons.Filled.Star else Icons.Outlined.StarBorder
     FileOptionAction.CAST -> Icons.Outlined.Cast

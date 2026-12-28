@@ -10,9 +10,22 @@ Every release in this repository embeds the matching changelog section and previ
 
 ---
 
-## [1.19.0] / [Latest] — Pixel-Art Home Card Moments, Crisp Icon & Dakhale (ದಾಖಲೆ)
+## [1.20.0] / [Latest] — Micro Notes Print Maker, Duplex & Booklets, and In-App UPI Support
 
 ![What's New in Dakhale](docs/images/updates/whats-new-latest.jpg)
+
+### What's New
+- **Micro Notes Print Maker (N-up PDF Imposition):** Turn any PDF (or multiple combined PDFs, including password-protected ones) into compact printable micro notes with **1 to 36 pages per sheet**, custom rows × columns, 7 built-in presets (Micro notes 8-up, Revision 6-up, Mini 12-up, Handout 2-up, Slides 6-up + notes, Pocket booklet, Exam sheet 16-up), and saved custom presets.
+- **Double-Sided (Duplex) & Booklet Layouts:** Exact back-side 180° rotation rules for long-edge and short-edge flipping, mirrored binding/hole-punch margins, **Manual Duplex** 2-part export with reverse-order & face-up feed options, duplex alignment calibration test page & saved printer profiles, plus **saddle-stitch booklets** with fold marks and creep compensation.
+- **Smart Margin Crop & Tiny-Print Clarity:** Automatic non-white margin cropping (with optional shared union crop), live legibility gauge (pt estimate with green/yellow/red hints), "Actual size" physical-scale preview, 3D front/back flip preview, Grayscale / B&W / Ink saver modes, contrast boost, and 400–600 DPI unsharp-mask text sharpening—while keeping crisp vector text whenever no raster filter is selected.
+- **In-App Buy Me a Coffee (UPI Support):** Optional voluntary support sheet right inside **Settings** with UPI ID copy, QR code, and preset/custom amounts—plus improved personal UPI app compatibility on the official website.
+- **Seamless Entry Points & Privacy:** Open Micro Notes directly from the Tools tab, PDF file options sheet, PDF viewer More menu, Home quick tools, or app shortcut. Everything still runs 100% offline on-device with no uploads, no ads, and no existing features removed.
+
+---
+
+## [1.19.0] — Pixel-Art Home Card Moments, Crisp Icon & Dakhale (ದಾಖಲೆ)
+
+![What's New in Dakhale v1.19.0](docs/images/updates/v1.19.0.jpg)
 
 ### What's New
 - **Refined Dakhale Launcher Icon:** Updated adaptive, monochrome, and legacy icons so the folded-corner **D** emblem stays crisp, centered, and unclipped across circle, squircle, and rounded-square launchers.

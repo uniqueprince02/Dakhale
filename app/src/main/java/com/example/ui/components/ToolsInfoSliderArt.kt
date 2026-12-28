@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class ToolSlideArtKind {
+    MICRO_NOTES_NUP,
     WORD_DOC,
     RESUME_CV,
     EXCEL_SHEET,
@@ -62,6 +63,7 @@ fun ToolSlideIllustration(
         )
 
         when (kind) {
+            ToolSlideArtKind.MICRO_NOTES_NUP -> drawMicroNotesIllustration(w, h)
             ToolSlideArtKind.WORD_DOC -> drawWordIllustration(w, h, textMeasurer)
             ToolSlideArtKind.RESUME_CV -> drawResumeIllustration(w, h)
             ToolSlideArtKind.EXCEL_SHEET -> drawExcelIllustration(w, h, textMeasurer)
@@ -615,4 +617,114 @@ private fun DrawScope.drawImagesAndConvertIllustration(w: Float, h: Float) {
         lineTo(w * 0.47f, h * 0.57f)
     }
     drawPath(arr, color = Color.White, style = Stroke(width = w * 0.028f, cap = StrokeCap.Round))
+}
+
+private fun DrawScope.drawMicroNotesIllustration(w: Float, h: Float) {
+    // Back sheet peeking out behind to suggest double-sided duplex printing
+    rotate(degrees = 6f, pivot = Offset(w * 0.54f, h * 0.50f)) {
+        drawRoundRect(
+            color = Color(0xFF0E2A4D).copy(alpha = 0.18f),
+            topLeft = Offset(w * 0.16f, h * 0.24f),
+            size = Size(w * 0.72f, h * 0.52f),
+            cornerRadius = CornerRadius(10f, 10f)
+        )
+        drawRoundRect(
+            color = Color(0xFFEAF3FF),
+            topLeft = Offset(w * 0.14f, h * 0.21f),
+            size = Size(w * 0.72f, h * 0.52f),
+            cornerRadius = CornerRadius(10f, 10f)
+        )
+    }
+
+    // Main landscape A4 sheet
+    drawRoundRect(
+        color = Color(0xFF1565C0).copy(alpha = 0.18f),
+        topLeft = Offset(w * 0.12f, h * 0.27f),
+        size = Size(w * 0.76f, h * 0.50f),
+        cornerRadius = CornerRadius(10f, 10f)
+    )
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(w * 0.10f, h * 0.24f),
+        size = Size(w * 0.76f, h * 0.50f),
+        cornerRadius = CornerRadius(10f, 10f)
+    )
+    drawRoundRect(
+        color = Color(0xFF90CAF9),
+        topLeft = Offset(w * 0.10f, h * 0.24f),
+        size = Size(w * 0.76f, h * 0.50f),
+        cornerRadius = CornerRadius(10f, 10f),
+        style = Stroke(width = 1.6f)
+    )
+
+    // 2x4 grid of tiny micro note pages inside the sheet
+    val rows = 2
+    val cols = 4
+    val padX = w * 0.14f
+    val padY = h * 0.29f
+    val gridW = w * 0.68f
+    val gridH = h * 0.40f
+    val gapX = w * 0.025f
+    val gapY = h * 0.032f
+    val cellW = (gridW - gapX * (cols - 1)) / cols
+    val cellH = (gridH - gapY * (rows - 1)) / rows
+
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
+            val x = padX + c * (cellW + gapX)
+            val y = padY + r * (cellH + gapY)
+            drawRoundRect(
+                color = if ((r + c) % 2 == 0) Color(0xFFF3F8FF) else Color(0xFFFFF4EE),
+                topLeft = Offset(x, y),
+                size = Size(cellW, cellH),
+                cornerRadius = CornerRadius(3f, 3f)
+            )
+            drawRoundRect(
+                color = Color(0xFFB7CBE3),
+                topLeft = Offset(x, y),
+                size = Size(cellW, cellH),
+                cornerRadius = CornerRadius(3f, 3f),
+                style = Stroke(width = 1f)
+            )
+            // Tiny text lines inside each micro page
+            val headerColor = if (r == 0 && c == 0) Color(0xFFFF5A36) else Color(0xFF1565C0)
+            drawRoundRect(
+                color = headerColor.copy(alpha = 0.85f),
+                topLeft = Offset(x + cellW * 0.16f, y + cellH * 0.18f),
+                size = Size(cellW * 0.68f, cellH * 0.14f),
+                cornerRadius = CornerRadius(1.5f, 1.5f)
+            )
+            drawRoundRect(
+                color = Color(0xFF90A4AE).copy(alpha = 0.65f),
+                topLeft = Offset(x + cellW * 0.16f, y + cellH * 0.42f),
+                size = Size(cellW * 0.68f, cellH * 0.09f),
+                cornerRadius = CornerRadius(1f, 1f)
+            )
+            drawRoundRect(
+                color = Color(0xFF90A4AE).copy(alpha = 0.50f),
+                topLeft = Offset(x + cellW * 0.16f, y + cellH * 0.58f),
+                size = Size(cellW * 0.52f, cellH * 0.09f),
+                cornerRadius = CornerRadius(1f, 1f)
+            )
+            drawRoundRect(
+                color = Color(0xFF90A4AE).copy(alpha = 0.40f),
+                topLeft = Offset(x + cellW * 0.16f, y + cellH * 0.74f),
+                size = Size(cellW * 0.60f, cellH * 0.09f),
+                cornerRadius = CornerRadius(1f, 1f)
+            )
+        }
+    }
+
+    // Small burnt-orange duplex flip badge on bottom-right corner
+    val badgeCenter = Offset(w * 0.80f, h * 0.72f)
+    drawCircle(color = Color(0xFFFF5A36), radius = w * 0.115f, center = badgeCenter)
+    val flipArrow = Path().apply {
+        moveTo(badgeCenter.x - w * 0.055f, badgeCenter.y - h * 0.015f)
+        lineTo(badgeCenter.x + w * 0.055f, badgeCenter.y - h * 0.015f)
+        lineTo(badgeCenter.x + w * 0.025f, badgeCenter.y - h * 0.050f)
+        moveTo(badgeCenter.x + w * 0.055f, badgeCenter.y + h * 0.020f)
+        lineTo(badgeCenter.x - w * 0.055f, badgeCenter.y + h * 0.020f)
+        lineTo(badgeCenter.x - w * 0.025f, badgeCenter.y + h * 0.055f)
+    }
+    drawPath(flipArrow, color = Color.White, style = Stroke(width = w * 0.024f, cap = StrokeCap.Round))
 }

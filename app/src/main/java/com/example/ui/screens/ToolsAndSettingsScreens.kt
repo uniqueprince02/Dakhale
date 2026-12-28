@@ -143,6 +143,7 @@ fun ToolsHubScreen(
     onOpenScreenshotEditor: () -> Unit = {},
     onOpenPptCreator: (Boolean) -> Unit = {},
     onOpenResumeBuilder: () -> Unit = {},
+    onOpenMicroNotesPrint: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onOpenPaperlyHome: (() -> Unit)? = null
 ) {
@@ -343,6 +344,7 @@ fun ToolsHubScreen(
                                 "CONVERT_PDF_DOCX" -> pdfToWordLauncher.launch(arrayOf("application/pdf"))
                                 "CONVERT_DOCX_PDF" -> wordToPdfLauncher.launch(arrayOf("*/*"))
                                 "PAGE_COMPOSER" -> onOpenPageComposer()
+                                "MICRO_NOTES_PRINT" -> onOpenMicroNotesPrint()
                                 "SCREENSHOT_EDITOR" -> onOpenScreenshotEditor()
                                 else -> onOpenPdfToolPicker(toolId)
                             }

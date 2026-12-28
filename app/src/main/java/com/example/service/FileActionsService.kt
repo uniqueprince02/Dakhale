@@ -53,6 +53,7 @@ enum class FileOptionAction {
     CONVERT_TO_PDF,
     OPEN_SLIDES,
     COMPRESS,
+    MICRO_NOTES_PRINT,
     ADD_TO_PAGE_COMPOSER,
     TOGGLE_STAR,
     CAST,
@@ -120,6 +121,7 @@ object FileOptionsConfig {
                 group1 += FileOptionRowSpec(FileOptionAction.MANAGE_PAGES, "Manage pages")
                 group1 += FileOptionRowSpec(FileOptionAction.PDF_TO_WORD, "PDF to Word")
                 group1 += FileOptionRowSpec(FileOptionAction.COMPRESS, "Compress")
+                group1 += FileOptionRowSpec(FileOptionAction.MICRO_NOTES_PRINT, "Micro notes print")
                 group1 += FileOptionRowSpec(FileOptionAction.ADD_TO_PAGE_COMPOSER, "Add to Page Composer")
                 if (includeSecurityActions && !isPasswordProtected && !hasRestrictions) {
                     group1 += FileOptionRowSpec(FileOptionAction.PROTECT_PDF, "Protect PDF")

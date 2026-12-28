@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -53,6 +54,7 @@ object QuickToolsCatalog {
     )
 
     val pdfTools = listOf(
+        QuickToolItem("MICRO_NOTES_PRINT", "Micro notes print", "N-up, duplex & booklets", Icons.Default.GridView),
         QuickToolItem("MERGE", "Merge PDF", "Combine multiple PDFs", Icons.Default.CallMerge),
         QuickToolItem("SPLIT", "Split PDF", "Extract or divide pages", Icons.Default.CallSplit),
         QuickToolItem("COMPRESS", "Compress", "Reduce PDF & image size", Icons.Default.Compress),

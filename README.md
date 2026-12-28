@@ -65,6 +65,8 @@ Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built w
 </p>
 
 ### Latest Highlights
+- **Micro Notes Print Maker (N-up, Duplex & Booklets):** Turn any PDF (or multiple PDFs) into compact 1–36 pages-per-sheet study notes with exact long/short-edge duplex back-side rotation, mirrored binding margins, manual duplex 2-part export, duplex alignment calibration profiles, saddle-stitch pocket booklets, smart margin cropping, legibility gauge, and ink-saver/sharpened tiny-print options.
+- **Optional In-App UPI Support ("Buy Me a Coffee"):** Support Dakhale directly from **Settings** with UPI ID copy, scannable QR code, and honest payment confirmation—completely optional and ad-free.
 - **Refined Dakhale Launcher Icon:** Updated adaptive, monochrome, and legacy icons so the folded-corner **D** emblem stays crisp, centered, and unclipped across circle, squircle, and rounded-square launchers.
 - **Pixel-Art Seasonal & Festival Card Effects:** Automatic on-device pixel-art visuals celebrate Indian seasons, national days, and major festivals on the Home card for a few hours each day before returning to the clean glass card.
 - **Untouched Google Scan Engine Mode:** When using Google's scanner, captured documents stay exactly as scanned with zero extra cropping, straightening, or enhancement.
@@ -85,7 +87,7 @@ Dakhale (ದಾಖಲೆ) is a 100% on-device Android document workspace built w
 - **Document Scanner**: On-device perspective detection, auto-capture ring, Sauvola B&W & illumination enhancement, Document/Book/ID Card/Receipt modes, Page Composer, plus optional Google scanner chooser (keeps Google-scanned pages completely untouched).
 - **PDF Studio**:
   - View: Lazy page rendering (`PdfRenderer`) with high-DPI tile sharpening, continuous scroll, single-page, and horizontal modes, double-tap smart zoom & zoom out, pinch-to-zoom (2–4x), fit width/page, dark reading mode, page jump, thumbnail strip, text search with match counts.
-  - Pages: Reorder, rotate, delete, duplicate, insert blank page, extract selected pages, split by range or every N pages into `.zip`, merge multiple PDFs.
+  - Pages: Reorder, rotate, delete, duplicate, insert blank page, extract selected pages, split by range or every N pages into `.zip`, merge multiple PDFs, **Micro Notes Print Maker** (1–36 N-up, duplex, manual duplex, booklets, smart crop & calibration).
   - Edit: Text boxes, highlight/underline/strikethrough, freehand ink, shapes (rect, ellipse, arrow, line), image stamps, drawn/typed/uploaded signatures, whiteout, watermark, header/footer/page numbers, crop margins, undo/redo.
   - Forms & OCR: AcroForm field filling/flattening, on-device ML Kit OCR with language selection and Searchable PDF creation.
   - Compress, Protect & Convert: Light/Balanced/Strong compression, password unlock/encrypt, PDF to Word (`.docx`) preserving styles & layout, PDF pages to PNG/JPG ZIP, Images to PDF.

@@ -10,6 +10,7 @@ import java.util.Locale
 sealed interface ParsedExternalIntent {
     data object Ignore : ParsedExternalIntent
     data object OpenScreenshotEditorShortcut : ParsedExternalIntent
+    data object OpenMicroNotesShortcut : ParsedExternalIntent
     data class PinnedShortcut(
         val filePath: String?,
         val uriString: String?,
@@ -37,6 +38,7 @@ object IncomingIntentParser {
     const val EXTRA_SCAN_WITH_PAPERLY = "com.example.paperly.extra.SCAN_WITH_PAPERLY"
     const val EXTRA_EDIT_IN_PAPERLY = "com.example.paperly.extra.EDIT_IN_PAPERLY"
     const val ACTION_SHORTCUT_EDIT_SCREENSHOT = "com.example.paperly.action.EDIT_SCREENSHOT"
+    const val ACTION_SHORTCUT_MICRO_NOTES = "com.example.paperly.action.MICRO_NOTES_PRINT"
 
     val SUPPORTED_EXTERNAL_ACTIONS: Set<String> = setOf(
         Intent.ACTION_VIEW,
@@ -72,6 +74,7 @@ object IncomingIntentParser {
         if (shouldIgnoreHistoryLaunch(intent.flags)) return false
         if (intent.action == "com.example.paperly.action.WIDGET_LAUNCH") return false
         if (intent.action == ACTION_SHORTCUT_EDIT_SCREENSHOT) return true
+        if (intent.action == ACTION_SHORTCUT_MICRO_NOTES) return true
         val hasPinned = !intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_PATH).isNullOrBlank() ||
             !intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_URI).isNullOrBlank()
         if (hasPinned) return true
@@ -109,6 +112,7 @@ object IncomingIntentParser {
         if (shouldIgnoreHistoryLaunch(intent.flags)) return ParsedExternalIntent.Ignore
         if (intent.action == "com.example.paperly.action.WIDGET_LAUNCH") return ParsedExternalIntent.Ignore
         if (intent.action == ACTION_SHORTCUT_EDIT_SCREENSHOT) return ParsedExternalIntent.OpenScreenshotEditorShortcut
+        if (intent.action == ACTION_SHORTCUT_MICRO_NOTES) return ParsedExternalIntent.OpenMicroNotesShortcut
 
         val pinnedPath = intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_PATH)
         val pinnedUri = intent.getStringExtra(FileActionsService.EXTRA_PINNED_DOC_URI)

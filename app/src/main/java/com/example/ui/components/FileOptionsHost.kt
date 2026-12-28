@@ -261,6 +261,13 @@ fun FileOptionsHost(
                             )
                         }
                     }
+                    FileOptionAction.MICRO_NOTES_PRINT -> {
+                        mainVm.openMicroNotesPrintForTarget(
+                            displayName = target.displayName,
+                            filePath = target.inspectionFilePath ?: target.filePath,
+                            uriString = target.uriString
+                        )
+                    }
                     FileOptionAction.ADD_TO_PAGE_COMPOSER -> {
                         mainVm.prepareFileForAction(target.filePath, target.uriString, target.displayName) { file ->
                             mainVm.addDocumentToPageComposer(file, target.displayName, target.docType)
