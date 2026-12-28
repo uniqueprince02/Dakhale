@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,28 +25,32 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -57,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.micronotes.model.MicroScreenStage
 import com.example.micronotes.viewmodel.MicroNotesViewModel
 import com.example.ui.components.GlassHeaderMetrics
 import com.example.ui.components.LiquidGlassBackground
@@ -96,13 +101,26 @@ fun MicroNotesScreen(
 
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var showSavePrinterDialog by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var showPagesMenu by remember { mutableStateOf(false) }
+    var replaceModeOnNextPick by remember { mutableStateOf(false) }
 
     val multiPdfPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        uris.forEach { uri ->
+        val replaceFirst = replaceModeOnNextPick
+        replaceModeOnNextPick = false
+        uris.forEachIndexed { idx, uri ->
             val name = resolveDisplayName(context, uri)
-            vm.addSourceFromUri(uri, name)
+            vm.addSourceFromUri(uri, name, replaceExisting = replaceFirst && idx == 0)
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            vm.addImagesAsPdf(uris, replaceExisting = false)
         }
     }
 
@@ -127,9 +145,17 @@ fun MicroNotesScreen(
         }
     }
 
-    BackHandler(onBack = onNavigateBack)
+    val handleBack: () -> Unit = {
+        when (state.stage) {
+            MicroScreenStage.PAGES -> {
+                if (state.sources.isNotEmpty()) vm.setStage(MicroScreenStage.STUDIO) else onNavigateBack()
+            }
+            MicroScreenStage.STUDIO -> onNavigateBack()
+            MicroScreenStage.ENTRY -> onNavigateBack()
+        }
+    }
 
-    val stepTitles = remember { listOf("Pages", "Layout", "Sides", "Output") }
+    BackHandler(onBack = handleBack)
 
     LiquidGlassBackground(
         isDark = isDark,
@@ -151,7 +177,7 @@ fun MicroNotesScreen(
                     .fillMaxSize()
                     .navigationBarsPadding()
             ) {
-                // Top Glass Bar
+                // Clean Glass Top Bar adapting to current stage
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,56 +191,140 @@ fun MicroNotesScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         IconButton(
-                            onClick = onNavigateBack,
+                            onClick = handleBack,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("micro_back_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
+
                         Text(
-                            text = "Micro notes print",
+                            text = when (state.stage) {
+                                MicroScreenStage.ENTRY -> "MicroNotes"
+                                MicroScreenStage.PAGES -> "MicroNotes (${state.pages.size})"
+                                MicroScreenStage.STUDIO -> "Imposition"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (onOpenPaperlyHome != null) {
-                            IconButton(
-                                onClick = onOpenPaperlyHome,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Default.Home, contentDescription = "Open Dakhale Home")
+
+                        IconButton(
+                            onClick = { showHelpDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("micro_help_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "Help")
+                        }
+
+                        when (state.stage) {
+                            MicroScreenStage.PAGES -> {
+                                IconButton(
+                                    onClick = vm::undo,
+                                    enabled = state.canUndo,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                                }
+                                IconButton(
+                                    onClick = vm::redo,
+                                    enabled = state.canRedo,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { showPagesMenu = true },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More page options")
+                                    }
+                                    DropdownMenu(
+                                        expanded = showPagesMenu,
+                                        onDismissRequest = { showPagesMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Add more PDFs") },
+                                            onClick = {
+                                                showPagesMenu = false
+                                                replaceModeOnNextPick = false
+                                                multiPdfPicker.launch(arrayOf("application/pdf"))
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Add photos") },
+                                            onClick = {
+                                                showPagesMenu = false
+                                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Remove blank pages") },
+                                            onClick = {
+                                                showPagesMenu = false
+                                                vm.removeBlankPagesAutomatically()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Insert blank at end") },
+                                            onClick = {
+                                                showPagesMenu = false
+                                                vm.insertBlankAfter(state.pages.lastIndex)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            MicroScreenStage.STUDIO -> {
+                                TextButton(
+                                    onClick = { vm.setStage(MicroScreenStage.PAGES) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("micro_open_pages_button")
+                                ) {
+                                    Text("Pages", fontWeight = FontWeight.SemiBold)
+                                }
+                                IconButton(
+                                    onClick = vm::resetToActivePreset,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset layout")
+                                }
+                            }
+                            MicroScreenStage.ENTRY -> {
+                                if (onOpenPaperlyHome != null) {
+                                    IconButton(
+                                        onClick = onOpenPaperlyHome,
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Default.Home, contentDescription = "Open Dakhale Home")
+                                    }
+                                }
                             }
                         }
                     }
 
-                    PrimaryTabRow(
-                        selectedTabIndex = state.currentStep,
-                        containerColor = Color.Transparent
-                    ) {
-                        stepTitles.forEachIndexed { idx, title ->
-                            Tab(
-                                selected = state.currentStep == idx,
-                                onClick = { vm.setStep(idx) },
-                                text = {
-                                    Text(
-                                        title,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        fontWeight = if (state.currentStep == idx) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                },
-                                modifier = Modifier.testTag("micro_step_tab_$idx")
-                            )
-                        }
+                    if (state.stage == MicroScreenStage.STUDIO) {
+                        Text(
+                            text = "Multi-up PDF layouts that keep every sheet registered, front to back.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                        )
                     }
+
                     HorizontalDivider(color = glassBarHairlineColor(isDark))
                 }
 
@@ -227,7 +337,7 @@ fun MicroNotesScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -246,173 +356,201 @@ fun MicroNotesScreen(
                     }
                 }
 
-                val stepContent: @Composable () -> Unit = {
-                    when (state.currentStep) {
-                        0 -> MicroNotesPagesStep(
-                            state = state,
-                            onAddPdfs = { multiPdfPicker.launch(arrayOf("application/pdf")) },
+                // Main Stage Content
+                when (state.stage) {
+                    MicroScreenStage.ENTRY -> {
+                        MicroNotesEntryPane(
+                            onImportPdf = {
+                                replaceModeOnNextPick = false
+                                multiPdfPicker.launch(arrayOf("application/pdf"))
+                            },
+                            onImportPhotos = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
                             onOpenConverters = onOpenConverters,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    MicroScreenStage.PAGES -> {
+                        MicroNotesPagesGridPane(
+                            state = state,
+                            isWide = isWide,
+                            onChangeFiles = {
+                                replaceModeOnNextPick = true
+                                multiPdfPicker.launch(arrayOf("application/pdf"))
+                            },
                             onApplyRanges = vm::applyPageRanges,
-                            onUndo = vm::undo,
-                            onRedo = vm::redo,
                             onMovePage = vm::movePage,
                             onRotatePage = vm::rotatePage,
                             onDuplicatePage = vm::duplicatePage,
                             onInsertBlankAfter = vm::insertBlankAfter,
                             onRemovePage = vm::removePage,
-                            onAutoRemoveBlanks = vm::removeBlankPagesAutomatically
-                        )
-                        1 -> MicroNotesLayoutStep(
-                            state = state,
-                            allPresets = vm.allPresets,
-                            onApplyPreset = vm::applyPreset,
-                            onResetPreset = vm::resetToActivePreset,
-                            onRequestSavePreset = { showSavePresetDialog = true },
-                            onUpdateConfig = vm::updateConfig
-                        )
-                        2 -> MicroNotesSidesStep(
-                            state = state,
-                            onUpdateConfig = vm::updateConfig,
-                            onApplyPrinterProfile = vm::applyPrinterProfile,
-                            onRequestSavePrinterProfile = { showSavePrinterDialog = true },
-                            onGenerateCalibrationTest = {
-                                vm.generateCalibrationTest { file, name ->
-                                    mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
-                                }
-                            }
-                        )
-                        else -> MicroNotesOutputStep(
-                            state = state,
-                            outputName = vm.defaultOutputName(),
-                            onCostPerSheetChange = vm::setCostPerSheet,
-                            onSavePdf = {
-                                vm.exportPdf { file, name ->
-                                    mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
-                                }
-                            },
-                            onPrint = {
-                                vm.printCurrent { errMsg ->
-                                    mainVm.showToast(errMsg, MessageType.ERROR)
-                                }
-                            },
-                            onShare = {
-                                vm.exportPdf { file, name ->
-                                    mainVm.shareFile(file, "pdf", exactFileName = name)
-                                }
-                            },
-                            onExportManualFronts = {
-                                vm.exportManualDuplexPart(frontsPart = true) { file, name ->
-                                    mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
-                                }
-                            },
-                            onExportManualBacks = {
-                                vm.exportManualDuplexPart(frontsPart = false) { file, name ->
-                                    mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
-                                }
-                            }
+                            onContinueToStudio = { vm.setStage(MicroScreenStage.STUDIO) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                }
 
-                // Responsive layout: Side-by-side on wide screens/tablets, Live Preview pinned above controls on phones
-                if (isWide) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(0.48f)
-                                .fillMaxHeight()
-                        ) {
-                            MicroNotesLivePreviewCard(
+                    MicroScreenStage.STUDIO -> {
+                        val studioControls: @Composable () -> Unit = {
+                            MicroNotesStudioControls(
                                 state = state,
-                                onSelectSheet = vm::selectSheet,
-                                onToggleFlip = vm::toggleFrontBack,
-                                onToggleGuides = vm::toggleGuides,
-                                onToggleActualSize = vm::toggleActualSize
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(0.52f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            stepContent()
-                            Spacer(Modifier.height(16.dp))
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MicroNotesLivePreviewCard(
-                            state = state,
-                            onSelectSheet = vm::selectSheet,
-                            onToggleFlip = vm::toggleFrontBack,
-                            onToggleGuides = vm::toggleGuides,
-                            onToggleActualSize = vm::toggleActualSize
-                        )
-                        stepContent()
-                        Spacer(Modifier.height(16.dp))
-                    }
-                }
-
-                // Compact step footer bar
-                Surface(
-                    color = glassBarContainerColor(isDark, a11y.reduceTransparency),
-                    tonalElevation = 3.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = { vm.setStep(state.currentStep - 1) },
-                            enabled = state.currentStep > 0,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("micro_prev_step_button")
-                        ) {
-                            Text("Back")
-                        }
-                        Button(
-                            onClick = {
-                                if (state.currentStep < 3) {
-                                    vm.setStep(state.currentStep + 1)
-                                } else {
+                                allPresets = vm.allPresets,
+                                outputName = vm.defaultOutputName(),
+                                onChangeFile = {
+                                    replaceModeOnNextPick = true
+                                    multiPdfPicker.launch(arrayOf("application/pdf"))
+                                },
+                                onSetLayoutMode = vm::setLayoutMode,
+                                onSetSizeAdjustPercent = vm::setSizeAdjustPercent,
+                                onSetMaxCompatibility = vm::setMaxCompatibilityFile,
+                                onUpdateConfig = vm::updateConfig,
+                                onApplyPreset = vm::applyPreset,
+                                onResetPreset = vm::resetToActivePreset,
+                                onRequestSavePreset = { showSavePresetDialog = true },
+                                onApplyPrinterProfile = vm::applyPrinterProfile,
+                                onRequestSavePrinterProfile = { showSavePrinterDialog = true },
+                                onGenerateCalibrationTest = {
+                                    vm.generateCalibrationTest { file, name ->
+                                        mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
+                                    }
+                                },
+                                onCostPerSheetChange = vm::setCostPerSheet,
+                                onExportSequential = {
                                     vm.exportPdf { file, name ->
                                         mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
                                     }
+                                },
+                                onExportFrontPdf = {
+                                    vm.exportFrontBackSplitPart(frontsPart = true) { file, name ->
+                                        mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
+                                    }
+                                },
+                                onExportBackPdf = {
+                                    vm.exportFrontBackSplitPart(frontsPart = false) { file, name ->
+                                        mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
+                                    }
+                                },
+                                onPrint = {
+                                    vm.printCurrent { errMsg ->
+                                        mainVm.showToast(errMsg, MessageType.ERROR)
+                                    }
+                                },
+                                onShare = {
+                                    vm.exportPdf { file, name ->
+                                        mainVm.shareFile(file, "pdf", exactFileName = name)
+                                    }
+                                },
+                                onExportManualFronts = {
+                                    vm.exportManualDuplexPart(frontsPart = true) { file, name ->
+                                        mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
+                                    }
+                                },
+                                onExportManualBacks = {
+                                    vm.exportManualDuplexPart(frontsPart = false) { file, name ->
+                                        mainVm.requestSaveCopyKeepingName(file, name, "application/pdf")
+                                    }
                                 }
-                            },
-                            enabled = if (state.currentStep == 3) state.sheets.isNotEmpty() && !state.isBusy else true,
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .heightIn(min = 48.dp)
-                                .testTag("micro_next_step_button")
-                        ) {
-                            Text(if (state.currentStep < 3) "Next: ${stepTitles[state.currentStep + 1]}" else "Save PDF")
+                            )
+                        }
+
+                        if (isWide) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.48f)
+                                        .fillMaxHeight()
+                                ) {
+                                    MicroNotesLivePreviewCard(
+                                        state = state,
+                                        onSelectSheet = vm::selectSheet,
+                                        onSelectSide = vm::setPreviewSide,
+                                        onToggleRuler = vm::toggleMeasuringRuler,
+                                        onToggleGuides = vm::toggleGuides,
+                                        onToggleActualSize = vm::toggleActualSize
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(0.52f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    studioControls()
+                                    Spacer(Modifier.height(18.dp))
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MicroNotesLivePreviewCard(
+                                    state = state,
+                                    onSelectSheet = vm::selectSheet,
+                                    onSelectSide = vm::setPreviewSide,
+                                    onToggleRuler = vm::toggleMeasuringRuler,
+                                    onToggleGuides = vm::toggleGuides,
+                                    onToggleActualSize = vm::toggleActualSize
+                                )
+                                studioControls()
+                                Spacer(Modifier.height(18.dp))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Help dialog explaining modes in plain language
+    if (showHelpDialog) {
+        AlertDialog(
+            onDismissRequest = { showHelpDialog = false },
+            title = { Text("How MicroNotes works") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "• Sequential: Places pages in order (1, 2, 3, 4…) into one ready-to-print PDF.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "• Front & back split: Prints odd pages on Front sheets (1, 3, 5, 7…) and mirrored even pages on Back sheets (8, 6, 4, 2…) so page 2 lands right behind page 1 when flipped like a book.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "• Booklet: Saddle-stitch order so you can print double-sided, fold in half, and staple.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "• Measuring ruler & Guide blocks: Toggle overlays on the preview to verify margins and alignment before printing. Everything stays 100% offline with zero watermarks.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showHelpDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Got it")
+                }
+            }
+        )
     }
 
     // Password prompt for encrypted PDFs

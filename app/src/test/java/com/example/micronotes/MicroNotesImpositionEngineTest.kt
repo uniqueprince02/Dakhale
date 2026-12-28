@@ -263,4 +263,85 @@ class MicroNotesImpositionEngineTest {
         assertEquals(1, stats.sideCount)
         assertNull(sheets[0].back)
     }
+
+    // ── Reference-aligned Front & Back Split (mirrored row registration) ──
+
+    @Test
+    fun golden_19Pages_8UpFrontBackSplit_exactMirroredGrid() {
+        val pages = makePages(19)
+        val cfg = MicroNotesConfig(
+            outputMode = MicroOutputMode.N_UP,
+            layoutMode = com.example.micronotes.model.MicroLayoutMode.FRONT_BACK_SPLIT,
+            paperSize = MicroPaperSize.A4,
+            orientation = MicroOrientation.LANDSCAPE,
+            pagesPerSheet = 8,
+            useCustomGrid = false,
+            duplexMode = MicroDuplexMode.LONG_EDGE
+        )
+        val (sheets, stats) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfg)
+
+        assertEquals(2, sheets.size)
+        assertEquals(4, stats.sideCount)
+        // Sheet 1 Front (2x4): [1,3,5,7 | 9,11,13,15]
+        assertEquals(
+            listOf(1, 3, 5, 7, 9, 11, 13, 15),
+            sheets[0].front.cells.map { it.page?.displayPageNumber1 }
+        )
+        // Sheet 1 Back (2x4 mirrored left-to-right): [8,6,4,2 | 16,14,12,10]
+        assertEquals(
+            listOf(8, 6, 4, 2, 16, 14, 12, 10),
+            sheets[0].back!!.cells.map { it.page?.displayPageNumber1 }
+        )
+        // Back rotation stays 0° because columns are mirrored horizontally
+        assertEquals(0, sheets[0].back!!.rotationDegrees)
+        assertEquals(0, sheets[1].back!!.rotationDegrees)
+
+        // Sheet 2 Front has remaining odd pages 17, 19
+        assertEquals(
+            listOf(17, 19, null, null, null, null, null, null),
+            sheets[1].front.cells.map { it.page?.displayPageNumber1 }
+        )
+        // Sheet 2 Back puts page 18 directly behind front cell (0,0) -> back cell (0,3)
+        assertEquals(
+            listOf(null, null, null, 18, null, null, null, null),
+            sheets[1].back!!.cells.map { it.page?.displayPageNumber1 }
+        )
+    }
+
+    @Test
+    fun sequential_19Pages_8UpSingleSided_3SheetsInOrder() {
+        val pages = makePages(19)
+        val cfg = MicroNotesConfig(
+            outputMode = MicroOutputMode.N_UP,
+            layoutMode = com.example.micronotes.model.MicroLayoutMode.SEQUENTIAL,
+            paperSize = MicroPaperSize.A4,
+            orientation = MicroOrientation.LANDSCAPE,
+            pagesPerSheet = 8,
+            useCustomGrid = false,
+            duplexMode = MicroDuplexMode.SINGLE_SIDED
+        )
+        val (sheets, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfg)
+
+        assertEquals(3, sheets.size)
+        assertEquals((1..8).toList(), sheets[0].front.cells.map { it.page?.displayPageNumber1 })
+        assertEquals((9..16).toList(), sheets[1].front.cells.map { it.page?.displayPageNumber1 })
+        assertEquals(listOf(17, 18, 19, null, null, null, null, null), sheets[2].front.cells.map { it.page?.displayPageNumber1 })
+    }
+
+    @Test
+    fun sizeAdjustPercent_scalesCellContentProportionally() {
+        val pages = makePages(4)
+        val cfg100 = MicroNotesConfig(
+            pagesPerSheet = 4,
+            useCustomGrid = false,
+            sizeAdjustPercent = 100
+        )
+        val cfg90 = cfg100.copy(sizeAdjustPercent = 90)
+        val (sheets100, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfg100)
+        val (sheets90, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfg90)
+
+        val scale100 = sheets100[0].front.cells[0].scaleFactor
+        val scale90 = sheets90[0].front.cells[0].scaleFactor
+        assertEquals(scale100 * 0.9f, scale90, 0.0005f)
+    }
 }

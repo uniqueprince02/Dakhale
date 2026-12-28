@@ -214,19 +214,8 @@ object NotificationPolicy {
     }
 
     fun parseReleaseBullets(rawNotes: String, maxBullets: Int = 4): List<String> {
-        if (rawNotes.isBlank()) return emptyList()
-        return rawNotes.lines()
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("```") }
-            .map { line ->
-                line.removePrefix("- ")
-                    .removePrefix("* ")
-                    .removePrefix("• ")
-                    .replace(Regex("^\\d+\\.\\s+"), "")
-                    .replace("**", "")
-                    .trim()
-            }
-            .filter { it.length >= 4 }
-            .take(maxBullets)
+        return com.example.service.ReleaseChangelogCatalog
+            .parseReleaseNotesToBullets(rawNotes)
+            .take(maxBullets.coerceAtLeast(0))
     }
 }

@@ -324,10 +324,37 @@ jobs:
 
           PREV_TAG="$(git describe --tags --abbrev=0 "${TAG_NAME}^" 2>/dev/null || true)"
           if [ -n "$PREV_TAG" ]; then
-            GIT_NOTES="$(git log -n 30 --pretty=format:'- %s' "${PREV_TAG}..${TAG_NAME}" || true)"
+            RAW_GIT_NOTES="$(git log -n 40 --pretty=format:'- %s' "${PREV_TAG}..${TAG_NAME}" || true)"
           else
-            GIT_NOTES="$(git log -n 15 --pretty=format:'- %s' || true)"
+            RAW_GIT_NOTES="$(git log -n 20 --pretty=format:'- %s' || true)"
           fi
+          GIT_NOTES="$(printf '%s\n' "$RAW_GIT_NOTES" | python3 -c '
+          import re, sys
+          drop_prefix = re.compile(r"^[-*]\s*(?:test|tests|chore|ci|build|docs|doc|style|refactor|revert|wip|release)(?:\([^)]*\))?!?:\s*", re.I)
+          noise = re.compile(r"(readme|changelog|prince\s+developz|github\s+(?:actions?|workflows?|repo|pages)|actionlint|unit\s+tests?|file\s+actions?\s+test|application\s*id|package_name|gradle|shortcuts\.xml|signing\s+(?:key|cert|config)|keystore|merge\s+(?:pull\s+request|branch)|bump\s+version|rebrand|branding|\.(?:md|yml|yaml|kts|toml)\b)", re.I)
+          user_prefix = re.compile(r"^[-*]\s*(feat|feature|fix|bugfix|perf|improve|improved|improvement|enhance|removed|remove)(?:\([^)]*\))?!?:\s*(.+)$", re.I)
+          out = []
+          for raw in sys.stdin.read().splitlines():
+              line = raw.strip()
+              if not line or drop_prefix.search(line) or noise.search(line):
+                  continue
+              m = user_prefix.match(line)
+              if m:
+                  kind = m.group(1).lower()
+                  msg = m.group(2).strip()
+                  if msg:
+                      msg = msg[0].upper() + msg[1:]
+                  if kind in ("feat", "feature"):
+                      line = f"- **Added:** {msg}"
+                  elif kind in ("fix", "bugfix"):
+                      line = f"- **Fixed:** {msg}"
+                  elif kind in ("remove", "removed"):
+                      line = f"- **Removed:** {msg}"
+                  else:
+                      line = f"- **Improved:** {msg}"
+              out.append(line)
+          print("\n".join(dict.fromkeys(out)))
+          ' || true)"
 
           CHANGELOG_NOTES=""
           if [ -f "CHANGELOG.md" ]; then
@@ -337,10 +364,10 @@ jobs:
           with open("CHANGELOG.md", "r", encoding="utf-8") as f:
               text = f.read()
 
-          # Match ## [X.Y.Z], ## vX.Y.Z, or fallback to ## [Latest]
+          # Match ## [X.Y.Z], ## vX.Y.Z, or any heading containing [Latest]
           patterns = [
               rf"(?ms)^##\s+\[?v?{re.escape(ver)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
-              r"(?ms)^##\s+\[?Latest\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+              r"(?ms)^##\s+[^\n]*\[Latest\][^\n]*\n(.*?)(?=^##\s+|\Z)",
           ]
           section = ""
           for pat in patterns:
@@ -361,7 +388,7 @@ jobs:
 
           NOTES="${CHANGELOG_NOTES:-$GIT_NOTES}"
           if [ -z "$NOTES" ]; then
-            NOTES="- Signed release v${VERSION_NAME} (versionCode ${VERSION_CODE})"
+            NOTES="- Feature updates, performance improvements, and bug fixes."
           fi
 
           UPDATE_IMAGE_REL=""

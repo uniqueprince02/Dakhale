@@ -172,7 +172,7 @@ object MicroNotesPdfEngine {
         runCatching {
             val allSides = sidesSubset ?: sheets.flatMap { listOfNotNull(it.front, it.back) }
             val totalSides = allSides.size.coerceAtLeast(1)
-            val useRaster = config.imageOptions.requiresRasterization
+            val useRaster = config.imageOptions.requiresRasterization || config.maxCompatibilityFile
 
             val outDoc = PDDocument()
             val openSourceDocs = mutableMapOf<String, PDDocument>()
@@ -283,7 +283,7 @@ object MicroNotesPdfEngine {
                             }
 
                             // Slides notes ruled space
-                            if (config.decorations.slidesNotesSpace && config.outputMode == MicroOutputMode.N_UP) {
+                            if (config.decorations.slidesNotesSpace && !config.isBookletEffective) {
                                 val notesX = cell.cellLeftPt + cell.cellWidthPt * 0.66f
                                 val notesW = cell.cellWidthPt * 0.31f
                                 content.setStrokingColor(0.75f, 0.75f, 0.75f)
@@ -323,9 +323,9 @@ object MicroNotesPdfEngine {
                             }
                         }
 
-                        // Cut or fold/staple marks
+                        // Cut or fold/staple marks + corner registration crosshairs
                         if (config.decorations.cutOrFoldMarks) {
-                            drawCutOrFoldMarks(content, side, config.outputMode == MicroOutputMode.BOOKLET)
+                            drawCutOrFoldMarks(content, side, config.isBookletEffective)
                         }
 
                         content.restoreGraphicsState()
@@ -436,9 +436,10 @@ object MicroNotesPdfEngine {
         bottom: Float,
         imageOptions: MicroImageOptions
     ) {
-        val dpi = if (imageOptions.sharpenTinyText) {
-            imageOptions.sharpenDpi.coerceIn(400, 600).toFloat()
-        } else 240f
+        val dpi = when {
+            imageOptions.sharpenTinyText -> imageOptions.sharpenDpi.coerceIn(400, 600).toFloat()
+            else -> 280f
+        }
         val pxPerPt = dpi / 72f
         // Bound per-cell pixel count to prevent OOM on large pages / 500-page batches
         val targetW = (targetWidthPt * pxPerPt).roundToInt().coerceIn(64, 2200)
@@ -627,6 +628,21 @@ object MicroNotesPdfEngine {
                 content.moveTo(x1, y2 - mark); content.lineTo(x1, y2); content.stroke()
                 content.moveTo(x2 - mark, y2); content.lineTo(x2, y2); content.stroke()
                 content.moveTo(x2, y2 - mark); content.lineTo(x2, y2); content.stroke()
+            }
+            // Corner registration crosshairs for exact front-to-back print alignment
+            val inset = 9f
+            val arm = 4.5f
+            val corners = listOf(
+                inset to inset,
+                (side.sheetWidthPt - inset) to inset,
+                inset to (side.sheetHeightPt - inset),
+                (side.sheetWidthPt - inset) to (side.sheetHeightPt - inset)
+            )
+            content.setStrokingColor(0.32f, 0.32f, 0.32f)
+            content.setLineWidth(0.45f)
+            for ((cx, cy) in corners) {
+                content.moveTo(cx - arm, cy); content.lineTo(cx + arm, cy); content.stroke()
+                content.moveTo(cx, cy - arm); content.lineTo(cx, cy + arm); content.stroke()
             }
         }
     }
@@ -823,23 +839,28 @@ object MicroNotesPdfEngine {
             style = Paint.Style.STROKE
             strokeWidth = 1f
         }
+        val guideBlockFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (side.isFront) Color.argb(38, 0, 150, 136) else Color.argb(38, 229, 72, 77)
+            style = Paint.Style.FILL
+        }
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(120, 24, 118, 210)
+            color = if (side.isFront) Color.argb(145, 0, 137, 123) else Color.argb(145, 220, 62, 68)
             style = Paint.Style.STROKE
-            strokeWidth = 1.2f
+            strokeWidth = 1.6f
         }
         val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(190, 30, 24, 21)
+            color = if (side.isFront) Color.argb(215, 0, 105, 92) else Color.argb(215, 185, 28, 28)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
-            textSize = 14f
+            isFakeBoldText = true
+            textSize = 22f
         }
         val smallNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.DKGRAY
             textAlign = Paint.Align.CENTER
-            textSize = (config.decorations.pageNumFontSizePt * sy).coerceAtLeast(8f)
+            textSize = (config.decorations.pageNumFontSizePt * sy).coerceAtLeast(8.5f)
         }
 
         val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -858,6 +879,10 @@ object MicroNotesPdfEngine {
             val dTop = (side.sheetHeightPt - cell.contentBottomPt - cell.contentHeightPt) * sy
             val dRight = (cell.contentLeftPt + cell.contentWidthPt) * sx
             val dBottom = (side.sheetHeightPt - cell.contentBottomPt) * sy
+
+            if (showGuides) {
+                canvas.drawRect(cLeft, cTop, cRight, cBottom, guideBlockFill)
+            }
 
             val page = cell.page
             if (page != null && !page.isBlank) {
@@ -879,13 +904,16 @@ object MicroNotesPdfEngine {
                     canvas.drawRect(dLeft, dTop, dRight, dBottom, Paint().apply { color = Color.rgb(240, 236, 232) })
                 }
 
-                // Original page number badge
+                // Crisp high-contrast original page number badge (matches reference app readability)
                 if (page.displayPageNumber1 > 0) {
-                    val bSize = 18f
+                    val minSide = min(dRight - dLeft, dBottom - dTop).coerceAtLeast(24f)
+                    val radius = (minSide * 0.19f).coerceIn(12f, 26f)
+                    labelPaint.textSize = (radius * 1.15f).coerceIn(12f, 28f)
                     val bx = (dLeft + dRight) / 2f
                     val by = (dTop + dBottom) / 2f
-                    canvas.drawCircle(bx, by, bSize * 0.72f, badgeBg)
-                    canvas.drawText(page.displayPageNumber1.toString(), bx, by + 5f, labelPaint)
+                    canvas.drawCircle(bx, by, radius, badgeBg)
+                    val textOffset = (labelPaint.descent() + labelPaint.ascent()) / 2f
+                    canvas.drawText(page.displayPageNumber1.toString(), bx, by - textOffset, labelPaint)
                 }
 
                 if (config.decorations.cellPageNumbers && page.displayPageNumber1 > 0) {
@@ -895,7 +923,7 @@ object MicroNotesPdfEngine {
                 canvas.drawRect(cLeft, cTop, cRight, cBottom, Paint().apply { color = Color.rgb(247, 245, 243) })
             }
 
-            if (config.decorations.slidesNotesSpace && config.outputMode == MicroOutputMode.N_UP) {
+            if (config.decorations.slidesNotesSpace && !config.isBookletEffective) {
                 val nx = cLeft + (cRight - cLeft) * 0.66f
                 val nr = cRight - 3f
                 var ny = cTop + 10f
@@ -913,14 +941,78 @@ object MicroNotesPdfEngine {
             }
         }
 
-        if (config.outputMode == MicroOutputMode.BOOKLET && (config.decorations.cutOrFoldMarks || showGuides)) {
+        // Corner registration crosshairs preview when cut guides enabled
+        if (config.decorations.cutOrFoldMarks && !config.isBookletEffective) {
+            val regPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(175, 70, 70, 70)
+                strokeWidth = 1.4f
+            }
+            val insetPx = 9f * sx
+            val armPx = 5.5f * sx
+            val pts = listOf(
+                insetPx to insetPx,
+                (bmpW - insetPx) to insetPx,
+                insetPx to (bmpH - insetPx),
+                (bmpW - insetPx) to (bmpH - insetPx)
+            )
+            for ((rx, ry) in pts) {
+                canvas.drawLine(rx - armPx, ry, rx + armPx, ry, regPaint)
+                canvas.drawLine(rx, ry - armPx, rx, ry + armPx, regPaint)
+            }
+        }
+
+        if (config.isBookletEffective && (config.decorations.cutOrFoldMarks || showGuides)) {
             val midX = bmpW / 2f
             canvas.drawLine(midX, 0f, midX, bmpH.toFloat(), guidePaint)
         }
 
         canvas.restore()
+
+        // Optional Measuring Ruler overlay (cm/mm ticks along top & left edges)
+        if (config.showMeasuringRuler) {
+            val rulerBg = Paint().apply { color = Color.argb(220, 245, 245, 245) }
+            val rulerLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(60, 60, 60)
+                strokeWidth = 1.1f
+            }
+            val rulerText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(40, 40, 40)
+                textSize = (bmpW * 0.019f).coerceIn(10f, 16f)
+            }
+            val band = (bmpW * 0.032f).coerceIn(16f, 26f)
+            canvas.drawRect(0f, 0f, bmpW.toFloat(), band, rulerBg)
+            canvas.drawRect(0f, 0f, band, bmpH.toFloat(), rulerBg)
+            val widthMm = side.sheetWidthPt / MM_TO_PT
+            val heightMm = side.sheetHeightPt / MM_TO_PT
+            val pxPerMmX = bmpW / widthMm.coerceAtLeast(1f)
+            val pxPerMmY = bmpH / heightMm.coerceAtLeast(1f)
+            for (mm in 0..widthMm.toInt() step 10) {
+                val x = mm * pxPerMmX
+                if (x > band) {
+                    val tick = if (mm % 50 == 0) band * 0.6f else band * 0.35f
+                    canvas.drawLine(x, band - tick, x, band, rulerLine)
+                    if (mm % 50 == 0) {
+                        canvas.drawText("${mm / 10}", x + 2f, band * 0.45f, rulerText)
+                    }
+                }
+            }
+            for (mm in 0..heightMm.toInt() step 10) {
+                val y = mm * pxPerMmY
+                if (y > band) {
+                    val tick = if (mm % 50 == 0) band * 0.6f else band * 0.35f
+                    canvas.drawLine(band - tick, y, band, y, rulerLine)
+                    if (mm % 50 == 0) {
+                        canvas.drawText("${mm / 10}", 2f, y + rulerText.textSize * 0.7f, rulerText)
+                    }
+                }
+            }
+        }
+
         return out
     }
+
+    fun renderPageThumbnail(file: File, pageIndex0: Int, extraRotDeg: Int, maxDim: Int = 360): Bitmap? =
+        renderSourceThumb(file, pageIndex0, extraRotDeg, maxDim)
 
     private fun renderSourceThumb(file: File, pageIndex0: Int, extraRotDeg: Int, maxDim: Int): Bitmap? {
         if (!file.exists()) return null

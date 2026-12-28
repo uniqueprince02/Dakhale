@@ -280,11 +280,11 @@ class DakhaleBrandingAndUpgradeTest {
 
         val entries = ReleaseChangelogCatalog.builtInEntries("1.19.0")
         assertTrue(entries.any { it.title == "Dakhale v1.19.0" })
-        assertTrue(
-            entries.any { entry ->
-                entry.highlights.any { it.contains("Paperly is now Dakhale (ದಾಖಲೆ).") }
-            }
-        )
+        val v119 = entries.first { it.title == "Dakhale v1.19.0" }
+        assertTrue(v119.highlights.any { it.startsWith("Added:") })
+        assertTrue(v119.highlights.any { it.startsWith("Improved:") })
+        assertTrue(v119.highlights.any { it.startsWith("Fixed:") })
+        assertTrue(v119.highlights.none { it.contains("Paperly is now Dakhale") })
     }
 
     @Test

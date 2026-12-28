@@ -4,6 +4,7 @@ import com.example.micronotes.model.LegibilityLevel
 import com.example.micronotes.model.MM_TO_PT
 import com.example.micronotes.model.MicroCellPlacement
 import com.example.micronotes.model.MicroDuplexMode
+import com.example.micronotes.model.MicroLayoutMode
 import com.example.micronotes.model.MicroNotesConfig
 import com.example.micronotes.model.MicroOrientation
 import com.example.micronotes.model.MicroOutputMode
@@ -110,7 +111,7 @@ object MicroNotesImpositionEngine {
         val shortMm = min(rawW, rawH)
         val longMm = max(rawW, rawH)
 
-        if (config.outputMode == MicroOutputMode.BOOKLET) {
+        if (config.isBookletEffective) {
             return Pair(longMm * MM_TO_PT, shortMm * MM_TO_PT)
         }
 
@@ -144,7 +145,7 @@ object MicroNotesImpositionEngine {
         samplePageAspect: Float,
         config: MicroNotesConfig
     ): Pair<Int, Int> {
-        if (config.outputMode == MicroOutputMode.BOOKLET) return Pair(1, 2)
+        if (config.isBookletEffective) return Pair(1, 2)
         if (config.useCustomGrid) {
             return Pair(config.customRows.coerceIn(1, 12), config.customCols.coerceIn(1, 12))
         }
@@ -365,8 +366,9 @@ object MicroNotesImpositionEngine {
         val sampleSize = firstNonBlank?.let(pageSizeLookup) ?: Pair(595.28f, 841.89f)
         val (sheetW, sheetH) = resolveSheetSizePt(config, sampleSize.first, sampleSize.second)
         val isLandscape = sheetW > sheetH
-        val isBooklet = config.outputMode == MicroOutputMode.BOOKLET
-        val isDuplex = isBooklet || config.duplexMode != MicroDuplexMode.SINGLE_SIDED
+        val isBooklet = config.isBookletEffective
+        val isSplitMode = !isBooklet && config.layoutMode == MicroLayoutMode.FRONT_BACK_SPLIT
+        val isDuplex = isBooklet || isSplitMode || config.duplexMode != MicroDuplexMode.SINGLE_SIDED
         val nPerSide = if (isBooklet) 2 else config.effectivePagesPerSide
         val (rows, cols) = chooseGrid(
             pagesPerSheet = nPerSide,
@@ -382,10 +384,17 @@ object MicroNotesImpositionEngine {
             orderCellIndices(rows, cols, config.pageOrder, config.readingDirection == MicroReadingDirection.RTL)
         }
 
-        val effectiveDuplexMode = if (isBooklet && config.duplexMode == MicroDuplexMode.SINGLE_SIDED) {
-            MicroDuplexMode.SHORT_EDGE
-        } else config.duplexMode
-        val backRot = computeBackRotationDegrees(effectiveDuplexMode, config.manualFlipEdge, isLandscape)
+        val effectiveDuplexMode = when {
+            isBooklet && config.duplexMode == MicroDuplexMode.SINGLE_SIDED -> MicroDuplexMode.SHORT_EDGE
+            isSplitMode && config.duplexMode == MicroDuplexMode.SINGLE_SIDED -> MicroDuplexMode.LONG_EDGE
+            else -> config.duplexMode
+        }
+        val backRot = if (isSplitMode) {
+            // FRONT_BACK_SPLIT mirrors columns left-to-right per row so both sides stay upright when flipped like a book.
+            0
+        } else {
+            computeBackRotationDegrees(effectiveDuplexMode, config.manualFlipEdge, isLandscape)
+        }
 
         val sheets = mutableListOf<MicroSheetPlan>()
         val originalNonBlankCount = pages.count { !it.isBlank }
@@ -436,6 +445,62 @@ object MicroNotesImpositionEngine {
                 )
                 sheets.add(MicroSheetPlan(sheetIdx, frontSide, backSide))
             }
+        } else if (isSplitMode) {
+            val workingPages = if (config.startEachDocOnFreshSheet) {
+                insertChapterPadding(pages, nPerSide * 2)
+            } else {
+                pages
+            }
+            val sheetCapacity = nPerSide * 2
+            val totalSheets = if (workingPages.isEmpty()) 0 else ceil(workingPages.size.toDouble() / sheetCapacity).toInt()
+            // Build horizontally mirrored cell order so back cell (r, cols - 1 - c) prints directly behind front (r, c).
+            val backCellOrder = cellOrder.map { (r, c) -> Pair(r, (cols - 1 - c).coerceAtLeast(0)) }
+
+            for (sheetIdx in 0 until totalSheets) {
+                val start = sheetIdx * sheetCapacity
+                val batch = workingPages.subList(start, min(start + sheetCapacity, workingPages.size))
+                val frontPages = ArrayList<MicroPageEntry?>(nPerSide)
+                val backPages = ArrayList<MicroPageEntry?>(nPerSide)
+                for (slot in 0 until nPerSide) {
+                    frontPages.add(batch.getOrNull(slot * 2))
+                    backPages.add(batch.getOrNull(slot * 2 + 1))
+                }
+                val frontSide = layoutSide(
+                    sheetIndex0 = sheetIdx,
+                    isFront = true,
+                    totalSheets = totalSheets,
+                    sheetW = sheetW,
+                    sheetH = sheetH,
+                    rows = rows,
+                    cols = cols,
+                    cellOrder = cellOrder,
+                    sidePages = frontPages,
+                    config = config,
+                    effectiveDuplex = effectiveDuplexMode,
+                    rotationDeg = 0,
+                    creepPt = 0f,
+                    pageSizeLookup = pageSizeLookup,
+                    unionCropByDoc = unionCropByDoc
+                )
+                val backSide = layoutSide(
+                    sheetIndex0 = sheetIdx,
+                    isFront = false,
+                    totalSheets = totalSheets,
+                    sheetW = sheetW,
+                    sheetH = sheetH,
+                    rows = rows,
+                    cols = cols,
+                    cellOrder = backCellOrder,
+                    sidePages = backPages,
+                    config = config,
+                    effectiveDuplex = effectiveDuplexMode,
+                    rotationDeg = 0,
+                    creepPt = 0f,
+                    pageSizeLookup = pageSizeLookup,
+                    unionCropByDoc = unionCropByDoc
+                )
+                sheets.add(MicroSheetPlan(sheetIdx, frontSide, backSide))
+            }
         } else {
             val workingPages = if (config.startEachDocOnFreshSheet) {
                 insertChapterPadding(pages, if (isDuplex) nPerSide * 2 else nPerSide)
@@ -444,9 +509,6 @@ object MicroNotesImpositionEngine {
             }
             val sideChunks = if (workingPages.isEmpty()) {
                 emptyList()
-            } else if (config.startBackSideOnNewSheet && isDuplex) {
-                // Force every side batch cleanly onto front + back pairs with optional padding
-                workingPages.chunked(nPerSide)
             } else {
                 workingPages.chunked(nPerSide)
             }
@@ -548,6 +610,7 @@ object MicroNotesImpositionEngine {
 
         val flipExplanation = when {
             isBooklet -> "Flip on short edge like a calendar/notepad, then fold in half and staple."
+            isSplitMode -> "Registered split: page 2 prints right behind page 1 (rows mirrored left-to-right). Flip left-to-right like a book page."
             effectiveDuplexMode == MicroDuplexMode.SINGLE_SIDED -> "Prints on one side of each sheet only."
             effectiveDuplexMode == MicroDuplexMode.LONG_EDGE && !isLandscape -> "Turn the sheet over like a book page (long edge)."
             effectiveDuplexMode == MicroDuplexMode.LONG_EDGE && isLandscape -> "Back side auto-rotated 180° so it reads upright when flipped like a book."
@@ -628,9 +691,11 @@ object MicroNotesImpositionEngine {
         val cellW = availW / cols
         val cellH = availH / rows
 
-        val notesReserveW = if (config.decorations.slidesNotesSpace && config.outputMode == MicroOutputMode.N_UP) {
+        val notesReserveW = if (config.decorations.slidesNotesSpace && !config.isBookletEffective) {
             cellW * 0.36f
         } else 0f
+
+        val sizeFactor = (config.sizeAdjustPercent.coerceIn(50, 100) / 100f)
 
         val cells = ArrayList<MicroCellPlacement>(cellOrder.size)
         cellOrder.forEachIndexed { idx, (r, c) ->
@@ -644,7 +709,7 @@ object MicroNotesImpositionEngine {
             val innerH = (cellH - pageLabelReservePt).coerceAtLeast(4f)
             val innerBottom = cellBottom + pageLabelReservePt
 
-            val creepShift = if (config.outputMode == MicroOutputMode.BOOKLET && creepPt > 0f) {
+            val creepShift = if (config.isBookletEffective && creepPt > 0f) {
                 if (c == 0) -creepPt else creepPt
             } else 0f
 
@@ -683,10 +748,11 @@ object MicroNotesImpositionEngine {
 
                 val croppedW = (srcW * crop.width).coerceAtLeast(1f)
                 val croppedH = (srcH * crop.height).coerceAtLeast(1f)
-                val scale = when (config.scaleMode) {
+                val baseScale = when (config.scaleMode) {
                     MicroScaleMode.FILL -> max(innerW / croppedW, innerH / croppedH)
                     MicroScaleMode.FIT, MicroScaleMode.SMART_CROP -> min(innerW / croppedW, innerH / croppedH)
                 }
+                val scale = baseScale * sizeFactor
                 val drawnW = croppedW * scale
                 val drawnH = croppedH * scale
                 val contentLeft = cellLeft + (innerW - drawnW) / 2f + creepShift
@@ -713,6 +779,12 @@ object MicroNotesImpositionEngine {
             }
         }
 
+        val finalCells = if (!isFront && !config.isBookletEffective && config.layoutMode == MicroLayoutMode.FRONT_BACK_SPLIT) {
+            cells.sortedWith(compareBy({ it.row }, { it.col }))
+        } else {
+            cells
+        }
+
         val sideWord = if (isFront) "Front" else "Back"
         val headerText = "Sheet ${sheetIndex0 + 1} of $totalSheets - $sideWord"
         val offX = (if (isFront) config.frontOffsetXmm else config.backOffsetXmm) * MM_TO_PT
@@ -731,7 +803,7 @@ object MicroNotesImpositionEngine {
             offsetXPt = offX,
             offsetYPt = offY,
             headerText = headerText,
-            cells = cells
+            cells = finalCells
         )
     }
 
@@ -773,16 +845,21 @@ object MicroNotesImpositionEngine {
         isBlank = true
     )
 
-    fun buildDefaultOutputName(firstDocName: String?, config: MicroNotesConfig): String {
+    fun buildDefaultOutputName(
+        firstDocName: String?,
+        config: MicroNotesConfig,
+        partSuffix: String? = null
+    ): String {
         val base = firstDocName
             ?.substringBeforeLast('.')
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: "Dakhale"
-        val suffix = if (config.outputMode == MicroOutputMode.BOOKLET) {
-            "booklet"
-        } else {
-            "micro notes ${config.effectivePagesPerSide}up"
+        val suffix = when {
+            !partSuffix.isNullOrBlank() -> "micro notes ${config.effectivePagesPerSide}up $partSuffix"
+            config.isBookletEffective -> "booklet"
+            config.layoutMode == MicroLayoutMode.FRONT_BACK_SPLIT -> "micro notes ${config.effectivePagesPerSide}up split"
+            else -> "micro notes ${config.effectivePagesPerSide}up"
         }
         return "$base - $suffix.pdf"
     }

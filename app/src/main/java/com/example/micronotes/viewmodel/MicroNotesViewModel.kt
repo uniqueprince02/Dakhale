@@ -11,17 +11,21 @@ import com.example.micronotes.engine.MicroNotesPdfEngine
 import com.example.micronotes.engine.MicroNotesPrintHelper
 import com.example.micronotes.model.BuiltInMicroPresets
 import com.example.micronotes.model.MicroDuplexMode
+import com.example.micronotes.model.MicroLayoutMode
 import com.example.micronotes.model.MicroNotesConfig
 import com.example.micronotes.model.MicroOutputMode
 import com.example.micronotes.model.MicroPageEntry
 import com.example.micronotes.model.MicroPreset
 import com.example.micronotes.model.MicroScaleMode
+import com.example.micronotes.model.MicroScreenStage
 import com.example.micronotes.model.MicroSheetPlan
 import com.example.micronotes.model.MicroSourceDoc
 import com.example.micronotes.model.MicroStats
 import com.example.micronotes.model.NormalizedRect
 import com.example.micronotes.model.PrinterCalibrationProfile
+import com.example.model.PdfPageSize
 import com.example.service.PdfSecurityEngine
+import com.example.service.PdfService
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -46,9 +50,14 @@ data class MicroPasswordPrompt(
 )
 
 data class MicroNotesUiState(
-    val currentStep: Int = 0, // 0=Pages, 1=Layout, 2=Sides, 3=Output
+    val stage: MicroScreenStage = MicroScreenStage.ENTRY,
+    val currentStep: Int = 0, // kept for backward compatibility
     val sources: List<MicroSourceDoc> = emptyList(),
     val pages: List<MicroPageEntry> = emptyList(),
+    val totalSourcePages: Int = 0,
+    val pageThumbnails: Map<String, Bitmap> = emptyMap(),
+    val thumbsLoadedCount: Int = 0,
+    val thumbsTotalCount: Int = 0,
     val config: MicroNotesConfig = MicroNotesConfig(),
     val sheets: List<MicroSheetPlan> = emptyList(),
     val stats: MicroStats? = null,
@@ -90,22 +99,45 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
     }
     private val unionCropByDoc = mutableMapOf<String, NormalizedRect>()
     private val smartCropDoneKeys = mutableSetOf<String>()
+    private val pdfService = PdfService(com.example.service.OcrService())
+    private val gridThumbCache = object : LinkedHashMap<String, Bitmap>(48, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
+            if (size > 90) {
+                eldest?.value?.let { if (!it.isRecycled) it.recycle() }
+                return true
+            }
+            return false
+        }
+    }
     private var previewJob: Job? = null
     private var exportJob: Job? = null
     private var cropJob: Job? = null
+    private var gridThumbJob: Job? = null
 
     private val _uiState = MutableStateFlow(
-        MicroNotesUiState(
-            config = storage.loadLastConfig(),
-            userPresets = storage.loadUserPresets(),
-            printerProfiles = storage.loadPrinterProfiles(),
-            costPerSheet = storage.loadCostPerSheet()
-        )
+        storage.loadLastConfig().let { savedCfg ->
+            MicroNotesUiState(
+                config = savedCfg,
+                showGuides = savedCfg.showGuideBlocks,
+                userPresets = storage.loadUserPresets(),
+                printerProfiles = storage.loadPrinterProfiles(),
+                costPerSheet = storage.loadCostPerSheet()
+            )
+        }
     )
     val uiState: StateFlow<MicroNotesUiState> = _uiState.asStateFlow()
 
     val allPresets: List<MicroPreset>
         get() = BuiltInMicroPresets.all + _uiState.value.userPresets
+
+    fun setStage(stage: MicroScreenStage) {
+        _uiState.update { it.copy(stage = stage) }
+        if (stage == MicroScreenStage.PAGES) {
+            ensureGridThumbnailsLoaded()
+        } else if (stage == MicroScreenStage.STUDIO) {
+            renderSelectedPreview()
+        }
+    }
 
     fun setStep(step: Int) {
         _uiState.update { it.copy(currentStep = step.coerceIn(0, 3)) }
@@ -156,10 +188,20 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
                 pushUndo(_uiState.value.pages)
                 val updatedSources = if (replaceExisting) listOf(doc) else _uiState.value.sources + doc
                 val updatedPages = if (replaceExisting) newEntries else _uiState.value.pages + newEntries
+                val totalSourceCount = updatedSources.sumOf { it.pageCount }
+                val nextStage = if (replaceExisting && _uiState.value.stage == MicroScreenStage.ENTRY) {
+                    MicroScreenStage.STUDIO
+                } else if (_uiState.value.stage == MicroScreenStage.ENTRY) {
+                    MicroScreenStage.PAGES
+                } else {
+                    _uiState.value.stage
+                }
                 _uiState.update {
                     it.copy(
+                        stage = nextStage,
                         sources = updatedSources,
                         pages = updatedPages,
+                        totalSourcePages = totalSourceCount,
                         selectedSheetIndex = 0,
                         showBackSide = false,
                         isBusy = false,
@@ -168,6 +210,9 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 recomputePlanAndPreview()
+                if (nextStage == MicroScreenStage.PAGES) {
+                    ensureGridThumbnailsLoaded()
+                }
                 if (_uiState.value.config.scaleMode == MicroScaleMode.SMART_CROP || _uiState.value.config.removeBlankPagesAuto) {
                     runSmartCropAndBlankScan()
                 }
@@ -224,6 +269,111 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+    }
+
+    fun addImagesAsPdf(uris: List<Uri>, replaceExisting: Boolean = false) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    progressDone = 0,
+                    progressTotal = uris.size,
+                    progressText = "Preparing ${uris.size} photo${if (uris.size == 1) "" else "s"}…"
+                )
+            }
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val imgDir = File(app.cacheDir, "micro_notes_images").apply { mkdirs() }
+                    val tempImages = uris.mapIndexed { idx, uri ->
+                        val f = File(imgDir, "img_${System.currentTimeMillis()}_$idx.jpg")
+                        app.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(f).use { output -> input.copyTo(output) }
+                        } ?: error("Cannot read photo ${idx + 1}.")
+                        f
+                    }
+                    val pdfDir = File(app.cacheDir, "micro_notes_imports").apply { mkdirs() }
+                    val outPdf = File(pdfDir, "Photos_${System.currentTimeMillis()}.pdf")
+                    pdfService.imagesToPdf(
+                        imageFiles = tempImages,
+                        outputFile = outPdf,
+                        pageSize = PdfPageSize.A4,
+                        marginPt = 18f,
+                        landscape = false,
+                        applyPaperlyWatermark = false,
+                        onProgress = { done, total ->
+                            _uiState.update { it.copy(progressDone = done, progressTotal = total, progressText = "Converting photo $done of $total…") }
+                        }
+                    )
+                    tempImages.forEach { runCatching { it.delete() } }
+                    outPdf
+                }
+            }
+            res.onSuccess { pdfFile ->
+                addSourceFromPath(
+                    filePath = pdfFile.absolutePath,
+                    displayName = "Imported Photos (${uris.size})",
+                    replaceExisting = replaceExisting
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, progressText = "", lastError = err.message ?: "Could not import photos.")
+                }
+            }
+        }
+    }
+
+    fun ensureGridThumbnailsLoaded() {
+        val state = _uiState.value
+        if (state.pages.isEmpty()) return
+        val byId = state.sources.associateBy { it.id }
+        val toLoad = state.pages.filter { !it.isBlank && gridThumbCache["${it.sourceDocId}:${it.originalPageIndex0}:${it.extraRotationDeg}"] == null }
+        val total = state.pages.count { !it.isBlank }
+        if (toLoad.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    pageThumbnails = gridThumbCache.toMap(),
+                    thumbsLoadedCount = total,
+                    thumbsTotalCount = total
+                )
+            }
+            return
+        }
+        gridThumbJob?.cancel()
+        gridThumbJob = viewModelScope.launch {
+            var loaded = total - toLoad.size
+            _uiState.update { it.copy(thumbsLoadedCount = loaded, thumbsTotalCount = total, pageThumbnails = gridThumbCache.toMap()) }
+            for (entry in toLoad) {
+                val src = byId[entry.sourceDocId] ?: continue
+                val key = "${entry.sourceDocId}:${entry.originalPageIndex0}:${entry.extraRotationDeg}"
+                val bmp = withContext(Dispatchers.IO) {
+                    MicroNotesPdfEngine.renderPageThumbnail(
+                        File(src.filePath),
+                        entry.originalPageIndex0,
+                        entry.extraRotationDeg,
+                        maxDim = 360
+                    )
+                }
+                if (bmp != null) {
+                    gridThumbCache[key] = bmp
+                }
+                loaded++
+                if (loaded % 2 == 0 || loaded == total) {
+                    _uiState.update {
+                        it.copy(
+                            pageThumbnails = gridThumbCache.toMap(),
+                            thumbsLoadedCount = loaded,
+                            thumbsTotalCount = total
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateStageAfterImport(stage: MicroScreenStage) {
+        _uiState.update { it.copy(stage = stage) }
     }
 
     fun submitPassword(password: String) {
@@ -315,6 +465,7 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         cur[index] = target.copy(extraRotationDeg = (target.extraRotationDeg + 90) % 360)
         _uiState.update { it.copy(pages = cur) }
         recomputePlanAndPreview()
+        ensureGridThumbnailsLoaded()
     }
 
     fun duplicatePage(index: Int) {
@@ -479,7 +630,40 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleGuides() {
-        _uiState.update { it.copy(showGuides = !it.showGuides) }
+        val next = !_uiState.value.showGuides
+        val cfg = _uiState.value.config.copy(showGuideBlocks = next)
+        storage.saveLastConfig(cfg)
+        _uiState.update { it.copy(showGuides = next, config = cfg) }
+        renderSelectedPreview()
+    }
+
+    fun toggleMeasuringRuler() {
+        updateConfig { it.copy(showMeasuringRuler = !it.showMeasuringRuler) }
+    }
+
+    fun setLayoutMode(mode: MicroLayoutMode) {
+        updateConfig {
+            it.copy(
+                layoutMode = mode,
+                outputMode = if (mode == MicroLayoutMode.BOOKLET) MicroOutputMode.BOOKLET else MicroOutputMode.N_UP
+            )
+        }
+        _uiState.update { it.copy(selectedSheetIndex = 0, showBackSide = false) }
+    }
+
+    fun setSizeAdjustPercent(percent: Int) {
+        updateConfig { it.copy(sizeAdjustPercent = percent.coerceIn(50, 100)) }
+    }
+
+    fun setMaxCompatibilityFile(enabled: Boolean) {
+        updateConfig { it.copy(maxCompatibilityFile = enabled) }
+    }
+
+    fun setPreviewSide(showBack: Boolean) {
+        val sheet = _uiState.value.sheets.getOrNull(_uiState.value.selectedSheetIndex) ?: return
+        if (showBack && sheet.back == null) return
+        if (_uiState.value.showBackSide == showBack) return
+        _uiState.update { it.copy(showBackSide = showBack) }
         renderSelectedPreview()
     }
 
@@ -635,6 +819,64 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun exportFrontBackSplitPart(
+        frontsPart: Boolean,
+        onReady: (File, String) -> Unit
+    ) {
+        val state = _uiState.value
+        if (state.sheets.isEmpty()) {
+            _uiState.update { it.copy(lastError = "Add a PDF first.") }
+            return
+        }
+        val sides = if (frontsPart) {
+            state.sheets.map { it.front }
+        } else {
+            state.sheets.mapNotNull { it.back }.filter { side ->
+                side.cells.any { it.page != null && !it.page.isBlank }
+            }
+        }
+        if (sides.isEmpty()) {
+            _uiState.update { it.copy(lastError = "No back-side pages to export.") }
+            return
+        }
+        val partLabel = if (frontsPart) "FRONT" else "BACK"
+        val fileName = MicroNotesImpositionEngine.buildDefaultOutputName(
+            state.sources.firstOrNull()?.displayName,
+            state.config,
+            partSuffix = partLabel
+        )
+        exportJob?.cancel()
+        exportJob = viewModelScope.launch {
+            val outDir = File(getApplication<Application>().cacheDir, "micro_notes_exports").apply { mkdirs() }
+            val outFile = File(outDir, "${System.currentTimeMillis()}_$fileName")
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    progressDone = 0,
+                    progressTotal = sides.size,
+                    progressText = "Exporting ${partLabel.lowercase()} sheets…"
+                )
+            }
+            val res = MicroNotesPdfEngine.generateImposedPdf(
+                sources = state.sources,
+                sheets = state.sheets,
+                config = state.config,
+                outputFile = outFile,
+                sidesSubset = sides,
+                onProgress = { done, total, msg ->
+                    _uiState.update { it.copy(progressDone = done, progressTotal = total, progressText = msg) }
+                }
+            )
+            _uiState.update { it.copy(isBusy = false, progressText = "") }
+            res.onSuccess { onReady(it, fileName) }
+                .onFailure { err ->
+                    if (err !is CancellationException) {
+                        _uiState.update { it.copy(lastError = err.message ?: "Export failed.") }
+                    }
+                }
+        }
+    }
+
     fun exportManualDuplexPart(
         frontsPart: Boolean,
         onReady: (File, String) -> Unit
@@ -722,7 +964,10 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         previewJob?.cancel()
         exportJob?.cancel()
         cropJob?.cancel()
+        gridThumbJob?.cancel()
         thumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
         thumbCache.clear()
+        gridThumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
+        gridThumbCache.clear()
     }
 }

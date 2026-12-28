@@ -110,22 +110,49 @@ object NotificationContentCatalog {
 
         val fallbackBullets = NotificationPolicy.parseReleaseBullets(fallbackReleaseNotes, maxBullets = 6)
         val items = if (fallbackBullets.isNotEmpty()) {
-            fallbackBullets.map { WhatsNewSheetItem("sparkle", it, null) }
+            fallbackBullets.map { text ->
+                WhatsNewSheetItem(iconKeyForHighlight(text), text, null)
+            }
         } else {
-            listOf(
-                WhatsNewSheetItem(
-                    iconKey = "sparkle",
-                    text = "Bug fixes, stability improvements, and smoother offline document handling.",
-                    deepLink = NotificationDeepLink.HOME
+            val builtIn = com.example.service.ReleaseChangelogCatalog
+                .builtInEntries(cleanName)
+                .firstOrNull {
+                    it.versionName.equals(cleanName, ignoreCase = true)
+                }?.highlights.orEmpty()
+            if (builtIn.isNotEmpty() && !cleanName.equals("1.18.2", ignoreCase = true)) {
+                builtIn.take(6).map { text ->
+                    WhatsNewSheetItem(iconKeyForHighlight(text), text, null)
+                }
+            } else {
+                listOf(
+                    WhatsNewSheetItem(
+                        iconKey = "fix",
+                        text = "Bug fixes, stability improvements, and smoother offline document handling.",
+                        deepLink = NotificationDeepLink.HOME
+                    )
                 )
-            )
+            }
         }
         return WhatsNewSheetContent(
             versionCode = versionCode,
             versionName = cleanName,
-            title = "What's new in v$cleanName",
+            title = "New features, improvements & fixes",
             items = items
         )
+    }
+
+    private fun iconKeyForHighlight(text: String): String {
+        val lower = text.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("micro notes") || lower.contains("micronotes") || lower.contains("print") || lower.contains("booklet") || lower.contains("duplex") -> "print"
+            lower.contains("coffee") || lower.contains("upi") -> "upi"
+            lower.startsWith("fixed:") || lower.contains("bug fix") -> "fix"
+            lower.startsWith("removed:") -> "remove"
+            lower.startsWith("improved:") -> "improve"
+            lower.contains("password") || lower.contains("protect") || lower.contains("unlock") -> "unlock"
+            lower.contains("scan") -> "scanner"
+            else -> "sparkle"
+        }
     }
 
     fun loadFeatureTips(context: Context): List<FeatureTipRecord> {

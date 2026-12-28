@@ -1474,50 +1474,115 @@ object ReleaseChangelogCatalog {
                 versionName = cleanInstalled,
                 title = "Dakhale v$cleanInstalled",
                 highlights = listOf(
-                    "Micro Notes Print Maker: turn any PDF (or multiple combined PDFs) into 1–36 pages-per-sheet printable sheets with smart margin crop, live legibility gauge, and ink-saver/sharpened tiny-print options.",
-                    "Double-sided (duplex) & pocket booklet layouts: exact long/short-edge back-side 180° rotation rules, mirrored binding margins, manual duplex 2-part export, duplex calibration test page & printer profiles, and saddle-stitch booklets with creep shift.",
-                    "Optional In-App Buy Me a Coffee (UPI) support sheet in Settings with UPI ID copy and QR code.",
-                    "PDF Protect & Unlock fixed and hardened: supports full-length AES-256 passwords up to 127 bytes (including spaces, accents, Kannada, and emoji) with live match checks, random owner passwords when separate owner mode is off, edge-space warnings, alternate legacy encodings, and post-save verification.",
-                    "Clearer PDF error messages (incorrect password, unsupported encryption, damaged file, low memory with retry, and security provider checks) plus a Retry option on protect failure.",
-                    "DOCX to PDF preserves original fonts, colors, sizes, images, underlines, positions, and exact page counts unchanged.",
-                    "Winter Home card effects refined with rarer polar bear visits, randomized live ice hockey games, smooth skating lines, and an on/off toggle in Theme settings.",
-                    "App startup stability fixes alongside refined Dakhale icons, pixel-art festival celebrations, Google Scan Engine pass-through, and double-tap PDF smart zoom."
+                    "Added: Simplified MicroNotes Print Maker with Import PDF/Photos, visual page grid, 1–36 pages per sheet, and Size adjuster slider.",
+                    "Added: Front & back split mirrored printing (separate Front & Back PDFs), Measuring ruler, Guide blocks, Smart margin crop, and pocket booklets.",
+                    "Added: Optional Buy Me a Coffee (UPI) support sheet in Settings with UPI ID copy and QR code.",
+                    "Improved: PDF Protect & Unlock now supports full AES-256 passwords (including spaces, Kannada, and emoji) with live match checks and clearer error messages.",
+                    "Improved: DOCX to PDF preserves original fonts, colors, sizes, images, underlines, positions, and exact page counts.",
+                    "Fixed: Winter Home card animations, Maximum-compatibility printing for older machines, and app startup stability."
                 )
             )
         }
         return entries
     }
 
-    fun parseReleaseNotesToBullets(rawBody: String): List<String> {
-        if (rawBody.isBlank()) return emptyList()
-        val cleanedLines = mutableListOf<String>()
-        rawBody.lineSequence().forEach { rawLine ->
-            var line = rawLine.trim()
-            if (line.isBlank()) return@forEach
-            if (line.startsWith("---")) return@forEach
-            if (line.startsWith("![") ||
-                line.startsWith("<img", ignoreCase = true) ||
-                line.startsWith("<p", ignoreCase = true) ||
-                line.startsWith("</p>", ignoreCase = true) ||
-                line.startsWith("<div", ignoreCase = true) ||
-                line.startsWith("</div>", ignoreCase = true)
-            ) return@forEach
-            // Skip SHA/APK checksum noise lines unless informative
-            if (line.startsWith("sha256:", ignoreCase = true)) return@forEach
-            // Strip markdown heading prefixes and bullet markers
-            line = line.replace(Regex("""^#{1,6}\s*"""), "")
-            line = line.replace(Regex("""^[-*•+]\s+"""), "")
-            line = line.replace(Regex("""^\d+\.\s+"""), "")
-            // Clean inline markdown (**bold**, `code`)
-            line = line.replace(Regex("""\*\*(.+?)\*\*"""), "$1")
-            line = line.replace(Regex("""__(.+?)__"""), "$1")
-            line = line.replace("`", "")
-            line = line.trim()
-            if (line.length >= 3) {
-                cleanedLines += line
+    private val repoNoisePatterns: List<Regex> = listOf(
+        Regex("""\breadme(?:\.md)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bchangelog(?:\.md)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bprince\s+developz\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bgithub\s+(?:actions?|workflows?|repo(?:sitory)?|pages?)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bactionlint\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bci\s*/?\s*cd\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:unit|instrumentation|robolectric|file\s+actions?)\s+tests?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bapplication\s*id\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bpackage_name\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:build|settings)\.gradle(?:\.kts)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bshortcuts\.xml\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsigning\s+(?:key|cert|config)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bkeystore\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmerge\s+(?:pull\s+request|branch|remote)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbump(?:ed|ing)?\s+(?:version|deps?|dependencies)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\brebrand(?:ed|ing)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbranding\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:update|edit|modify|add|fix)\s+(?:readme|docs|changelog|license|gitignore|workflow|workflows|github|actions?)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\.(?:md|yml|yaml|kts|toml)\b""", RegexOption.IGNORE_CASE),
+        Regex("""^version\s*code\s*:""", RegexOption.IGNORE_CASE),
+        Regex("""^apk\s+sha-?256\s*:""", RegexOption.IGNORE_CASE),
+        Regex("""^signing\s+cert\s+sha-?256\s*:""", RegexOption.IGNORE_CASE),
+        Regex("""^sha-?256\s*:""", RegexOption.IGNORE_CASE),
+        Regex("""^release\s+v?[\d.]+\s+published\s+on\s+github\.?$""", RegexOption.IGNORE_CASE),
+        Regex("""^what'?s\s+new(?:\s+in\b.*)?$""", RegexOption.IGNORE_CASE),
+        Regex("""^changelog(?:\s*[—-].*)?$""", RegexOption.IGNORE_CASE),
+        Regex("""^release\s+notes(?:\s*[—-].*)?$""", RegexOption.IGNORE_CASE),
+        Regex("""^highlights:?$""", RegexOption.IGNORE_CASE),
+        Regex("""^note:\s*this\s+is\s+the\s+first\s+release\s+signed\b""", RegexOption.IGNORE_CASE)
+    )
+
+    private val dropCommitPrefixRegex = Regex(
+        """^(?:test|tests|chore|ci|build|docs|doc|style|refactor|revert|wip|release)(?:\([^)]*\))?!?:\s*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val userCommitPrefixRegex = Regex(
+        """^(feat|feature|fix|bugfix|perf|improve|improved|improvement|enhance|removed|remove)(?:\([^)]*\))?!?:\s*(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun formatUserFacingHighlight(rawLine: String): String? {
+        var line = rawLine.trim()
+        if (line.isBlank()) return null
+        if (line.startsWith("---") || line.startsWith("```") || line.startsWith(">")) return null
+        if (line.startsWith("![") ||
+            line.startsWith("<img", ignoreCase = true) ||
+            line.startsWith("<p", ignoreCase = true) ||
+            line.startsWith("</p>", ignoreCase = true) ||
+            line.startsWith("<div", ignoreCase = true) ||
+            line.startsWith("</div>", ignoreCase = true)
+        ) return null
+
+        // Strip markdown heading prefixes and bullet markers
+        line = line.replace(Regex("""^#{1,6}\s*"""), "")
+        line = line.replace(Regex("""^[-*•+]\s+"""), "")
+        line = line.replace(Regex("""^\d+\.\s+"""), "")
+        // Clean inline markdown (**bold**, __bold__, `code`)
+        line = line.replace(Regex("""\*\*(.+?)\*\*"""), "$1")
+        line = line.replace(Regex("""__(.+?)__"""), "$1")
+        line = line.replace("`", "")
+        line = line.trim()
+        if (line.length < 4) return null
+
+        // Drop non-user-facing conventional commit lines (test, chore, ci, docs, refactor, etc.)
+        if (dropCommitPrefixRegex.containsMatchIn(line)) return null
+
+        // Drop any GitHub repo / README / branding / workflow / CI / test noise
+        if (repoNoisePatterns.any { it.containsMatchIn(line) }) return null
+
+        // Turn user-facing conventional commits into readable notes
+        userCommitPrefixRegex.matchEntire(line)?.let { match ->
+            val kind = match.groupValues[1].lowercase()
+            val message = match.groupValues[2].trim().replaceFirstChar { it.uppercase() }
+            line = when (kind) {
+                "feat", "feature" -> "Added: $message"
+                "fix", "bugfix" -> "Fixed: $message"
+                "perf", "improve", "improved", "improvement", "enhance" -> "Improved: $message"
+                "remove", "removed" -> "Removed: $message"
+                else -> message
             }
         }
-        return cleanedLines.distinct()
+
+        // Capitalize first letter if lowercase
+        if (line.first().isLowerCase()) {
+            line = line.replaceFirstChar { it.uppercase() }
+        }
+        return line.takeIf { it.length >= 4 }
+    }
+
+    fun parseReleaseNotesToBullets(rawBody: String): List<String> {
+        if (rawBody.isBlank()) return emptyList()
+        return rawBody.lineSequence()
+            .mapNotNull { formatUserFacingHighlight(it) }
+            .distinct()
+            .toList()
     }
 
     fun parseGithubReleasesArrayJson(rawArrayJson: String): List<ReleaseChangelogEntry> {
@@ -1542,7 +1607,9 @@ object ReleaseChangelogCatalog {
                 title = name.ifBlank { "Dakhale v$version" },
                 releaseDate = publishedAt.substringBefore('T'),
                 releaseUrl = htmlUrl,
-                highlights = bullets.ifEmpty { listOf("Release v$version published on GitHub.") }
+                highlights = bullets.ifEmpty {
+                    listOf("Feature updates, performance improvements, and bug fixes.")
+                }
             )
         }
         return out
@@ -1578,7 +1645,9 @@ object ReleaseChangelogCatalog {
                 title = titleText.ifBlank { "Dakhale v$version" },
                 releaseDate = updatedText.substringBefore('T'),
                 releaseUrl = linkUrl,
-                highlights = bullets.ifEmpty { listOf("Release v$version published on GitHub.") }
+                highlights = bullets.ifEmpty {
+                    listOf("Feature updates, performance improvements, and bug fixes.")
+                }
             )
         }
         return out
@@ -1622,7 +1691,12 @@ object ReleaseChangelogCatalog {
             val key = normalizeVersion(entry.versionName)
             if (key.isBlank() || !isAtLeastMinVersion(key, MIN_TRACKED_VERSION)) return@forEach
             val existing = byVersion[key]
-            val mergedHighlights = entry.highlights.ifEmpty { existing?.highlights.orEmpty() }
+            val cleanedRemote = parseReleaseNotesToBullets(entry.highlights.joinToString("\n"))
+            val mergedHighlights = when {
+                existing != null && cleanedRemote.size <= 1 -> existing.highlights
+                cleanedRemote.isNotEmpty() -> cleanedRemote
+                else -> existing?.highlights.orEmpty()
+            }
             byVersion[key] = entry.copy(
                 versionName = key,
                 title = entry.title.ifBlank { existing?.title ?: "Dakhale v$key" },
@@ -1637,12 +1711,13 @@ object ReleaseChangelogCatalog {
             val key = normalizeVersion(availableUpdate.versionName)
             if (key.isNotBlank() && isAtLeastMinVersion(key, MIN_TRACKED_VERSION)) {
                 val existing = byVersion[key]
+                val cleanedAvail = parseReleaseNotesToBullets(availableUpdate.highlights.joinToString("\n"))
                 byVersion[key] = ReleaseChangelogEntry(
                     versionName = key,
                     title = availableUpdate.title.ifBlank { existing?.title ?: "Dakhale v$key" },
                     releaseDate = availableUpdate.releaseDate.ifBlank { existing?.releaseDate.orEmpty() },
                     releaseUrl = availableUpdate.releaseUrl.ifBlank { existing?.releaseUrl.orEmpty() },
-                    highlights = availableUpdate.highlights.ifEmpty { existing?.highlights.orEmpty() },
+                    highlights = cleanedAvail.ifEmpty { existing?.highlights.orEmpty() },
                     isAvailableUpdate = compareSemver(key, cleanInstalled) > 0
                 )
             }

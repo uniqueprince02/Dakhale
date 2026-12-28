@@ -313,7 +313,6 @@ class UpdateCheckerServiceTest {
         val bullets = com.example.service.ReleaseChangelogCatalog.parseReleaseNotesToBullets(rawBody)
         assertEquals(
             listOf(
-                "What's New in Paperly v1.19.0",
                 "High-fidelity PDF to DOCX conversion",
                 "Draggable and rotatable DOCX text boxes"
             ),
@@ -332,6 +331,36 @@ class UpdateCheckerServiceTest {
         assertEquals(
             "https://github.com/uniqueprince02/Dhaari",
             com.example.util.SupportConstants.ADMIN_OTHER_APPS[1].githubUrl
+        )
+    }
+
+    @Test
+    fun parseReleaseNotesToBullets_filtersOutRepoReadmeTestAndBrandingCommits() {
+        val noisyGitReleaseBody = """
+            ## What's New in Dakhale v2.1.20
+            - test(service): add MICRO_NOTES_PRINT to file actions test
+            - refactor: update application ID and branding to Dakhale
+            - feat(micronotes): add Micro Notes Print Maker and duplex layouts
+            - fix(pdf): prevent crash when unlocking encrypted files
+            - perf(scanner): faster edge detection on large photos
+            - removed(settings): drop deprecated toggle
+            - Update PRINCE DEVELOPZ section in README
+            - Update README.md
+            - ci(actions): fix actionlint warning in release.yml
+            - Version Code: 1048
+            - APK SHA-256: abc123
+            - Signing Cert SHA-256: def456
+        """.trimIndent()
+
+        val cleaned = com.example.service.ReleaseChangelogCatalog.parseReleaseNotesToBullets(noisyGitReleaseBody)
+        assertEquals(
+            listOf(
+                "Added: Add Micro Notes Print Maker and duplex layouts",
+                "Fixed: Prevent crash when unlocking encrypted files",
+                "Improved: Faster edge detection on large photos",
+                "Removed: Drop deprecated toggle"
+            ),
+            cleaned
         )
     }
 }

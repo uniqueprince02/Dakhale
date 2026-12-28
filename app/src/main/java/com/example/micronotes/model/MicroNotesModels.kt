@@ -70,6 +70,19 @@ enum class MicroOutputMode(val label: String) {
 }
 
 @Serializable
+enum class MicroLayoutMode(val label: String) {
+    SEQUENTIAL("Sequential"),
+    FRONT_BACK_SPLIT("Front & back split"),
+    BOOKLET("Booklet")
+}
+
+enum class MicroScreenStage {
+    ENTRY,
+    PAGES,
+    STUDIO
+}
+
+@Serializable
 enum class LegibilityLevel {
     GREEN,
     YELLOW,
@@ -89,7 +102,7 @@ data class MicroMargins(
 @Serializable
 data class MicroDecorationOptions(
     val thinBorder: Boolean = true,
-    val cutOrFoldMarks: Boolean = false,
+    val cutOrFoldMarks: Boolean = true,
     val cellPageNumbers: Boolean = true,
     val headerLine: Boolean = false,
     val headerFontSizePt: Float = 7f,
@@ -114,6 +127,11 @@ data class MicroImageOptions(
 @Serializable
 data class MicroNotesConfig(
     val outputMode: MicroOutputMode = MicroOutputMode.N_UP,
+    val layoutMode: MicroLayoutMode = MicroLayoutMode.SEQUENTIAL,
+    val sizeAdjustPercent: Int = 90,
+    val showMeasuringRuler: Boolean = false,
+    val showGuideBlocks: Boolean = false,
+    val maxCompatibilityFile: Boolean = false,
     val paperSize: MicroPaperSize = MicroPaperSize.A4,
     val customPaperWidthMm: Float = 210f,
     val customPaperHeightMm: Float = 297f,
@@ -143,9 +161,12 @@ data class MicroNotesConfig(
     val activePresetId: String = "micro_8up",
     val activePrinterProfileName: String = "Default"
 ) {
+    val isBookletEffective: Boolean
+        get() = layoutMode == MicroLayoutMode.BOOKLET || outputMode == MicroOutputMode.BOOKLET
+
     val effectivePagesPerSide: Int
         get() = when {
-            outputMode == MicroOutputMode.BOOKLET -> 2
+            isBookletEffective -> 2
             useCustomGrid -> (customRows.coerceAtLeast(1) * customCols.coerceAtLeast(1))
             else -> pagesPerSheet.coerceAtLeast(1)
         }
@@ -274,6 +295,7 @@ object BuiltInMicroPresets {
             subtitle = "A4 landscape saddle-stitch booklet",
             config = MicroNotesConfig(
                 outputMode = MicroOutputMode.BOOKLET,
+                layoutMode = MicroLayoutMode.BOOKLET,
                 paperSize = MicroPaperSize.A4,
                 orientation = MicroOrientation.LANDSCAPE,
                 pagesPerSheet = 2,

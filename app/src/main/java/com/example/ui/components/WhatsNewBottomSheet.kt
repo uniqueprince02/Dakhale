@@ -20,12 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CallMerge
+import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,6 +78,15 @@ fun WhatsNewBottomSheet(
         containerColor = containerColor,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        val headerTitle = stringResource(R.string.whats_new_sheet_title, content.versionName)
+        val headerSubtitle = if (content.title.equals(headerTitle, ignoreCase = true) ||
+            content.title.startsWith("What's new", ignoreCase = true)
+        ) {
+            "New features, improvements & fixes"
+        } else {
+            content.title
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -103,13 +117,13 @@ fun WhatsNewBottomSheet(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(R.string.whats_new_sheet_title, content.versionName),
+                        text = headerTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = content.title,
+                        text = headerSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = accent,
                         fontWeight = FontWeight.SemiBold
@@ -188,5 +202,10 @@ private fun iconForKey(key: String): ImageVector = when (key) {
     "screenshot" -> Icons.Outlined.Edit
     "unlock" -> Icons.Outlined.LockOpen
     "merge" -> Icons.Outlined.CallMerge
+    "print" -> Icons.Outlined.Print
+    "upi" -> Icons.Outlined.Coffee
+    "fix" -> Icons.Outlined.Build
+    "improve" -> Icons.Outlined.TrendingUp
+    "remove" -> Icons.Outlined.DeleteOutline
     else -> Icons.Outlined.AutoAwesome
 }

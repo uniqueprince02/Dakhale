@@ -1,6 +1,71 @@
 {
   "releases": [
     {
+      "versionCode": 1048,
+      "versionName": "2.1.20",
+      "title": {
+        "en": "MicroNotes Print Maker, Duplex & UPI Support",
+        "kn": "ಮೈಕ್ರೋನೋಟ್ಸ್ ಪ್ರಿಂಟ್ ಮೇಕರ್, ಡ್ಯುಪ್ಲೆಕ್ಸ್ ಮತ್ತು UPI ಬೆಂಬಲ",
+        "hi": "माइक्रोनोट्स प्रिंट मेकर, डुप्लेक्स और UPI सहायता"
+      },
+      "items": [
+        {
+          "icon": "print",
+          "text": {
+            "en": "Added: Simplified MicroNotes Print Maker — import PDF or photos, pick pages from a visual grid, pack 1–36 pages per sheet, and adjust size smoothly.",
+            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಸರಳ ಮೈಕ್ರೋನೋಟ್ಸ್ ಪ್ರಿಂಟ್ ಮೇಕರ್ — PDF ಅಥವಾ ಫೋಟೋ ಸೇರಿಸಿ, ದೃಶ್ಯ ಗ್ರಿಡ್‌ನಿಂದ ಪುಟಗಳನ್ನು ಆರಿಸಿ, ಪ್ರತಿ ಶೀಟ್‌ಗೆ 1–36 ಪುಟಗಳನ್ನು ಜೋಡಿಸಿ.",
+            "hi": "जोड़ा गया: सरल माइक्रोनोट्स प्रिंट मेकर — PDF या फ़ोटो चुनें, विज़ुअल ग्रिड से पेज चुनें और एक शीट पर 1–36 पेज रखें।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "print",
+          "text": {
+            "en": "Added: Front & back split printing with exact mirrored rows, Measuring ruler, Guide blocks, Smart margin crop, and pocket booklets.",
+            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಮುಂಭಾಗ ಮತ್ತು ಹಿಂಭಾಗದ ಪ್ರತ್ಯೇಕ ಮುದ್ರಣ, ಅಳತೆ ಪಟ್ಟಿ, ಗೈಡ್ ಬ್ಲಾಕ್‌ಗಳು, ಸ್ಮಾರ್ಟ್ ಕ್ರಾಪ್ ಮತ್ತು ಪಾಕೆಟ್ ಬುಕ್‌ಲೆಟ್.",
+            "hi": "जोड़ा गया: फ्रंट और बैक स्प्लिट प्रिंटिंग, मेज़रिंग रूलर, गाइड ब्लॉक, स्मार्ट क्रॉप और पॉकेट बुकलेट।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "upi",
+          "text": {
+            "en": "Added: Optional Buy Me a Coffee (UPI) support inside Settings with UPI ID copy and QR code.",
+            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಐಚ್ಛಿಕ Buy Me a Coffee (UPI) ಬೆಂಬಲ ಮತ್ತು QR ಕೋಡ್.",
+            "hi": "जोड़ा गया: सेटिंग्स में वैकल्पिक Buy Me a Coffee (UPI) सहायता और QR कोड।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "improve",
+          "text": {
+            "en": "Improved: PDF Protect & Unlock supports full AES-256 passwords (including Kannada, accents & emoji) with clearer error messages.",
+            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: PDF ಲಾಕ್ ಮತ್ತು ಅನ್‌ಲಾಕ್ ಪೂರ್ಣ AES-256 ಪಾಸ್‌ವರ್ಡ್ (ಕನ್ನಡ ಮತ್ತು ಇಮೋಜಿ ಸಹಿತ) ಹಾಗೂ ಸ್ಪಷ್ಟ ದೋಷ ಸಂದೇಶಗಳೊಂದಿಗೆ.",
+            "hi": "सुधार: PDF लॉक और अनलॉक अब स्पष्ट संदेशों के साथ पूर्ण AES-256 पासवर्ड (हिंदी व इमोजी सहित) का समर्थन करता है।"
+          },
+          "deepLink": "unlock_pdf"
+        },
+        {
+          "icon": "improve",
+          "text": {
+            "en": "Improved: DOCX to PDF preserves original fonts, colors, sizes, images, and exact page counts.",
+            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: DOCX ನಿಂದ PDF ಪರಿವರ್ತನೆ ಮೂಲ ಫಾಂಟ್, ಬಣ್ಣ, ಗಾತ್ರ, ಚಿತ್ರಗಳು ಮತ್ತು ಪುಟ ಸಂಖ್ಯೆಯನ್ನು ಉಳಿಸುತ್ತದೆ.",
+            "hi": "सुधार: DOCX से PDF रूपांतरण मूल फ़ॉन्ट, रंग, आकार, इमेज और सटीक पेज संख्या बनाए रखता है।"
+          },
+          "deepLink": "home"
+        },
+        {
+          "icon": "fix",
+          "text": {
+            "en": "Fixed: Maximum-compatibility printing option for older printers, Winter Home card effects, and app stability.",
+            "kn": "ಸರಿಪಡಿಸಲಾಗಿದೆ: ಹಳೆಯ ಪ್ರಿಂಟರ್‌ಗಳಿಗೆ ಸುರಕ್ಷಿತ ಮುದ್ರಣ ಆಯ್ಕೆ, ವಿಂಟರ್ ಹೋಮ್ ಕಾರ್ಡ್ ಪರಿಣಾಮಗಳು ಮತ್ತು ಆ್ಯಪ್ ಸ್ಥಿರತೆ.",
+            "hi": "ठीक किया गया: पुराने प्रिंटरों के लिए अधिकतम संगतता विकल्प, विंटर होम कार्ड प्रभाव और ऐप स्थिरता।"
+          },
+          "deepLink": "home"
+        }
+      ]
+    },
+    {
       "versionCode": 20,
       "versionName": "1.19.0",
       "title": {
