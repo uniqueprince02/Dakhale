@@ -26,6 +26,7 @@ class FileActionsAndMappingTest {
                 FileOptionAction.MANAGE_PAGES,
                 FileOptionAction.PDF_TO_WORD,
                 FileOptionAction.COMPRESS,
+                FileOptionAction.MICRO_NOTES_PRINT,
                 FileOptionAction.ADD_TO_PAGE_COMPOSER,
                 FileOptionAction.TOGGLE_STAR
             ),
