@@ -405,4 +405,31 @@ class MicroNotesImpositionEngineTest {
         assertEquals(cWithout.contentBottomPt, cWith.contentBottomPt, 0.01f)
         assertEquals(cWithout.contentHeightPt, cWith.contentHeightPt, 0.01f)
     }
+
+    @Test
+    fun watermarkPageNumbers_defaultsOff_andDoesNotShiftContent() {
+        val pages = makePages(8)
+        val defaultCfg = MicroNotesConfig(
+            pagesPerSheet = 8,
+            useCustomGrid = false,
+            sizeAdjustPercent = 100
+        )
+        assertEquals(false, defaultCfg.decorations.watermarkPageNumbers)
+        assertTrue(defaultCfg.decorations.watermarkOpacity in 0.10f..0.45f)
+
+        val wmCfg = defaultCfg.copy(
+            decorations = defaultCfg.decorations.copy(watermarkPageNumbers = true, watermarkOpacity = 0.25f)
+        )
+        val (withoutWm, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, defaultCfg)
+        val (withWm, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, wmCfg)
+        assertEquals(withoutWm[0].front.cells.size, withWm[0].front.cells.size)
+        withoutWm[0].front.cells.zip(withWm[0].front.cells).forEach { (a, b) ->
+            assertEquals(a.contentLeftPt, b.contentLeftPt, 0.001f)
+            assertEquals(a.contentBottomPt, b.contentBottomPt, 0.001f)
+            assertEquals(a.contentWidthPt, b.contentWidthPt, 0.001f)
+            assertEquals(a.contentHeightPt, b.contentHeightPt, 0.001f)
+            assertEquals(a.scaleFactor, b.scaleFactor, 0.001f)
+            assertEquals(a.page?.displayPageNumber1, b.page?.displayPageNumber1)
+        }
+    }
 }

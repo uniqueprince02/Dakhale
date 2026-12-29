@@ -104,6 +104,7 @@ fun MicroNotesScreen(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showPagesMenu by remember { mutableStateOf(false) }
     var replaceModeOnNextPick by remember { mutableStateOf(false) }
+    var showFullscreenPreview by remember { mutableStateOf(false) }
 
     val multiPdfPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -491,7 +492,14 @@ fun MicroNotesScreen(
                                         onSelectSide = vm::setPreviewSide,
                                         onToggleRuler = vm::toggleMeasuringRuler,
                                         onToggleGuides = vm::toggleGuides,
-                                        onToggleActualSize = vm::toggleActualSize
+                                        onToggleActualSize = vm::toggleActualSize,
+                                        onOpenFullscreen = {
+                                            showFullscreenPreview = true
+                                            vm.setHighResPreviewWanted(true)
+                                        },
+                                        onHighResNeeded = { needed ->
+                                            vm.setHighResPreviewWanted(needed || showFullscreenPreview)
+                                        }
                                     )
                                 }
                                 Column(
@@ -520,7 +528,14 @@ fun MicroNotesScreen(
                                     onSelectSide = vm::setPreviewSide,
                                     onToggleRuler = vm::toggleMeasuringRuler,
                                     onToggleGuides = vm::toggleGuides,
-                                    onToggleActualSize = vm::toggleActualSize
+                                    onToggleActualSize = vm::toggleActualSize,
+                                    onOpenFullscreen = {
+                                        showFullscreenPreview = true
+                                        vm.setHighResPreviewWanted(true)
+                                    },
+                                    onHighResNeeded = { needed ->
+                                        vm.setHighResPreviewWanted(needed || showFullscreenPreview)
+                                    }
                                 )
                                 studioControls()
                                 Spacer(Modifier.height(18.dp))
@@ -530,6 +545,19 @@ fun MicroNotesScreen(
                 }
             }
         }
+    }
+
+    // Full-screen zoomable sheet viewer
+    if (showFullscreenPreview && state.sheets.isNotEmpty()) {
+        MicroNotesFullscreenPreviewDialog(
+            state = state,
+            onSelectSheet = vm::selectSheet,
+            onSelectSide = vm::setPreviewSide,
+            onDismiss = {
+                showFullscreenPreview = false
+                vm.setHighResPreviewWanted(false)
+            }
+        )
     }
 
     // Help dialog explaining modes in plain language

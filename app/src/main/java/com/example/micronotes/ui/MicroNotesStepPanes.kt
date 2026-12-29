@@ -661,6 +661,23 @@ fun MicroNotesLayoutStep(
                     onUpdateConfig { it.copy(decorations = it.decorations.copy(pageNumFontSizePt = v)) }
                 }
             }
+            SwitchRow(
+                "Watermark circle number",
+                "Bold number in a round circle without disturbing content",
+                cfg.decorations.watermarkPageNumbers
+            ) { v ->
+                onUpdateConfig { it.copy(decorations = it.decorations.copy(watermarkPageNumbers = v)) }
+            }
+            if (cfg.decorations.watermarkPageNumbers) {
+                SliderRow(
+                    "Watermark opacity",
+                    "${(cfg.decorations.watermarkOpacity * 100f).roundToInt()}%",
+                    cfg.decorations.watermarkOpacity.coerceIn(0.10f, 0.45f),
+                    0.10f..0.45f
+                ) { v ->
+                    onUpdateConfig { it.copy(decorations = it.decorations.copy(watermarkOpacity = v.coerceIn(0.10f, 0.45f))) }
+                }
+            }
             SwitchRow("Header line (file & sheet #)", null, cfg.decorations.headerLine) { v ->
                 onUpdateConfig { it.copy(decorations = it.decorations.copy(headerLine = v)) }
             }

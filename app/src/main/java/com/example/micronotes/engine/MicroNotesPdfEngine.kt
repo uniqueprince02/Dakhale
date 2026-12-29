@@ -31,6 +31,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
@@ -200,6 +201,7 @@ object MicroNotesPdfEngine {
 
                 val layerUtility = if (!useRaster) LayerUtility(outDoc) else null
                 val font = PDType1Font.HELVETICA
+                val fontBold = PDType1Font.HELVETICA_BOLD
 
                 if (!includeInstructionPage.isNullOrBlank()) {
                     val refW = allSides.firstOrNull()?.sheetWidthPt ?: (210f * MM_TO_PT)
@@ -305,6 +307,20 @@ object MicroNotesPdfEngine {
                                 content.setLineWidth(0.35f)
                                 content.addRect(cell.cellLeftPt, cell.cellBottomPt, cell.cellWidthPt, cell.cellHeightPt)
                                 content.stroke()
+                            }
+
+                            // Watermark-style round circle with bold sequential page number (zero content shift)
+                            if (config.decorations.watermarkPageNumbers && p != null && !p.isBlank && p.displayPageNumber1 > 0) {
+                                drawWatermarkCircleNumberPdf(
+                                    content = content,
+                                    fontBold = fontBold,
+                                    pageNumber = p.displayPageNumber1,
+                                    left = cell.contentLeftPt,
+                                    bottom = cell.contentBottomPt,
+                                    width = cell.contentWidthPt,
+                                    height = cell.contentHeightPt,
+                                    opacity = config.decorations.watermarkOpacity
+                                )
                             }
 
                             // Small sequential page number badge placed inside the PDF page (not in the bottom background)
@@ -604,6 +620,76 @@ object MicroNotesPdfEngine {
 
     private fun clamp255(v: Int): Int = v.coerceIn(0, 255)
 
+    private fun drawWatermarkCircleNumberPdf(
+        content: PDPageContentStream,
+        fontBold: PDType1Font,
+        pageNumber: Int,
+        left: Float,
+        bottom: Float,
+        width: Float,
+        height: Float,
+        opacity: Float
+    ) {
+        val alpha = opacity.coerceIn(0.10f, 0.45f)
+        val minSide = min(width, height).coerceAtLeast(8f)
+        val radius = (minSide * 0.22f).coerceIn(7f, 52f)
+        val cx = left + width / 2f
+        val cy = bottom + height / 2f
+        val k = 0.55228475f * radius
+
+        val label = pageNumber.toString()
+        var fontSize = radius * 1.15f
+        val rawWidth = fontBold.getStringWidth(label) / 1000f * fontSize
+        val maxTextWidth = radius * 1.48f
+        if (rawWidth > maxTextWidth && rawWidth > 0f) {
+            fontSize *= maxTextWidth / rawWidth
+        }
+        val textW = fontBold.getStringWidth(label) / 1000f * fontSize
+        val strokeW = (radius * 0.095f).coerceIn(0.6f, 2.8f)
+
+        content.saveGraphicsState()
+
+        // Soft translucent circular tint fill so it stays subtle over text and diagrams
+        val fillGs = PDExtendedGraphicsState().apply {
+            nonStrokingAlphaConstant = (alpha * 0.16f).coerceIn(0.02f, 0.12f)
+        }
+        content.setGraphicsStateParameters(fillGs)
+        content.setNonStrokingColor(0.16f, 0.22f, 0.30f)
+        content.moveTo(cx + radius, cy)
+        content.curveTo(cx + radius, cy + k, cx + k, cy + radius, cx, cy + radius)
+        content.curveTo(cx - k, cy + radius, cx - radius, cy + k, cx - radius, cy)
+        content.curveTo(cx - radius, cy - k, cx - k, cy - radius, cx, cy - radius)
+        content.curveTo(cx + k, cy - radius, cx + radius, cy - k, cx + radius, cy)
+        content.closePath()
+        content.fill()
+
+        // Crisp translucent round circle ring
+        val strokeGs = PDExtendedGraphicsState().apply {
+            strokingAlphaConstant = alpha
+            nonStrokingAlphaConstant = (alpha * 1.18f).coerceAtMost(0.55f)
+        }
+        content.setGraphicsStateParameters(strokeGs)
+        content.setStrokingColor(0.14f, 0.19f, 0.27f)
+        content.setLineWidth(strokeW)
+        content.moveTo(cx + radius, cy)
+        content.curveTo(cx + radius, cy + k, cx + k, cy + radius, cx, cy + radius)
+        content.curveTo(cx - k, cy + radius, cx - radius, cy + k, cx - radius, cy)
+        content.curveTo(cx - radius, cy - k, cx - k, cy - radius, cx, cy - radius)
+        content.curveTo(cx + k, cy - radius, cx + radius, cy - k, cx + radius, cy)
+        content.closePath()
+        content.stroke()
+
+        // Bold centered sequential page number
+        content.beginText()
+        content.setFont(fontBold, fontSize)
+        content.setNonStrokingColor(0.12f, 0.16f, 0.24f)
+        content.newLineAtOffset(cx - textW / 2f, cy - fontSize * 0.34f)
+        content.showText(label)
+        content.endText()
+
+        content.restoreGraphicsState()
+    }
+
     private fun drawCutOrFoldMarks(
         content: PDPageContentStream,
         side: MicroSidePlan,
@@ -800,7 +886,8 @@ object MicroNotesPdfEngine {
         config: MicroNotesConfig,
         targetLongEdgePx: Int = 720,
         showGuides: Boolean = true,
-        pageBitmapCache: MutableMap<String, Bitmap> = mutableMapOf()
+        pageBitmapCache: MutableMap<String, Bitmap> = mutableMapOf(),
+        sourceThumbMaxDim: Int = 260
     ): Bitmap {
         val aspect = side.sheetWidthPt / side.sheetHeightPt.coerceAtLeast(1f)
         val bmpW = if (aspect >= 1f) targetLongEdgePx else (targetLongEdgePx * aspect).roundToInt().coerceAtLeast(160)
@@ -901,7 +988,7 @@ object MicroNotesPdfEngine {
                 val src = sources[page.sourceDocId]
                 val cacheKey = "${page.sourceDocId}:${page.originalPageIndex0}:${page.extraRotationDeg}"
                 val pageBmp = pageBitmapCache[cacheKey] ?: src?.let { s ->
-                    renderSourceThumb(File(s.filePath), page.originalPageIndex0, page.extraRotationDeg, 260)
+                    renderSourceThumb(File(s.filePath), page.originalPageIndex0, page.extraRotationDeg, sourceThumbMaxDim)
                         ?.also { pageBitmapCache[cacheKey] = it }
                 }
                 if (pageBmp != null && !pageBmp.isRecycled) {
@@ -916,8 +1003,43 @@ object MicroNotesPdfEngine {
                     canvas.drawRect(dLeft, dTop, dRight, dBottom, Paint().apply { color = Color.rgb(240, 236, 232) })
                 }
 
-                // Crisp high-contrast sequential page number badge when Guide blocks are enabled
-                if (showGuides && page.displayPageNumber1 > 0) {
+                // Watermark-style round circle with bold sequential page number (zero content shift)
+                if (config.decorations.watermarkPageNumbers && page.displayPageNumber1 > 0) {
+                    val alpha = config.decorations.watermarkOpacity.coerceIn(0.10f, 0.45f)
+                    val alphaInt = (alpha * 255f).roundToInt().coerceIn(20, 120)
+                    val fillAlphaInt = (alpha * 0.16f * 255f).roundToInt().coerceIn(6, 36)
+                    val textAlphaInt = ((alpha * 1.18f).coerceAtMost(0.55f) * 255f).roundToInt().coerceIn(26, 145)
+                    val minSide = min(dRight - dLeft, dBottom - dTop).coerceAtLeast(16f)
+                    val radius = (minSide * 0.22f).coerceIn(10f, 64f)
+                    val bx = (dLeft + dRight) / 2f
+                    val by = (dTop + dBottom) / 2f
+                    val wmFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(fillAlphaInt, 41, 56, 77)
+                        style = Paint.Style.FILL
+                    }
+                    val wmStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(alphaInt, 36, 48, 69)
+                        style = Paint.Style.STROKE
+                        strokeWidth = (radius * 0.095f).coerceIn(1.2f, 4.5f)
+                    }
+                    val wmText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(textAlphaInt, 31, 41, 61)
+                        textAlign = Paint.Align.CENTER
+                        isFakeBoldText = true
+                        textSize = radius * 1.15f
+                    }
+                    val lbl = page.displayPageNumber1.toString()
+                    val rawW = wmText.measureText(lbl)
+                    val maxW = radius * 1.48f
+                    if (rawW > maxW && rawW > 0f) {
+                        wmText.textSize *= maxW / rawW
+                    }
+                    canvas.drawCircle(bx, by, radius, wmFill)
+                    canvas.drawCircle(bx, by, radius, wmStroke)
+                    val baselineY = by - (wmText.descent() + wmText.ascent()) / 2f
+                    canvas.drawText(lbl, bx, baselineY, wmText)
+                } else if (showGuides && page.displayPageNumber1 > 0) {
+                    // Crisp high-contrast sequential page number badge when Guide blocks are enabled
                     val minSide = min(dRight - dLeft, dBottom - dTop).coerceAtLeast(24f)
                     val radius = (minSide * 0.19f).coerceIn(12f, 26f)
                     labelPaint.textSize = (radius * 1.15f).coerceIn(12f, 28f)

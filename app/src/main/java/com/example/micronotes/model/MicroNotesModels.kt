@@ -104,6 +104,8 @@ data class MicroDecorationOptions(
     val thinBorder: Boolean = true,
     val cutOrFoldMarks: Boolean = true,
     val cellPageNumbers: Boolean = true,
+    val watermarkPageNumbers: Boolean = false,
+    val watermarkOpacity: Float = 0.22f,
     val headerLine: Boolean = false,
     val headerFontSizePt: Float = 7f,
     val pageNumFontSizePt: Float = 5.5f,

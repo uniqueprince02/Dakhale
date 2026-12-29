@@ -66,6 +66,8 @@ data class MicroNotesUiState(
     val showGuides: Boolean = true,
     val actualSizePreview: Boolean = false,
     val previewBitmap: Bitmap? = null,
+    val highResPreviewBitmap: Bitmap? = null,
+    val isHighResLoading: Boolean = false,
     val isPreviewLoading: Boolean = false,
     val pageRangeInput: String = "all",
     val excludeRangeInput: String = "",
@@ -109,7 +111,18 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
             return false
         }
     }
+    private val highResThumbCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
+            if (size > 16) {
+                eldest?.value?.let { if (!it.isRecycled) it.recycle() }
+                return true
+            }
+            return false
+        }
+    }
     private var previewJob: Job? = null
+    private var highResJob: Job? = null
+    private var wantsHighRes: Boolean = false
     private var exportJob: Job? = null
     private var cropJob: Job? = null
     private var gridThumbJob: Job? = null
@@ -718,6 +731,59 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(actualSizePreview = !it.actualSizePreview) }
     }
 
+    fun setHighResPreviewWanted(wanted: Boolean) {
+        if (wantsHighRes == wanted) return
+        wantsHighRes = wanted
+        if (wanted) {
+            renderHighResPreview()
+        } else {
+            highResJob?.cancel()
+            highResJob = null
+            _uiState.update { it.copy(highResPreviewBitmap = null, isHighResLoading = false) }
+        }
+    }
+
+    private fun renderHighResPreview() {
+        highResJob?.cancel()
+        val state = _uiState.value
+        val sheet = state.sheets.getOrNull(state.selectedSheetIndex)
+        if (sheet == null || !wantsHighRes) {
+            _uiState.update { it.copy(highResPreviewBitmap = null, isHighResLoading = false) }
+            return
+        }
+        val side = if (state.showBackSide && sheet.back != null) sheet.back else sheet.front
+        val srcMap = state.sources.associateBy { it.id }
+        val cfg = state.config
+        val guides = state.showGuides
+        val perPageMaxDim = when {
+            side.cells.size <= 2 -> 920
+            side.cells.size <= 6 -> 680
+            else -> 480
+        }
+        highResJob = viewModelScope.launch {
+            _uiState.update { it.copy(isHighResLoading = true) }
+            val crisp = withContext(Dispatchers.IO) {
+                runCatching {
+                    MicroNotesPdfEngine.renderSidePreviewBitmap(
+                        side = side,
+                        sources = srcMap,
+                        config = cfg,
+                        targetLongEdgePx = 1800,
+                        showGuides = guides,
+                        pageBitmapCache = highResThumbCache,
+                        sourceThumbMaxDim = perPageMaxDim
+                    )
+                }.getOrNull()
+            }
+            _uiState.update {
+                it.copy(
+                    highResPreviewBitmap = crisp ?: it.highResPreviewBitmap,
+                    isHighResLoading = false
+                )
+            }
+        }
+    }
+
     private fun runSmartCropAndBlankScan() {
         cropJob?.cancel()
         cropJob = viewModelScope.launch {
@@ -826,6 +892,9 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
                     previewBitmap = sharp ?: draft,
                     isPreviewLoading = false
                 )
+            }
+            if (wantsHighRes) {
+                renderHighResPreview()
             }
         }
     }
@@ -1009,11 +1078,14 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
     override fun onCleared() {
         super.onCleared()
         previewJob?.cancel()
+        highResJob?.cancel()
         exportJob?.cancel()
         cropJob?.cancel()
         gridThumbJob?.cancel()
         thumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
         thumbCache.clear()
+        highResThumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
+        highResThumbCache.clear()
         gridThumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
         gridThumbCache.clear()
     }

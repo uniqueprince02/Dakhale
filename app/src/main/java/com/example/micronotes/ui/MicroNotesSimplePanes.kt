@@ -1242,13 +1242,56 @@ fun MicroNotesStudioControls(
             }
         }
 
-        // Card 2: 3 Simple Switches
+        // Card 2: Quick Options Switches
         StudioCard(title = "QUICK OPTIONS") {
             SimpleToggleRow(
                 title = "Page numbers on each cell",
                 checked = cfg.decorations.cellPageNumbers,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(decorations = it.decorations.copy(cellPageNumbers = v)) } }
+                onCheckedChange = { v -> onUpdateConfig { it.copy(decorations = it.decorations.copy(cellPageNumbers = v)) } },
+                testTag = "micro_toggle_cell_page_numbers"
             )
+            SimpleToggleRow(
+                title = "Watermark circle number",
+                subtitle = "Bold number in a round circle without disturbing content",
+                checked = cfg.decorations.watermarkPageNumbers,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(decorations = it.decorations.copy(watermarkPageNumbers = v)) } },
+                testTag = "micro_toggle_watermark_page_numbers"
+            )
+            AnimatedVisibility(visible = cfg.decorations.watermarkPageNumbers) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, bottom = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Watermark opacity",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${(cfg.decorations.watermarkOpacity * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary
+                        )
+                    }
+                    Slider(
+                        value = cfg.decorations.watermarkOpacity.coerceIn(0.10f, 0.45f),
+                        onValueChange = { v ->
+                            onUpdateConfig {
+                                it.copy(decorations = it.decorations.copy(watermarkOpacity = v.coerceIn(0.10f, 0.45f)))
+                            }
+                        },
+                        valueRange = 0.10f..0.45f,
+                        modifier = Modifier.testTag("micro_watermark_opacity_slider")
+                    )
+                }
+            }
             SimpleToggleRow(
                 title = "Smart crop margins",
                 checked = cfg.scaleMode == MicroScaleMode.SMART_CROP,
@@ -1256,12 +1299,14 @@ fun MicroNotesStudioControls(
                     onUpdateConfig {
                         it.copy(scaleMode = if (v) MicroScaleMode.SMART_CROP else MicroScaleMode.FIT)
                     }
-                }
+                },
+                testTag = "micro_toggle_smart_crop"
             )
             SimpleToggleRow(
                 title = "Cut guides & registration marks",
                 checked = cfg.decorations.cutOrFoldMarks,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(decorations = it.decorations.copy(cutOrFoldMarks = v)) } }
+                onCheckedChange = { v -> onUpdateConfig { it.copy(decorations = it.decorations.copy(cutOrFoldMarks = v)) } },
+                testTag = "micro_toggle_cut_guides"
             )
         }
 
@@ -1531,22 +1576,33 @@ private fun StudioCard(
 private fun SimpleToggleRow(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    testTag: String? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) },
+            .clickable { onCheckedChange(!checked) }
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
