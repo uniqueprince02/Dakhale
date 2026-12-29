@@ -817,66 +817,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. Notifications
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        notificationsCardTopPx = coords.positionInParent().y.toInt()
-                    }
-                ) {
-                    com.example.ui.components.NotificationsSettingsCard(
-                        settings = settings,
-                        systemNotificationsAllowed = systemNotificationsAllowed,
-                        showDeniedHelper = showNotificationDeniedHelper,
-                        isDark = isDark,
-                        a11y = a11y,
-                        accent = accent,
-                        onMasterSwitchChanged = { enabled ->
-                            if (enabled) {
-                                openNotificationOptInFlow()
-                            } else {
-                                showNotificationDeniedHelper = false
-                                mainVm.setNotificationsEnabled(false)
-                            }
-                        },
-                        onNewVersionChanged = { mainVm.setNotificationsNewVersionEnabled(it) },
-                        onWhatsNewChanged = { mainVm.setNotificationsWhatsNewEnabled(it) },
-                        onFeatureTipsChanged = { mainVm.setNotificationsFeatureTipsEnabled(it) },
-                        onQuietHoursChanged = { s, e -> mainVm.setQuietHours(s, e) },
-                        onBackgroundCheckChanged = { mainVm.setBackgroundUpdateCheckEnabled(it) },
-                        onBackgroundIntervalChanged = { mainVm.setBackgroundUpdateIntervalHours(it) },
-                        onBackgroundWifiOnlyChanged = { mainVm.setBackgroundUpdateWifiOnly(it) },
-                        onOpenSystemSettings = {
-                            runCatching {
-                                context.startActivity(
-                                    com.example.notifications.DakhaleNotificationManager
-                                        .createSystemNotificationSettingsIntent(context)
-                                )
-                            }
-                        },
-                        onSendTestNotification = { mainVm.sendDebugTestNotification() },
-                        onRunProtectSelfTest = if (com.example.BuildConfig.DEBUG) {
-                            {
-                                mainVm.runTask("Protect Self-Test", "Testing AES-256 protect & unlock...") {
-                                    val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        com.example.service.PdfSecurityEngine.runProtectSelfTest(context.cacheDir)
-                                    }
-                                    val summary = if (report.providerError != null) {
-                                        report.providerError
-                                    } else {
-                                        "${report.passedCount}/${report.totalCount} passed • " +
-                                            report.cases.joinToString(", ") { "${it.label}: ${if (it.passed) "OK" else "FAIL (${it.detail})"}" }
-                                    }
-                                    mainVm.showToast(
-                                        summary,
-                                        if (report.allPassed) com.example.ui.components.MessageType.INFO else com.example.ui.components.MessageType.ERROR
-                                    )
-                                }
-                            }
-                        } else null
-                    )
-                }
-
-                // 6. App Updates
+                // 5. App Updates
                 Box(
                     modifier = Modifier.onGloballyPositioned { coords ->
                         appUpdatesCardTopPx = coords.positionInParent().y.toInt()
@@ -885,11 +826,10 @@ fun SettingsScreen(
                     AppUpdatesGlassCard(
                         settings = settings,
                         updateState = updateState,
-                        effectiveGithubRepo = effectiveGithubRepo,
-                        showWhatsNewBadge = showWhatsNewBadge,
                         hasUpdateDot = sharedUpdateState.showNotificationDot,
                         isDark = isDark,
                         reduceTransparency = a11y.reduceTransparency,
+                        reduceMotion = a11y.reduceMotion,
                         onCheckForUpdates = {
                             if (effectiveGithubRepo.isBlank()) {
                                 showGithubRepoDialog = true
@@ -898,7 +838,12 @@ fun SettingsScreen(
                             }
                         },
                         onToggleAutoCheck = { mainVm.setAutoCheckUpdatesOnLaunch(it) },
-                        onToggleWifiOnly = { mainVm.setDownloadUpdatesOnWifiOnly(it) },
+                        onToggleBackgroundCheck = { mainVm.setBackgroundUpdateCheckEnabled(it) },
+                        onBackgroundIntervalChanged = { mainVm.setBackgroundUpdateIntervalHours(it) },
+                        onToggleWifiOnly = { wifiOnly ->
+                            mainVm.setDownloadUpdatesOnWifiOnly(wifiOnly)
+                            mainVm.setBackgroundUpdateWifiOnly(wifiOnly)
+                        },
                         onToggleShowBubbleOnHome = { mainVm.setShowUpdateBubbleOnHome(it) },
                         onDownloadUpdate = { available ->
                             mainVm.downloadAndPrepareAppUpdate(
@@ -943,10 +888,43 @@ fun SettingsScreen(
                                 mainVm.showToast("Unable to open GitHub release link.", com.example.ui.components.MessageType.ERROR)
                             }
                         },
-                        onEditGithubRepo = { showGithubRepoDialog = true },
-                        onOpenWhatsNew = { showWhatsNewDialog = true },
-                        showTurnOnNotificationsPrompt = !settings.notificationsEnabled || !systemNotificationsAllowed,
-                        onTurnOnNotifications = openNotificationOptInFlow
+                        onOpenWhatsNew = { showWhatsNewDialog = true }
+                    )
+                }
+
+                // 6. Notifications
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        notificationsCardTopPx = coords.positionInParent().y.toInt()
+                    }
+                ) {
+                    com.example.ui.components.NotificationsSettingsCard(
+                        settings = settings,
+                        systemNotificationsAllowed = systemNotificationsAllowed,
+                        showDeniedHelper = showNotificationDeniedHelper,
+                        isDark = isDark,
+                        a11y = a11y,
+                        accent = accent,
+                        onMasterSwitchChanged = { enabled ->
+                            if (enabled) {
+                                openNotificationOptInFlow()
+                            } else {
+                                showNotificationDeniedHelper = false
+                                mainVm.setNotificationsEnabled(false)
+                            }
+                        },
+                        onNewVersionChanged = { mainVm.setNotificationsNewVersionEnabled(it) },
+                        onWhatsNewChanged = { mainVm.setNotificationsWhatsNewEnabled(it) },
+                        onFeatureTipsChanged = { mainVm.setNotificationsFeatureTipsEnabled(it) },
+                        onQuietHoursChanged = { s, e -> mainVm.setQuietHours(s, e) },
+                        onOpenSystemSettings = {
+                            runCatching {
+                                context.startActivity(
+                                    com.example.notifications.DakhaleNotificationManager
+                                        .createSystemNotificationSettingsIntent(context)
+                                )
+                            }
+                        }
                     )
                 }
 
@@ -1379,6 +1357,75 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_replay_tour_row")
                     )
+                }
+
+                // Bottom Privacy Policy & Help links
+                GlassCard(
+                    isDark = isDark,
+                    reduceTransparency = a11y.reduceTransparency
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = {
+                                openExternalUrl(context, SupportConstants.PRIVACY_POLICY_URL) {
+                                    mainVm.showToast("Unable to open Privacy Policy page.", com.example.ui.components.MessageType.ERROR)
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_privacy_policy_link")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Privacy Policy",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        )
+
+                        TextButton(
+                            onClick = {
+                                openExternalUrl(context, SupportConstants.HELP_URL) {
+                                    mainVm.showToast("Unable to open Help page.", com.example.ui.components.MessageType.ERROR)
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_help_link")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.HelpOutline,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Help",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))

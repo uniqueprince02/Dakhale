@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +35,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -69,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -79,6 +84,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.model.AppSettings
 import com.example.service.AppUpdaterInstaller
 import com.example.service.ReleaseChangelogCatalog
@@ -151,13 +157,14 @@ fun NewUpdatePill(
 fun AppUpdatesGlassCard(
     settings: AppSettings,
     updateState: AppUpdateUiState,
-    effectiveGithubRepo: String,
-    showWhatsNewBadge: Boolean,
     hasUpdateDot: Boolean = false,
     isDark: Boolean,
     reduceTransparency: Boolean,
+    reduceMotion: Boolean = false,
     onCheckForUpdates: () -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
+    onToggleBackgroundCheck: (Boolean) -> Unit,
+    onBackgroundIntervalChanged: (Int) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onToggleShowBubbleOnHome: (Boolean) -> Unit = {},
     onDownloadUpdate: (AppUpdateUiState.Available) -> Unit,
@@ -168,10 +175,7 @@ fun AppUpdatesGlassCard(
     onInstallApk: (File) -> Unit,
     onOpenSignatureMismatchDialog: (File, String) -> Unit,
     onOpenReleaseBrowser: (String) -> Unit,
-    onEditGithubRepo: () -> Unit,
-    onOpenWhatsNew: () -> Unit,
-    showTurnOnNotificationsPrompt: Boolean = false,
-    onTurnOnNotifications: () -> Unit = {}
+    onOpenWhatsNew: () -> Unit
 ) {
     val context = LocalContext.current
     val updatePalette = rememberUpdatePalette(
@@ -193,125 +197,74 @@ fun AppUpdatesGlassCard(
         reduceTransparency = reduceTransparency,
         modifier = Modifier.testTag("settings_app_updates_card")
     ) {
-        // Header row with title, current version pill, repo edit button
+        // Header row with title and current version pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.SystemUpdate,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        ) {
-                            Text(
-                                text = "App Updates",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (hasUpdateDot) {
-                                UpdateNotificationDot(
-                                    fillColor = updatePalette.dotColor,
-                                    ringColor = updatePalette.dotRingColor,
-                                    modifier = Modifier.testTag("settings_app_updates_dot")
-                                )
-                            }
-                        }
-                        Surface(
-                            color = accent.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(99.dp),
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        ) {
-                            Text(
-                                text = "Installed: v$versionName ($installedVersionCode)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (hasUpdateDot && updateState !is AppUpdateUiState.Available) {
-                            NewUpdatePill(
-                                palette = updatePalette,
-                                modifier = Modifier
-                                    .align(Alignment.CenterVertically)
-                                    .testTag("settings_new_update_pill")
+                        Text(
+                            text = "App Updates",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (hasUpdateDot) {
+                            UpdateNotificationDot(
+                                fillColor = updatePalette.dotColor,
+                                ringColor = updatePalette.dotRingColor,
+                                modifier = Modifier.testTag("settings_app_updates_dot")
                             )
                         }
                     }
-                    Text(
-                        text = "Last checked: $lastCheckedLabel",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Surface(
+                        color = accent.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    ) {
+                        Text(
+                            text = "v$versionName (Build $installedVersionCode)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (hasUpdateDot && updateState !is AppUpdateUiState.Available) {
+                        NewUpdatePill(
+                            palette = updatePalette,
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .testTag("settings_new_update_pill")
+                        )
+                    }
                 }
-            }
-
-            IconButton(
-                onClick = onEditGithubRepo,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("settings_edit_github_repo_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "Configure update source repository",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    text = "Last checked: $lastCheckedLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        }
-
-        // Optional "What's new" banner after upgrading
-        if (showWhatsNewBadge) {
-            Surface(
-                color = accent.copy(alpha = if (isDark) 0.18f else 0.10f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenWhatsNew)
-                    .testTag("settings_whats_new_banner")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Updated to v$versionName — Tap to see What's new",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
         }
 
@@ -335,11 +288,6 @@ fun AppUpdatesGlassCard(
             ) {
                 when (updateState) {
                     AppUpdateUiState.Idle -> {
-                        Text(
-                            text = "Source: $effectiveGithubRepo",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Button(
                             onClick = onCheckForUpdates,
                             colors = ButtonDefaults.buttonColors(
@@ -505,17 +453,6 @@ fun AppUpdatesGlassCard(
                                 ) {
                                     Text("Later")
                                 }
-                            }
-                        }
-
-                        if (showTurnOnNotificationsPrompt) {
-                            TextButton(
-                                onClick = onTurnOnNotifications,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_turn_on_notifications_button")
-                            ) {
-                                Text("Turn on notifications")
                             }
                         }
                     }
@@ -816,25 +753,62 @@ fun AppUpdatesGlassCard(
         // Toggle 1: Auto-check when app opens (default off)
         UpdaterToggleRow(
             title = "Auto-check on launch",
-            subtitle = "Quietly checks GitHub Releases on launch when online",
+            subtitle = "Quietly checks for updates when you open Dakhale",
             checked = settings.autoCheckUpdatesOnLaunch,
             onCheckedChange = onToggleAutoCheck,
             testTag = "settings_auto_check_updates_switch"
         )
 
-        // Toggle 2: Wi-Fi only (default on)
+        // Toggle 2: Background update check + interval chips (moved from Notifications)
         UpdaterToggleRow(
-            title = "Download on Wi-Fi only",
-            subtitle = "Ask for confirmation before downloading APKs on mobile data",
+            title = stringResource(R.string.notif_settings_bg_check),
+            subtitle = stringResource(R.string.notif_settings_bg_check_note),
+            checked = settings.backgroundUpdateCheckEnabled,
+            onCheckedChange = onToggleBackgroundCheck,
+            testTag = "settings_notif_bg_check_switch"
+        )
+
+        AnimatedVisibility(
+            visible = settings.backgroundUpdateCheckEnabled,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val intervals = listOf(
+                    12 to stringResource(R.string.notif_settings_interval_12h),
+                    24 to stringResource(R.string.notif_settings_interval_daily),
+                    168 to stringResource(R.string.notif_settings_interval_weekly)
+                )
+                intervals.forEach { (hours, label) ->
+                    GlassChip(
+                        label = label,
+                        selected = settings.backgroundUpdateIntervalHours == hours,
+                        isDark = isDark,
+                        reduceMotion = reduceMotion,
+                        reduceTransparency = reduceTransparency,
+                        modifier = Modifier.testTag("settings_notif_interval_$hours"),
+                        onClick = { onBackgroundIntervalChanged(hours) }
+                    )
+                }
+            }
+        }
+
+        // Toggle 3: Single unified Wi-Fi only switch for checks & downloads
+        UpdaterToggleRow(
+            title = "Wi-Fi only",
+            subtitle = "Use Wi-Fi for background checks and confirm before downloading APKs on mobile data",
             checked = settings.downloadUpdatesOnWifiOnly,
             onCheckedChange = onToggleWifiOnly,
             testTag = "settings_wifi_only_updates_switch"
         )
 
-        // Toggle 3: Home update bubble (default on)
+        // Toggle 4: Home update bubble (default on)
         UpdaterToggleRow(
             title = "Show update bubble on Home",
-            subtitle = "Shows when you return to Home until the update is installed",
+            subtitle = "Shows on Home until the update is installed",
             checked = settings.showUpdateBubbleOnHome,
             onCheckedChange = onToggleShowBubbleOnHome,
             testTag = "settings_show_update_bubble_switch"

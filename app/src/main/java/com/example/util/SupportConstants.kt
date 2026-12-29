@@ -12,6 +12,9 @@ object SupportConstants {
     const val UPDATE_REPO = "uniqueprince02/Paperly"
     const val GITHUB_REPO = UPDATE_REPO
     const val GITHUB_REPO_URL = "https://github.com/$UPDATE_REPO"
+    const val WEBSITE_URL = "https://uniqueprince02.github.io/Dakhale/"
+    const val PRIVACY_POLICY_URL = "https://uniqueprince02.github.io/Dakhale/#privacy"
+    const val HELP_URL = "https://uniqueprince02.github.io/Dakhale/#help"
 
     // Admin developer profile & companion apps catalog
     const val ADMIN_GITHUB_USERNAME = "uniqueprince02"

@@ -9,8 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
@@ -53,12 +50,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.R
 import com.example.model.AppSettings
 import com.example.notifications.NotificationPolicy
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsSettingsCard(
     settings: AppSettings,
@@ -72,12 +68,7 @@ fun NotificationsSettingsCard(
     onWhatsNewChanged: (Boolean) -> Unit,
     onFeatureTipsChanged: (Boolean) -> Unit,
     onQuietHoursChanged: (startMinute: Int, endMinute: Int) -> Unit,
-    onBackgroundCheckChanged: (Boolean) -> Unit,
-    onBackgroundIntervalChanged: (Int) -> Unit,
-    onBackgroundWifiOnlyChanged: (Boolean) -> Unit,
     onOpenSystemSettings: () -> Unit,
-    onSendTestNotification: () -> Unit,
-    onRunProtectSelfTest: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var editingQuietTime by remember { mutableStateOf<String?>(null) } // "start" or "end"
@@ -245,55 +236,6 @@ fun NotificationsSettingsCard(
                         }
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
-                // Background update check
-                NotificationSwitchRow(
-                    title = stringResource(R.string.notif_settings_bg_check),
-                    subtitle = stringResource(R.string.notif_settings_bg_check_note),
-                    checked = settings.backgroundUpdateCheckEnabled,
-                    onCheckedChange = onBackgroundCheckChanged,
-                    switchTestTag = "settings_notif_bg_check_switch"
-                )
-
-                AnimatedVisibility(
-                    visible = settings.backgroundUpdateCheckEnabled,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val intervals = listOf(
-                                12 to stringResource(R.string.notif_settings_interval_12h),
-                                24 to stringResource(R.string.notif_settings_interval_daily),
-                                168 to stringResource(R.string.notif_settings_interval_weekly)
-                            )
-                            intervals.forEach { (hours, label) ->
-                                GlassChip(
-                                    label = label,
-                                    selected = settings.backgroundUpdateIntervalHours == hours,
-                                    isDark = isDark,
-                                    reduceMotion = a11y.reduceMotion,
-                                    reduceTransparency = a11y.reduceTransparency,
-                                    modifier = Modifier.testTag("settings_notif_interval_$hours"),
-                                    onClick = { onBackgroundIntervalChanged(hours) }
-                                )
-                            }
-                        }
-
-                        NotificationSwitchRow(
-                            title = stringResource(R.string.notif_settings_wifi_only),
-                            subtitle = "Save mobile data during background checks.",
-                            checked = settings.backgroundUpdateWifiOnly,
-                            onCheckedChange = onBackgroundWifiOnlyChanged,
-                            switchTestTag = "settings_notif_wifi_only_switch"
-                        )
-                    }
-                }
             }
         }
 
@@ -325,61 +267,6 @@ fun NotificationsSettingsCard(
             },
             modifier = Modifier.testTag("settings_notif_system_settings_row")
         )
-
-        if (BuildConfig.DEBUG) {
-            GlassRow(
-                title = stringResource(R.string.notif_settings_send_test),
-                subtitle = stringResource(R.string.notif_settings_send_test_desc),
-                accessibilityLabel = "Send a test notification",
-                isDark = isDark,
-                reduceMotion = a11y.reduceMotion,
-                reduceTransparency = a11y.reduceTransparency,
-                onClick = onSendTestNotification,
-                leadingContent = {
-                    Icon(
-                        imageVector = Icons.Outlined.BugReport,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                trailingChevron = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                modifier = Modifier.testTag("settings_notif_send_test_row")
-            )
-            if (onRunProtectSelfTest != null) {
-                GlassRow(
-                    title = "Protect self-test",
-                    subtitle = "Debug check: AES-256 protect & unlock (4–64 chars, Unicode, emoji)",
-                    accessibilityLabel = "Run PDF Protect self-test",
-                    isDark = isDark,
-                    reduceMotion = a11y.reduceMotion,
-                    reduceTransparency = a11y.reduceTransparency,
-                    onClick = onRunProtectSelfTest,
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.BugReport,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    trailingChevron = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    modifier = Modifier.testTag("settings_debug_protect_self_test_row")
-                )
-            }
-        }
     }
 
     val editingWhich = editingQuietTime
