@@ -689,9 +689,7 @@ fun PaperlyRootApp(
         }
 
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (showTourModal) Modifier.blur(24.dp) else Modifier)
+            modifier = Modifier.fillMaxSize()
         ) {
             if (mountAppUi && !isResolvingColdIntent) {
                 val initialStartDestination = remember { coldStartRoute ?: HomeRoute }

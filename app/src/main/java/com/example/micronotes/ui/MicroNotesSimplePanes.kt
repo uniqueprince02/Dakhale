@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,22 +29,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertPageBreak
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
@@ -78,18 +86,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import com.example.micronotes.engine.MicroNotesImpositionEngine
 import com.example.micronotes.model.MicroLayoutMode
 import com.example.micronotes.model.MicroNotesConfig
@@ -227,23 +245,49 @@ fun MicroNotesPagesGridPane(
     state: MicroNotesUiState,
     isWide: Boolean,
     onChangeFiles: () -> Unit,
+    onAddPdf: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onAddBlankEnd: () -> Unit,
     onApplyRanges: (String, String) -> Unit,
+    onBeginDrag: () -> Unit,
+    onDragMove: (Int, Int) -> Unit,
+    onEndDrag: () -> Unit,
     onMovePage: (Int, Int) -> Unit,
     onRotatePage: (Int) -> Unit,
     onDuplicatePage: (Int) -> Unit,
     onInsertBlankAfter: (Int) -> Unit,
     onRemovePage: (Int) -> Unit,
+    onRemovePages: (Set<String>) -> Unit,
     onContinueToStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val autoScrollEdgePx = with(density) { 64.dp.toPx() }
+    val autoScrollStepPx = with(density) { 14.dp.toPx() }
+    val gridState = rememberLazyGridState()
+
     var selectedPageIdx by remember { mutableStateOf<Int?>(null) }
+    var showAddSheet by remember { mutableStateOf(false) }
     var showRangeEditor by remember { mutableStateOf(false) }
+    var multiDeleteMode by remember { mutableStateOf(false) }
+    var markedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
     var includeText by remember(state.pageRangeInput) { mutableStateOf(state.pageRangeInput) }
     var excludeText by remember(state.excludeRangeInput) { mutableStateOf(state.excludeRangeInput) }
 
+    var draggedItemId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val latestPages by rememberUpdatedState(state.pages)
+    val latestMultiDelete by rememberUpdatedState(multiDeleteMode)
+    val latestOnBeginDrag by rememberUpdatedState(onBeginDrag)
+    val latestOnDragMove by rememberUpdatedState(onDragMove)
+    val latestOnEndDrag by rememberUpdatedState(onEndDrag)
+
     Column(modifier = modifier.fillMaxSize()) {
-        // Compact helper + Change files + Selection count header
+        // Compact helper + Add / Change files + Selection count header
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,7 +295,11 @@ fun MicroNotesPagesGridPane(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Tap any page to rotate, reorder, duplicate, or insert blank. Tap × to exclude.",
+                text = if (multiDeleteMode) {
+                    "Tap unwanted pages to mark them, then tap Delete below."
+                } else {
+                    "Hold & drag any page to reorder. Tap a page to edit. Tap × to delete."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant
             )
@@ -261,22 +309,40 @@ fun MicroNotesPagesGridPane(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "${state.pages.size} of ${state.totalSourcePages.coerceAtLeast(state.pages.size)} pages selected",
+                    text = if (multiDeleteMode) {
+                        "${markedForDelete.size} marked to delete"
+                    } else {
+                        "${state.pages.size} page${if (state.pages.size == 1) "" else "s"} ready"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = cs.primary
+                    color = if (multiDeleteMode) cs.error else cs.primary
                 )
-                OutlinedButton(
-                    onClick = onChangeFiles,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("micro_grid_change_files")
-                ) {
-                    Text("Change files")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { showAddSheet = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("micro_grid_add_page")
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                    OutlinedButton(
+                        onClick = onChangeFiles,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("micro_grid_change_files")
+                    ) {
+                        Text("Replace")
+                    }
                 }
             }
 
-            // Quick range chips
+            // Quick range + multi-delete chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,8 +351,10 @@ fun MicroNotesPagesGridPane(
             ) {
                 listOf("all" to "All", "odd" to "Odd", "even" to "Even").forEach { (spec, label) ->
                     FilterChip(
-                        selected = !showRangeEditor && state.pageRangeInput.equals(spec, ignoreCase = true) && state.excludeRangeInput.isBlank(),
+                        selected = !showRangeEditor && !multiDeleteMode && state.pageRangeInput.equals(spec, ignoreCase = true) && state.excludeRangeInput.isBlank(),
                         onClick = {
+                            multiDeleteMode = false
+                            markedForDelete = emptySet()
                             includeText = spec
                             excludeText = ""
                             showRangeEditor = false
@@ -298,10 +366,27 @@ fun MicroNotesPagesGridPane(
                 }
                 FilterChip(
                     selected = showRangeEditor,
-                    onClick = { showRangeEditor = !showRangeEditor },
+                    onClick = {
+                        multiDeleteMode = false
+                        markedForDelete = emptySet()
+                        showRangeEditor = !showRangeEditor
+                    },
                     leadingIcon = { Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Custom range") },
+                    label = { Text("Range") },
                     modifier = Modifier.heightIn(min = 48.dp)
+                )
+                FilterChip(
+                    selected = multiDeleteMode,
+                    onClick = {
+                        multiDeleteMode = !multiDeleteMode
+                        markedForDelete = emptySet()
+                        showRangeEditor = false
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(if (multiDeleteMode) "Done" else "Delete many") },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("micro_grid_multi_delete")
                 )
             }
 
@@ -352,8 +437,9 @@ fun MicroNotesPagesGridPane(
             }
         }
 
-        // Visual 2-column thumbnail grid (3 columns on tablets)
+        // Visual 2-column drag-to-reorder thumbnail grid (3 columns on tablets)
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(if (isWide) 3 else 2),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -362,23 +448,120 @@ fun MicroNotesPagesGridPane(
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("micro_page_thumbnail_grid")
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startOffset ->
+                            if (latestMultiDelete) return@detectDragGesturesAfterLongPress
+                            val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                item.key != "__add_page__" &&
+                                    startOffset.x.toInt() in item.offset.x..(item.offset.x + item.size.width) &&
+                                    startOffset.y.toInt() in item.offset.y..(item.offset.y + item.size.height)
+                            } ?: return@detectDragGesturesAfterLongPress
+                            draggedItemId = hit.key as? String ?: return@detectDragGesturesAfterLongPress
+                            dragOffset = Offset.Zero
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            latestOnBeginDrag()
+                        },
+                        onDrag = { change, dragAmount ->
+                            val activeId = draggedItemId ?: return@detectDragGesturesAfterLongPress
+                            change.consume()
+                            dragOffset += dragAmount
+
+                            val currentInfo = gridState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == activeId }
+                                ?: return@detectDragGesturesAfterLongPress
+                            val centerX = currentInfo.offset.x + currentInfo.size.width / 2f + dragOffset.x
+                            val centerY = currentInfo.offset.y + currentInfo.size.height / 2f + dragOffset.y
+
+                            val target = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                item.key != activeId &&
+                                    item.key != "__add_page__" &&
+                                    centerX in item.offset.x.toFloat()..(item.offset.x + item.size.width).toFloat() &&
+                                    centerY in item.offset.y.toFloat()..(item.offset.y + item.size.height).toFloat()
+                            }
+                            if (target != null) {
+                                val fromIdx = latestPages.indexOfFirst { it.id == activeId }
+                                val toIdx = latestPages.indexOfFirst { it.id == target.key }
+                                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                    dragOffset += Offset(
+                                        x = (currentInfo.offset.x - target.offset.x).toFloat(),
+                                        y = (currentInfo.offset.y - target.offset.y).toFloat()
+                                    )
+                                    latestOnDragMove(fromIdx, toIdx)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+
+                            val vpStart = gridState.layoutInfo.viewportStartOffset.toFloat()
+                            val vpEnd = gridState.layoutInfo.viewportEndOffset.toFloat()
+                            val scrollDelta = when {
+                                centerY < vpStart + autoScrollEdgePx -> -autoScrollStepPx
+                                centerY > vpEnd - autoScrollEdgePx -> autoScrollStepPx
+                                else -> 0f
+                            }
+                            if (scrollDelta != 0f) {
+                                scope.launch {
+                                    gridState.scrollBy(scrollDelta)
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            draggedItemId = null
+                            dragOffset = Offset.Zero
+                            latestOnEndDrag()
+                        },
+                        onDragCancel = {
+                            draggedItemId = null
+                            dragOffset = Offset.Zero
+                            latestOnEndDrag()
+                        }
+                    )
+                }
         ) {
             itemsIndexed(
                 items = state.pages,
                 key = { _, entry -> entry.id }
             ) { idx, entry ->
+                val isDragging = draggedItemId == entry.id
+                val isMarked = entry.id in markedForDelete
                 val thumbKey = "${entry.sourceDocId}:${entry.originalPageIndex0}:${entry.extraRotationDeg}"
                 val thumb = state.pageThumbnails[thumbKey]
+                val seqLabel = if (entry.isBlank) "B" else "${entry.displayPageNumber1.coerceAtLeast(1)}"
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = cs.surfaceContainerHigh,
-                    tonalElevation = 1.dp,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+                    tonalElevation = if (isDragging) 8.dp else 1.dp,
+                    shadowElevation = if (isDragging) 12.dp else 0.dp,
+                    border = BorderStroke(
+                        width = if (isDragging || isMarked) 2.5.dp else 1.dp,
+                        color = when {
+                            isMarked -> cs.error
+                            isDragging -> cs.primary
+                            else -> cs.outlineVariant.copy(alpha = 0.55f)
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.75f)
+                        .zIndex(if (isDragging) 10f else 0f)
+                        .then(if (!isDragging) Modifier.animateItem() else Modifier)
+                        .graphicsLayer {
+                            if (isDragging) {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                scaleX = 1.04f
+                                scaleY = 1.04f
+                                alpha = 0.94f
+                            }
+                        }
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { selectedPageIdx = idx }
+                        .clickable {
+                            if (multiDeleteMode) {
+                                markedForDelete = if (isMarked) markedForDelete - entry.id else markedForDelete + entry.id
+                            } else {
+                                selectedPageIdx = idx
+                            }
+                        }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (entry.isBlank) {
@@ -397,7 +580,7 @@ fun MicroNotesPagesGridPane(
                         } else if (thumb != null && !thumb.isRecycled) {
                             Image(
                                 bitmap = thumb.asImageBitmap(),
-                                contentDescription = "Page ${entry.displayPageNumber1}",
+                                contentDescription = "Page $seqLabel",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -413,10 +596,39 @@ fun MicroNotesPagesGridPane(
                             }
                         }
 
-                        // Bottom-left circular page number badge
+                        if (isMarked) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(cs.error.copy(alpha = 0.22f))
+                            )
+                        }
+
+                        // Subtle drag handle hint in top-left corner
+                        if (!multiDeleteMode) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = if (isDragging) 0.78f else 0.42f),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                                    .size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.DragIndicator,
+                                        contentDescription = "Hold and drag to reorder page $seqLabel",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Bottom-left sequential page number badge (always 1, 2, 3, 4... in edited order)
                         Surface(
                             shape = CircleShape,
-                            color = cs.primary,
+                            color = if (isMarked) cs.error else cs.primary,
                             shadowElevation = 2.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
@@ -425,10 +637,10 @@ fun MicroNotesPagesGridPane(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = if (entry.isBlank) "B" else "${idx + 1}",
+                                    text = seqLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = cs.onPrimary
+                                    color = if (isMarked) cs.onError else cs.onPrimary
                                 )
                             }
                         }
@@ -450,35 +662,106 @@ fun MicroNotesPagesGridPane(
                             }
                         }
 
-                        // Top-right circular X remove button (48.dp touch target)
-                        IconButton(
-                            onClick = { onRemovePage(idx) },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .minimumInteractiveComponentSize()
-                                .testTag("micro_remove_page_$idx")
-                        ) {
+                        // Top-right button: X to remove or checkmark in multi-delete mode
+                        if (multiDeleteMode) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.65f),
-                                modifier = Modifier.size(26.dp)
+                                color = if (isMarked) cs.error else Color.Black.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = "Exclude page ${idx + 1}",
+                                        Icons.Outlined.CheckCircle,
+                                        contentDescription = if (isMarked) "Marked for delete" else "Tap to mark",
                                         tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { onRemovePage(idx) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("micro_remove_page_$idx")
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "Delete page $seqLabel",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            // Trailing "+ Add page" card right inside the page selection grid
+            if (!multiDeleteMode) {
+                item(key = "__add_page__") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.surfaceContainerLow,
+                        border = BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.75f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showAddSheet = true }
+                            .testTag("micro_grid_add_tile")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = cs.primaryContainer,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.Add,
+                                        contentDescription = "Add page",
+                                        tint = cs.onPrimaryContainer,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "Add page",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary
+                            )
+                            Text(
+                                text = "PDF, photo or blank",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // Sticky bottom Continue CTA
+        // Sticky bottom CTA (Delete selected in multi-delete mode, or Continue to MicroNotes)
         Surface(
             color = cs.surfaceContainerLow,
             tonalElevation = 4.dp,
@@ -489,21 +772,119 @@ fun MicroNotesPagesGridPane(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                if (multiDeleteMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                multiDeleteMode = false
+                                markedForDelete = emptySet()
+                            },
+                            modifier = Modifier.heightIn(min = 52.dp)
+                        ) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                onRemovePages(markedForDelete)
+                                markedForDelete = emptySet()
+                                multiDeleteMode = false
+                            },
+                            enabled = markedForDelete.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.error,
+                                contentColor = cs.onError
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .testTag("micro_confirm_multi_delete")
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Delete ${markedForDelete.size} page${if (markedForDelete.size == 1) "" else "s"}",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onContinueToStudio,
+                        enabled = state.pages.isNotEmpty(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("micro_continue_to_studio")
+                    ) {
+                        Text(
+                            text = "Continue to MicroNotes (${state.pages.size} page${if (state.pages.size == 1) "" else "s"})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    // Add page bottom sheet (Add PDF, Add Photos, or Add Blank page)
+    if (showAddSheet) {
+        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Add pages",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
                 Button(
-                    onClick = onContinueToStudio,
-                    enabled = state.pages.isNotEmpty(),
+                    onClick = {
+                        showAddSheet = false
+                        onAddPdf()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .testTag("micro_continue_to_studio")
                 ) {
-                    Text(
-                        text = "Continue to MicroNotes (${state.pages.size} page${if (state.pages.size == 1) "" else "s"})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Add PDF pages")
+                }
+                OutlinedButton(
+                    onClick = {
+                        showAddSheet = false
+                        onAddPhotos()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Add photos")
+                }
+                OutlinedButton(
+                    onClick = {
+                        showAddSheet = false
+                        onAddBlankEnd()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Outlined.InsertPageBreak, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Insert blank page at end")
                 }
             }
         }
@@ -522,7 +903,7 @@ fun MicroNotesPagesGridPane(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (entry.isBlank) "Blank page (position ${idx + 1})" else "Page ${entry.displayPageNumber1} (position ${idx + 1})",
+                        text = if (entry.isBlank) "Blank page (position ${idx + 1})" else "Page ${entry.displayPageNumber1.coerceAtLeast(1)} (position ${idx + 1})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -596,7 +977,7 @@ fun MicroNotesPagesGridPane(
                         ) {
                             Icon(Icons.Outlined.DeleteOutline, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Remove")
+                            Text("Delete")
                         }
                     }
                 }

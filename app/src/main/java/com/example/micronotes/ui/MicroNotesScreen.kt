@@ -382,12 +382,28 @@ fun MicroNotesScreen(
                                 replaceModeOnNextPick = true
                                 multiPdfPicker.launch(arrayOf("application/pdf"))
                             },
+                            onAddPdf = {
+                                replaceModeOnNextPick = false
+                                multiPdfPicker.launch(arrayOf("application/pdf"))
+                            },
+                            onAddPhotos = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onAddBlankEnd = {
+                                vm.insertBlankAfter(state.pages.lastIndex)
+                            },
                             onApplyRanges = vm::applyPageRanges,
+                            onBeginDrag = vm::beginDragReorder,
+                            onDragMove = vm::movePageDuringDrag,
+                            onEndDrag = vm::endDragReorder,
                             onMovePage = vm::movePage,
                             onRotatePage = vm::rotatePage,
                             onDuplicatePage = vm::duplicatePage,
                             onInsertBlankAfter = vm::insertBlankAfter,
                             onRemovePage = vm::removePage,
+                            onRemovePages = vm::removePages,
                             onContinueToStudio = { vm.setStage(MicroScreenStage.STUDIO) },
                             modifier = Modifier.weight(1f)
                         )

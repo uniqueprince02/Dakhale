@@ -18,10 +18,12 @@ class PaperlyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.example.notifications.DakhaleNotificationManager.ensureChannels(applicationContext)
         com.example.service.SlideFontRegistry.init(applicationContext)
-        // Initialize heavy PDFBox assets, debug self-check, and temp cleanup off the main thread
+        // Initialize notification channels, heavy PDFBox assets, debug self-check, and temp cleanup off the main thread
         appScope.launch {
+            runCatching {
+                com.example.notifications.DakhaleNotificationManager.ensureChannels(applicationContext)
+            }
             if (BuildConfig.DEBUG) {
                 logDebugBuildSelfCheck()
             }

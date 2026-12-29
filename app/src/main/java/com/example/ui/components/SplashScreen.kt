@@ -64,7 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import com.example.service.AppUpdaterInstaller
+import com.example.BuildConfig
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -311,7 +311,7 @@ fun PaperlySplashScreen(
             .semantics { contentDescription = "Dakhale loading splash screen" }
             .testTag("splash_screen_container")
     ) {
-        // a) Soft inner rounded window reveal expanding cleanly inside the full-screen opaque backdrop
+        // a) Soft inner radial reveal expanding cleanly with GPU-only transforms (no per-frame clip path rasterization)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -321,7 +321,6 @@ fun PaperlySplashScreen(
                     scaleY = reveal
                     alpha = reveal
                 }
-                .clip(RoundedCornerShape(((1f - revealProgress.value) * 44f).coerceAtLeast(0f).dp))
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
@@ -542,9 +541,8 @@ fun PaperlySplashScreen(
                         shape = RoundedCornerShape(99.dp),
                         border = BorderStroke(1.dp, BurntOrange.copy(alpha = 0.24f))
                     ) {
-                        val splashContext = LocalContext.current
-                        val installedVer = remember(splashContext) {
-                            AppUpdaterInstaller.getInstalledVersion(splashContext).versionName
+                        val installedVer = remember {
+                            BuildConfig.VERSION_NAME
                                 .trim()
                                 .removePrefix("v")
                                 .removePrefix("V")

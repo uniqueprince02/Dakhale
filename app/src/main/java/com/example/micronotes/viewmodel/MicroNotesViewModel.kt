@@ -187,7 +187,9 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 pushUndo(_uiState.value.pages)
                 val updatedSources = if (replaceExisting) listOf(doc) else _uiState.value.sources + doc
-                val updatedPages = if (replaceExisting) newEntries else _uiState.value.pages + newEntries
+                val updatedPages = MicroNotesImpositionEngine.renumberPagesSequentially(
+                    if (replaceExisting) newEntries else _uiState.value.pages + newEntries
+                )
                 val totalSourceCount = updatedSources.sumOf { it.pageCount }
                 val nextStage = if (replaceExisting && _uiState.value.stage == MicroScreenStage.ENTRY) {
                     MicroScreenStage.STUDIO
@@ -399,20 +401,46 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = false) }
     }
 
+    private var dragSnapshot: List<MicroPageEntry>? = null
+
+    fun beginDragReorder() {
+        dragSnapshot = _uiState.value.pages
+    }
+
+    fun movePageDuringDrag(fromIndex: Int, toIndex: Int) {
+        val cur = _uiState.value.pages.toMutableList()
+        if (fromIndex !in cur.indices || toIndex !in cur.indices || fromIndex == toIndex) return
+        val item = cur.removeAt(fromIndex)
+        cur.add(toIndex, item)
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(cur)
+        _uiState.update { it.copy(pages = renumbered) }
+    }
+
+    fun endDragReorder() {
+        val snapshot = dragSnapshot
+        dragSnapshot = null
+        if (snapshot != null && snapshot.map { it.id } != _uiState.value.pages.map { it.id }) {
+            pushUndo(snapshot)
+            recomputePlanAndPreview()
+        }
+    }
+
     fun undo() {
         if (undoStack.isEmpty()) return
-        val prev = undoStack.removeLast()
+        val prev = MicroNotesImpositionEngine.renumberPagesSequentially(undoStack.removeLast())
         redoStack.addLast(_uiState.value.pages)
         _uiState.update { it.copy(pages = prev, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
         recomputePlanAndPreview()
+        ensureGridThumbnailsLoaded()
     }
 
     fun redo() {
         if (redoStack.isEmpty()) return
-        val next = redoStack.removeLast()
+        val next = MicroNotesImpositionEngine.renumberPagesSequentially(redoStack.removeLast())
         undoStack.addLast(_uiState.value.pages)
         _uiState.update { it.copy(pages = next, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
         recomputePlanAndPreview()
+        ensureGridThumbnailsLoaded()
     }
 
     fun applyPageRanges(includeSpec: String, excludeSpec: String) {
@@ -434,7 +462,9 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
             excludeSpec = excludeSpec,
             totalPages = basePages.size
         )
-        val filtered = selected1Based.mapNotNull { basePages.getOrNull(it - 1) }
+        val filtered = MicroNotesImpositionEngine.renumberPagesSequentially(
+            selected1Based.mapNotNull { basePages.getOrNull(it - 1) }
+        )
         pushUndo(state.pages)
         _uiState.update {
             it.copy(
@@ -446,6 +476,7 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         recomputePlanAndPreview()
+        ensureGridThumbnailsLoaded()
     }
 
     fun movePage(fromIndex: Int, toIndex: Int) {
@@ -454,7 +485,8 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         pushUndo(_uiState.value.pages)
         val item = cur.removeAt(fromIndex)
         cur.add(toIndex, item)
-        _uiState.update { it.copy(pages = cur) }
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(cur)
+        _uiState.update { it.copy(pages = renumbered) }
         recomputePlanAndPreview()
     }
 
@@ -473,7 +505,8 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         val target = cur.getOrNull(index) ?: return
         pushUndo(_uiState.value.pages)
         cur.add(index + 1, target.copy(id = "${target.id}_dup_${System.nanoTime()}", isDuplicate = true))
-        _uiState.update { it.copy(pages = cur) }
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(cur)
+        _uiState.update { it.copy(pages = renumbered) }
         recomputePlanAndPreview()
     }
 
@@ -482,7 +515,8 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         val insertPos = (index + 1).coerceIn(0, cur.size)
         pushUndo(_uiState.value.pages)
         cur.add(insertPos, MicroNotesImpositionEngine.blankEntry(System.nanoTime().toInt()))
-        _uiState.update { it.copy(pages = cur) }
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(cur)
+        _uiState.update { it.copy(pages = renumbered) }
         recomputePlanAndPreview()
     }
 
@@ -491,7 +525,19 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
         if (index !in cur.indices) return
         pushUndo(_uiState.value.pages)
         cur.removeAt(index)
-        _uiState.update { it.copy(pages = cur) }
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(cur)
+        _uiState.update { it.copy(pages = renumbered) }
+        recomputePlanAndPreview()
+    }
+
+    fun removePages(idsToRemove: Set<String>) {
+        if (idsToRemove.isEmpty()) return
+        val state = _uiState.value
+        val kept = state.pages.filterNot { it.id in idsToRemove }
+        if (kept.size == state.pages.size) return
+        pushUndo(state.pages)
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(kept)
+        _uiState.update { it.copy(pages = renumbered) }
         recomputePlanAndPreview()
     }
 
@@ -514,7 +560,8 @@ class MicroNotesViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (keep.size != state.pages.size) {
                 pushUndo(state.pages)
-                _uiState.update { it.copy(pages = keep, isScanningCrops = false) }
+                val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(keep)
+                _uiState.update { it.copy(pages = renumbered, isScanningCrops = false) }
                 recomputePlanAndPreview()
             } else {
                 _uiState.update { it.copy(isScanningCrops = false) }

@@ -344,4 +344,65 @@ class MicroNotesImpositionEngineTest {
         val scale90 = sheets90[0].front.cells[0].scaleFactor
         assertEquals(scale100 * 0.9f, scale90, 0.0005f)
     }
+
+    @Test
+    fun editedSparsePages_renumberSequentially_andSplitUsesEditedOrder() {
+        val sparse = listOf(4, 5, 6, 9, 11, 17).mapIndexed { i, orig ->
+            MicroPageEntry(
+                id = "doc1_p_$orig",
+                sourceDocId = "doc1",
+                sourceDocName = "Sample.pdf",
+                originalPageIndex0 = orig - 1,
+                displayPageNumber1 = orig
+            )
+        }
+        val renumbered = MicroNotesImpositionEngine.renumberPagesSequentially(sparse)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), renumbered.map { it.displayPageNumber1 })
+
+        val cfg = MicroNotesConfig(
+            outputMode = MicroOutputMode.N_UP,
+            layoutMode = com.example.micronotes.model.MicroLayoutMode.SEQUENTIAL,
+            pagesPerSheet = 6,
+            useCustomGrid = false,
+            duplexMode = MicroDuplexMode.SINGLE_SIDED
+        )
+        val (sheets, _) = MicroNotesImpositionEngine.buildSheetPlan(sparse, cfg)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), sheets[0].front.cells.map { it.page?.displayPageNumber1 })
+
+        // Front & back split also uses edited sequential numbers 1..6 (never 4,5,6,9,11,17)
+        val splitCfg = cfg.copy(layoutMode = com.example.micronotes.model.MicroLayoutMode.FRONT_BACK_SPLIT, pagesPerSheet = 4)
+        val (splitSheets, _) = MicroNotesImpositionEngine.buildSheetPlan(sparse, splitCfg)
+        assertEquals(listOf(1, 3, 5, null), splitSheets[0].front.cells.map { it.page?.displayPageNumber1 })
+        assertEquals(listOf(4, 2, null, 6), splitSheets[0].back!!.cells.map { it.page?.displayPageNumber1 })
+    }
+
+    @Test
+    fun renumberPagesSequentially_skipsBlankPages() {
+        val list = listOf(
+            MicroPageEntry("p10", "doc1", "A.pdf", 9, 10),
+            MicroNotesImpositionEngine.blankEntry(1),
+            MicroPageEntry("p15", "doc1", "A.pdf", 14, 15),
+            MicroPageEntry("p20", "doc1", "A.pdf", 19, 20)
+        )
+        val out = MicroNotesImpositionEngine.renumberPagesSequentially(list)
+        assertEquals(listOf(1, 0, 2, 3), out.map { it.displayPageNumber1 })
+    }
+
+    @Test
+    fun cellPageNumbers_doesNotReserveBottomBackgroundStrip() {
+        val pages = makePages(4)
+        val baseCfg = MicroNotesConfig(
+            pagesPerSheet = 4,
+            useCustomGrid = false,
+            sizeAdjustPercent = 100
+        )
+        val cfgWithNum = baseCfg.copy(decorations = baseCfg.decorations.copy(cellPageNumbers = true))
+        val cfgWithoutNum = baseCfg.copy(decorations = baseCfg.decorations.copy(cellPageNumbers = false))
+        val (withNum, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfgWithNum)
+        val (withoutNum, _) = MicroNotesImpositionEngine.buildSheetPlan(pages, cfgWithoutNum)
+        val cWith = withNum[0].front.cells[0]
+        val cWithout = withoutNum[0].front.cells[0]
+        assertEquals(cWithout.contentBottomPt, cWith.contentBottomPt, 0.01f)
+        assertEquals(cWithout.contentHeightPt, cWith.contentHeightPt, 0.01f)
+    }
 }

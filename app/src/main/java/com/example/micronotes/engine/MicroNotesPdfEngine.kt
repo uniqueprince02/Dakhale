@@ -307,17 +307,29 @@ object MicroNotesPdfEngine {
                                 content.stroke()
                             }
 
-                            // Small original page number label below cell
+                            // Small sequential page number badge placed inside the PDF page (not in the bottom background)
                             if (config.decorations.cellPageNumbers && p != null && !p.isBlank && p.displayPageNumber1 > 0) {
                                 val lblSize = config.decorations.pageNumFontSizePt.coerceIn(3.5f, 10f)
                                 val lbl = p.displayPageNumber1.toString()
                                 val textW = font.getStringWidth(lbl) / 1000f * lblSize
-                                val tx = cell.cellLeftPt + (cell.cellWidthPt - textW) / 2f
-                                val ty = cell.cellBottomPt + 1.5f
+                                val padX = 2.4f
+                                val padY = 1.2f
+                                val pillW = (textW + padX * 2f).coerceAtMost(cell.contentWidthPt - 2f).coerceAtLeast(textW)
+                                val pillH = (lblSize + padY * 2f).coerceAtMost(cell.contentHeightPt - 2f).coerceAtLeast(lblSize)
+                                val insetBottom = (cell.contentHeightPt * 0.025f).coerceIn(1.5f, 4.5f)
+                                val pillLeft = cell.contentLeftPt + (cell.contentWidthPt - pillW) / 2f
+                                val pillBottom = cell.contentBottomPt + insetBottom
+                                content.setNonStrokingColor(1f, 1f, 1f)
+                                content.addRect(pillLeft, pillBottom, pillW, pillH)
+                                content.fill()
+                                content.setStrokingColor(0.76f, 0.76f, 0.76f)
+                                content.setLineWidth(0.25f)
+                                content.addRect(pillLeft, pillBottom, pillW, pillH)
+                                content.stroke()
                                 content.beginText()
                                 content.setFont(font, lblSize)
-                                content.setNonStrokingColor(0.32f, 0.32f, 0.32f)
-                                content.newLineAtOffset(tx, ty)
+                                content.setNonStrokingColor(0.14f, 0.14f, 0.14f)
+                                content.newLineAtOffset(pillLeft + (pillW - textW) / 2f, pillBottom + padY + lblSize * 0.12f)
                                 content.showText(lbl)
                                 content.endText()
                             }
@@ -904,8 +916,8 @@ object MicroNotesPdfEngine {
                     canvas.drawRect(dLeft, dTop, dRight, dBottom, Paint().apply { color = Color.rgb(240, 236, 232) })
                 }
 
-                // Crisp high-contrast original page number badge (matches reference app readability)
-                if (page.displayPageNumber1 > 0) {
+                // Crisp high-contrast sequential page number badge when Guide blocks are enabled
+                if (showGuides && page.displayPageNumber1 > 0) {
                     val minSide = min(dRight - dLeft, dBottom - dTop).coerceAtLeast(24f)
                     val radius = (minSide * 0.19f).coerceIn(12f, 26f)
                     labelPaint.textSize = (radius * 1.15f).coerceIn(12f, 28f)
@@ -916,8 +928,36 @@ object MicroNotesPdfEngine {
                     canvas.drawText(page.displayPageNumber1.toString(), bx, by - textOffset, labelPaint)
                 }
 
+                // Small sequential page number pill inside the PDF page (never in the bottom background)
                 if (config.decorations.cellPageNumbers && page.displayPageNumber1 > 0) {
-                    canvas.drawText(page.displayPageNumber1.toString(), (cLeft + cRight) / 2f, cBottom - 2f, smallNumPaint)
+                    val lbl = page.displayPageNumber1.toString()
+                    val textW = smallNumPaint.measureText(lbl)
+                    val fm = smallNumPaint.fontMetrics
+                    val textH = (fm.descent - fm.ascent)
+                    val padX = 4f
+                    val padY = 2f
+                    val pillW = (textW + padX * 2f).coerceAtMost((dRight - dLeft - 2f).coerceAtLeast(textW))
+                    val pillH = (textH + padY * 2f).coerceAtMost((dBottom - dTop - 2f).coerceAtLeast(textH))
+                    val insetBottom = ((dBottom - dTop) * 0.03f).coerceIn(3f, 8f)
+                    val pillRect = RectF(
+                        (dLeft + dRight - pillW) / 2f,
+                        dBottom - insetBottom - pillH,
+                        (dLeft + dRight + pillW) / 2f,
+                        dBottom - insetBottom
+                    )
+                    val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(242, 255, 255, 255)
+                        style = Paint.Style.FILL
+                    }
+                    val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(180, 180, 180, 180)
+                        style = Paint.Style.STROKE
+                        strokeWidth = 0.8f
+                    }
+                    canvas.drawRect(pillRect, pillBg)
+                    canvas.drawRect(pillRect, pillStroke)
+                    val baselineY = pillRect.centerY() - (fm.descent + fm.ascent) / 2f
+                    canvas.drawText(lbl, pillRect.centerX(), baselineY, smallNumPaint)
                 }
             } else {
                 canvas.drawRect(cLeft, cTop, cRight, cBottom, Paint().apply { color = Color.rgb(247, 245, 243) })

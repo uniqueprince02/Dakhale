@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.PreferencesRepository
 import com.example.model.ActiveDocumentSession
 import com.example.model.AppSettings
@@ -99,6 +100,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -236,25 +238,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val textCodeService = TextCodeService()
 
     val settings: StateFlow<AppSettings> = prefsRepo.settingsFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
     val recentFiles: StateFlow<List<RecentFileItem>> = prefsRepo.recentFilesFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val favoriteDocIds: StateFlow<Set<String>> = prefsRepo.favoriteDocIdsFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     val githubRepo: StateFlow<String> = prefsRepo.githubRepoFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val lastSeenUpdateVersion: StateFlow<String> = prefsRepo.lastSeenUpdateVersionFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val pinnedQuickToolIds: StateFlow<List<String>> = prefsRepo.pinnedQuickToolIdsFlow
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val homeSmartToolIds: StateFlow<List<String>> = prefsRepo.toolUsageStatsFlow
         .map { com.example.model.HomeSmartToolsResolver.resolveFourHomeTools(it) }
+        .flowOn(Dispatchers.IO)
         .stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
@@ -312,17 +321,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             installedVersionName = installedVer,
             availableUpdate = availableEntry
         )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        ReleaseChangelogCatalog.builtInEntries(
-            AppUpdaterInstaller.getInstalledVersion(getApplication()).versionName
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            ReleaseChangelogCatalog.builtInEntries(BuildConfig.VERSION_NAME)
         )
-    )
 
-    private val _installedVersionCode = MutableStateFlow(
-        AppUpdaterInstaller.getInstalledVersion(application).versionCode
-    )
+    private val _installedVersionCode = MutableStateFlow(BuildConfig.VERSION_CODE)
 
     val updateState: StateFlow<UpdateState> = combine(
         prefsRepo.cachedAvailableUpdateFlow,
@@ -334,14 +341,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             installedVersionCode = installedCode,
             bubbleEnabled = currentSettings.showUpdateBubbleOnHome
         )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        UpdateState(
-            installedVersionCode = _installedVersionCode.value,
-            bubbleEnabled = true
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            UpdateState(
+                installedVersionCode = _installedVersionCode.value,
+                bubbleEnabled = true
+            )
         )
-    )
 
     val showSettingsUpdateDot: StateFlow<Boolean> = updateState
         .map { it.showNotificationDot }

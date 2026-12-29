@@ -352,6 +352,22 @@ object MicroNotesImpositionEngine {
     }
 
     /**
+     * Renumbers non-blank pages sequentially (1, 2, 3, 4...) in the user's edited order,
+     * so deleting, reordering, duplicating, or combining PDFs never shows stale source numbers.
+     */
+    fun renumberPagesSequentially(pages: List<MicroPageEntry>): List<MicroPageEntry> {
+        var nextNum = 1
+        return pages.map { entry ->
+            if (entry.isBlank) {
+                if (entry.displayPageNumber1 == 0) entry else entry.copy(displayPageNumber1 = 0)
+            } else {
+                val seq = nextNum++
+                if (entry.displayPageNumber1 == seq) entry else entry.copy(displayPageNumber1 = seq)
+            }
+        }
+    }
+
+    /**
      * Master imposition planner turning selected pages + config into exact sheet/side/cell plans.
      */
     fun buildSheetPlan(
@@ -362,7 +378,8 @@ object MicroNotesImpositionEngine {
         estimatedBaseFontPt: Float = 11f,
         costPerSheet: Double = 0.0
     ): Pair<List<MicroSheetPlan>, MicroStats> {
-        val firstNonBlank = pages.firstOrNull { !it.isBlank }
+        val numberedPages = renumberPagesSequentially(pages)
+        val firstNonBlank = numberedPages.firstOrNull { !it.isBlank }
         val sampleSize = firstNonBlank?.let(pageSizeLookup) ?: Pair(595.28f, 841.89f)
         val (sheetW, sheetH) = resolveSheetSizePt(config, sampleSize.first, sampleSize.second)
         val isLandscape = sheetW > sheetH
@@ -397,10 +414,10 @@ object MicroNotesImpositionEngine {
         }
 
         val sheets = mutableListOf<MicroSheetPlan>()
-        val originalNonBlankCount = pages.count { !it.isBlank }
+        val originalNonBlankCount = numberedPages.count { !it.isBlank }
 
         if (isBooklet) {
-            val paddedList = pages.toMutableList()
+            val paddedList = numberedPages.toMutableList()
             while (paddedList.isNotEmpty() && paddedList.size % 4 != 0) {
                 paddedList.add(blankEntry(paddedList.size))
             }
@@ -447,9 +464,9 @@ object MicroNotesImpositionEngine {
             }
         } else if (isSplitMode) {
             val workingPages = if (config.startEachDocOnFreshSheet) {
-                insertChapterPadding(pages, nPerSide * 2)
+                insertChapterPadding(numberedPages, nPerSide * 2)
             } else {
-                pages
+                numberedPages
             }
             val sheetCapacity = nPerSide * 2
             val totalSheets = if (workingPages.isEmpty()) 0 else ceil(workingPages.size.toDouble() / sheetCapacity).toInt()
@@ -503,9 +520,9 @@ object MicroNotesImpositionEngine {
             }
         } else {
             val workingPages = if (config.startEachDocOnFreshSheet) {
-                insertChapterPadding(pages, if (isDuplex) nPerSide * 2 else nPerSide)
+                insertChapterPadding(numberedPages, if (isDuplex) nPerSide * 2 else nPerSide)
             } else {
-                pages
+                numberedPages
             }
             val sideChunks = if (workingPages.isEmpty()) {
                 emptyList()
@@ -677,9 +694,8 @@ object MicroNotesImpositionEngine {
         val headerReservePt = if (config.decorations.headerLine) {
             (config.decorations.headerFontSizePt + 5f) * 1.15f
         } else 0f
-        val pageLabelReservePt = if (config.decorations.cellPageNumbers) {
-            (config.decorations.pageNumFontSizePt + 2.5f)
-        } else 0f
+        // Page numbers are drawn inside each PDF page itself, not in a bottom background strip.
+        val pageLabelReservePt = 0f
 
         val leftBound = edgePt + bindArr[0]
         val rightBound = sheetW - edgePt - bindArr[1]
