@@ -59,7 +59,7 @@ import com.example.effects.SeasonalEffectForegroundCanvas
 import com.example.effects.SeasonalTheme
 import com.example.effects.SeasonalThemeCatalog
 import com.example.effects.ThemeCategory
-import com.example.effects.rememberEffectPowerProfile
+import com.example.effects.EffectPowerProfile
 import com.example.effects.SeasonId
 import com.example.model.AppSettings
 import com.example.model.HomeEffectMode
@@ -510,7 +510,13 @@ private fun HomeThemePreviewGalleryDialog(
     onPreviewOnHome: (String) -> Unit,
     onPinTheme: (String) -> Unit
 ) {
-    val powerProfile = rememberEffectPowerProfile(HomeEffectQuality.FULL, a11y)
+    val powerProfile = remember {
+        EffectPowerProfile(
+            isThermallyThrottled = false,
+            isPowerSave = false,
+            effectiveLightMode = true
+        )
+    }
     val lang = remember { Locale.getDefault().language }
 
     Dialog(
@@ -597,6 +603,11 @@ private fun ThemeGalleryPreviewRow(
 ) {
     val shape = RoundedCornerShape(22.dp)
     val greeting = theme.greetingForLanguage(lang)
+    val isDarkLuxeTheme = theme.id == "new_year"
+    val effectiveRowDark = isDark || isDarkLuxeTheme
+    val rowBgColor = if (isDarkLuxeTheme) Color(0xFF0A0912) else MaterialTheme.colorScheme.surface
+    val titleColor = if (isDarkLuxeTheme) Color(0xFFFFE082) else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (isDarkLuxeTheme) Color(0xFFD6CFF2) else MaterialTheme.colorScheme.onSurfaceVariant
     val categoryLabel = when {
         theme.category == ThemeCategory.SEASON -> "Season"
         theme.category == ThemeCategory.NATIONAL -> "National Day"
@@ -608,20 +619,20 @@ private fun ThemeGalleryPreviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(rowBgColor)
     ) {
         SeasonalEffectBackdropLayer(
             theme = theme,
-            isDark = isDark,
-            reduceTransparency = a11y.reduceTransparency,
-            isLightMode = powerProfile.effectiveLightMode,
+            isDark = effectiveRowDark,
+            reduceTransparency = true,
+            isLightMode = true,
             modifier = Modifier.matchParentSize()
         )
         SeasonalEffectForegroundCanvas(
             theme = theme,
-            isDark = isDark,
+            isDark = effectiveRowDark,
             isVisible = true,
-            reduceMotion = a11y.reduceMotion,
+            reduceMotion = true,
             reduceTransparency = a11y.reduceTransparency,
             powerProfile = powerProfile,
             modifier = Modifier.matchParentSize()
@@ -642,7 +653,7 @@ private fun ThemeGalleryPreviewRow(
                         text = theme.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -650,7 +661,7 @@ private fun ThemeGalleryPreviewRow(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -662,6 +673,18 @@ private fun ThemeGalleryPreviewRow(
             ) {
                 OutlinedButton(
                     onClick = onPreviewOnHome,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isDarkLuxeTheme) {
+                            Color(0xFF171324).copy(alpha = 0.88f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.78f else 0.90f)
+                        },
+                        contentColor = if (isDarkLuxeTheme) Color(0xFFFFE082) else MaterialTheme.colorScheme.primary
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDarkLuxeTheme) Color(0xFFFFD54F).copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -673,7 +696,16 @@ private fun ThemeGalleryPreviewRow(
                 Button(
                     onClick = onPinTheme,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isPinned) MaterialTheme.colorScheme.secondary else accent
+                        containerColor = when {
+                            isPinned -> MaterialTheme.colorScheme.secondary
+                            isDarkLuxeTheme -> Color(0xFFFFC947)
+                            else -> accent
+                        },
+                        contentColor = when {
+                            isPinned -> MaterialTheme.colorScheme.onSecondary
+                            isDarkLuxeTheme -> Color(0xFF120F06)
+                            else -> MaterialTheme.colorScheme.onPrimary
+                        }
                     ),
                     modifier = Modifier
                         .weight(1f)

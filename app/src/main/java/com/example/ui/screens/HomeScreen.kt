@@ -187,10 +187,12 @@ import com.example.ui.components.QuickToolsCatalog
 import com.example.ui.components.UpdateBubbleLayoutCalculator
 import com.example.ui.components.UpdateNotificationDot
 import com.example.ui.components.UpdatePalette
+import com.example.ui.components.NewYear2027Card
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.ui.components.rememberUpdatePalette
+import com.example.ui.components.shouldShowNewYear2027Card
 import androidx.compose.ui.platform.LocalContext
 import com.example.effects.ClockProvider
 import com.example.effects.EffectPowerProfile
@@ -278,6 +280,7 @@ fun HomeScreen(
     clockProvider: ClockProvider = SystemClockProvider,
     onEnsureHomeEffectWindow: (dateIso: String, nowMs: Long) -> Unit = { _, _ -> },
     onCancelHomeThemePreview: () -> Unit = {},
+    onDismissNewYearCard: (Int) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -610,6 +613,29 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
 
+                val showNewYearCard = shouldShowNewYear2027Card(
+                    activeDate = activeDate,
+                    settings = settings,
+                    previewThemeId = previewHomeThemeId
+                )
+
+                if (showNewYearCard) {
+                    item(key = "new_year_2027_card") {
+                        NewYear2027Card(
+                            activeDate = activeDate,
+                            isDark = isDark,
+                            isVisible = isHeroEffectVisible,
+                            isLifecycleResumed = isLifecycleResumed,
+                            reduceMotion = a11y.reduceMotion,
+                            reduceTransparency = a11y.reduceTransparency,
+                            isLightQuality = effectPowerProfile.effectiveLightMode,
+                            previewSecondsRemaining = if (previewHomeThemeId == "new_year") previewHomeSecondsRemaining else 0,
+                            onCancelPreview = onCancelHomeThemePreview,
+                            onDismiss = onDismissNewYearCard
+                        )
+                    }
+                }
+
                 // Hero + Quick Actions (Two-pane on wide screens)
                 item {
                     if (isWide) {
@@ -625,7 +651,7 @@ fun HomeScreen(
                                     powerProfile = effectPowerProfile,
                                     resolvedTheme = resolvedHeroTheme,
                                     isEffectVisible = isHeroEffectVisible,
-                                    previewSecondsRemaining = previewHomeSecondsRemaining,
+                                    previewSecondsRemaining = if (showNewYearCard && previewHomeThemeId == "new_year") 0 else previewHomeSecondsRemaining,
                                     seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                     onCancelPreview = onCancelHomeThemePreview,
                                     onOpenSingle = onOpenSingleFile,
@@ -662,7 +688,7 @@ fun HomeScreen(
                                 powerProfile = effectPowerProfile,
                                 resolvedTheme = resolvedHeroTheme,
                                 isEffectVisible = isHeroEffectVisible,
-                                previewSecondsRemaining = previewHomeSecondsRemaining,
+                                previewSecondsRemaining = if (showNewYearCard && previewHomeThemeId == "new_year") 0 else previewHomeSecondsRemaining,
                                 seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                 onCancelPreview = onCancelHomeThemePreview,
                                 onOpenSingle = onOpenSingleFile,
@@ -1804,10 +1830,12 @@ internal fun OpenFilesHeroCard(
     val surfaceContainerHigh = scheme.surfaceContainerHigh
     val surfaceContainer = scheme.surfaceContainer
     val surface = scheme.surface
-    val titleColor = scheme.onSurface
-    val subtitleColor = scheme.onSurfaceVariant
+    val isNewYearLuxe = activeTheme?.id == "new_year"
+    val effectiveCardDark = isDark || isNewYearLuxe
+    val titleColor = if (isNewYearLuxe) Color(0xFFFFE57F) else scheme.onSurface
+    val subtitleColor = if (isNewYearLuxe) Color(0xFFD6CFF2) else scheme.onSurfaceVariant
     val outerGlowColor = if (activeTheme != null) {
-        Color(if (isDark) activeTheme.palette.rimDarkArgb else activeTheme.palette.rimLightArgb)
+        Color(if (effectiveCardDark) activeTheme.palette.rimDarkArgb else activeTheme.palette.rimLightArgb)
     } else {
         primary
     }
@@ -1959,7 +1987,7 @@ internal fun OpenFilesHeroCard(
         if (cardTheme != null) {
             SeasonalEffectBackdropLayer(
                 theme = cardTheme,
-                isDark = isDark,
+                isDark = effectiveCardDark,
                 reduceTransparency = reduceTransparency,
                 isLightMode = powerProfile.effectiveLightMode,
                 modifier = Modifier.matchParentSize()
@@ -1967,7 +1995,7 @@ internal fun OpenFilesHeroCard(
             if (!showAnyFullCardSeasonOverlay) {
                 SeasonalEffectForegroundCanvas(
                     theme = cardTheme,
-                    isDark = isDark,
+                    isDark = effectiveCardDark,
                     isVisible = isEffectVisible,
                     reduceMotion = a11y.reduceMotion,
                     reduceTransparency = reduceTransparency,

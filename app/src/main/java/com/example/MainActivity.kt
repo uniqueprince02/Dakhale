@@ -912,6 +912,7 @@ fun PaperlyRootApp(
                                 mainVm.ensureHomeEffectDailyWindowStarted(dateIso, nowMs)
                             },
                             onCancelHomeThemePreview = { mainVm.cancelHomeThemePreview() },
+                            onDismissNewYearCard = { year -> mainVm.dismissNewYearCard(year) },
                             onOpenSettings = {
                                 val hasUpdate = updateState.showNotificationDot
                                 mainVm.prepareOpenSettingsFromUpdateIndicator()

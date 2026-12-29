@@ -130,17 +130,22 @@ internal fun rememberEffectPowerProfile(
                 refreshThermal()
             }
         }
-        ContextCompat.registerReceiver(
-            context,
-            powerReceiver,
-            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        val receiverRegistered = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                powerReceiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            true
+        }.getOrDefault(false)
         onDispose {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null && powerManager != null) {
                 runCatching { powerManager.removeThermalStatusListener(thermalListener) }
             }
-            runCatching { context.unregisterReceiver(powerReceiver) }
+            if (receiverRegistered) {
+                runCatching { context.unregisterReceiver(powerReceiver) }
+            }
         }
     }
 
@@ -288,14 +293,21 @@ internal fun SeasonalEffectBackdropLayer(
     val bottomColor = Color(if (isDark) palette.darkGradBottomArgb else palette.lightGradBottomArgb)
     val tintColor = Color(if (isDark) palette.darkTintArgb else palette.lightTintArgb)
 
-    val blurModifier = if (
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !reduceTransparency &&
-        !isLightMode &&
-        palette.supportsFrostedBlur
-    ) {
+    val frostedEffect = remember(reduceTransparency, isLightMode, palette.supportsFrostedBlur) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !reduceTransparency &&
+            !isLightMode &&
+            palette.supportsFrostedBlur
+        ) {
+            runCatching { createFrostedBlurEffect(12f) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val blurModifier = if (frostedEffect != null) {
         Modifier.graphicsLayer {
-            renderEffect = createFrostedBlurEffect(12f)
+            renderEffect = frostedEffect
         }
     } else {
         Modifier
@@ -501,7 +513,9 @@ private fun DrawScope.drawFrostedBackdropAndScrim(
     reduceMotion: Boolean
 ) {
     // Soft translucent top & bottom ambient frost glow bands (no checkerboard dither!)
-    val bandAlpha = (if (isDark) 0.18f else 0.14f) * intro
+    val safeIntro = intro.coerceIn(0f, 1f)
+    val safeScrim = scrimAlpha.coerceIn(0f, 1f)
+    val bandAlpha = ((if (isDark) 0.18f else 0.14f) * safeIntro).coerceIn(0f, 1f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
@@ -519,21 +533,22 @@ private fun DrawScope.drawFrostedBackdropAndScrim(
         w = w,
         h = h,
         cornerPx = cornerPx,
-        alpha = intro * (if (isDark) 0.72f else 0.62f),
+        alpha = (safeIntro * (if (isDark) 0.72f else 0.62f)).coerceIn(0f, 1f),
         elapsedSec = elapsedSec,
         reduceMotion = reduceMotion
     )
 
     // Center readability scrim keeps Home card title, subtitle, and buttons crisp
+    val scrimRadius = (maxOf(w, h) * 0.62f).coerceAtLeast(1f)
     drawRoundRect(
         brush = Brush.radialGradient(
             colors = listOf(
-                scrimColor.copy(alpha = scrimAlpha),
-                scrimColor.copy(alpha = scrimAlpha * 0.62f),
+                scrimColor.copy(alpha = safeScrim),
+                scrimColor.copy(alpha = safeScrim * 0.62f),
                 Color.Transparent
             ),
             center = Offset(w * 0.5f, h * 0.50f),
-            radius = maxOf(w, h) * 0.62f
+            radius = scrimRadius
         ),
         cornerRadius = CornerRadius(cornerPx, cornerPx)
     )
