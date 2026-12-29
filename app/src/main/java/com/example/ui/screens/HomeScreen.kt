@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -87,6 +88,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -187,16 +189,18 @@ import com.example.ui.components.QuickToolsCatalog
 import com.example.ui.components.UpdateBubbleLayoutCalculator
 import com.example.ui.components.UpdateNotificationDot
 import com.example.ui.components.UpdatePalette
-import com.example.ui.components.NewYear2027Card
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.ui.components.rememberUpdatePalette
-import com.example.ui.components.shouldShowNewYear2027Card
 import androidx.compose.ui.platform.LocalContext
 import com.example.effects.ClockProvider
 import com.example.effects.EffectPowerProfile
 import com.example.effects.FestivalCalendarRepository
+import com.example.effects.NewYear2027HeroBackdrop
+import com.example.effects.NewYear2027IconSparkles
+import com.example.effects.NewYear2027Palette
+import com.example.effects.NewYear2027ParticleField
 import com.example.effects.ResolvedHomeTheme
 import com.example.effects.SeasonalEffectBackdropLayer
 import com.example.effects.SeasonalEffectForegroundCanvas
@@ -207,6 +211,7 @@ import com.example.effects.SummerWorldOverlay
 import com.example.effects.SystemClockProvider
 import com.example.effects.WinterFrozenGlassOverlay
 import com.example.effects.rememberEffectPowerProfile
+import com.example.effects.rememberNewYear2027ClockState
 import com.example.effects.winterFrostedContentModifier
 import com.example.ui.responsive.HomeHeaderLayoutMode
 import com.example.ui.responsive.ResponsiveLayoutRules
@@ -280,7 +285,6 @@ fun HomeScreen(
     clockProvider: ClockProvider = SystemClockProvider,
     onEnsureHomeEffectWindow: (dateIso: String, nowMs: Long) -> Unit = { _, _ -> },
     onCancelHomeThemePreview: () -> Unit = {},
-    onDismissNewYearCard: (Int) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -613,29 +617,6 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
 
-                val showNewYearCard = shouldShowNewYear2027Card(
-                    activeDate = activeDate,
-                    settings = settings,
-                    previewThemeId = previewHomeThemeId
-                )
-
-                if (showNewYearCard) {
-                    item(key = "new_year_2027_card") {
-                        NewYear2027Card(
-                            activeDate = activeDate,
-                            isDark = isDark,
-                            isVisible = isHeroEffectVisible,
-                            isLifecycleResumed = isLifecycleResumed,
-                            reduceMotion = a11y.reduceMotion,
-                            reduceTransparency = a11y.reduceTransparency,
-                            isLightQuality = effectPowerProfile.effectiveLightMode,
-                            previewSecondsRemaining = if (previewHomeThemeId == "new_year") previewHomeSecondsRemaining else 0,
-                            onCancelPreview = onCancelHomeThemePreview,
-                            onDismiss = onDismissNewYearCard
-                        )
-                    }
-                }
-
                 // Hero + Quick Actions (Two-pane on wide screens)
                 item {
                     if (isWide) {
@@ -651,7 +632,7 @@ fun HomeScreen(
                                     powerProfile = effectPowerProfile,
                                     resolvedTheme = resolvedHeroTheme,
                                     isEffectVisible = isHeroEffectVisible,
-                                    previewSecondsRemaining = if (showNewYearCard && previewHomeThemeId == "new_year") 0 else previewHomeSecondsRemaining,
+                                    previewSecondsRemaining = previewHomeSecondsRemaining,
                                     seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                     onCancelPreview = onCancelHomeThemePreview,
                                     onOpenSingle = onOpenSingleFile,
@@ -688,7 +669,7 @@ fun HomeScreen(
                                 powerProfile = effectPowerProfile,
                                 resolvedTheme = resolvedHeroTheme,
                                 isEffectVisible = isHeroEffectVisible,
-                                previewSecondsRemaining = if (showNewYearCard && previewHomeThemeId == "new_year") 0 else previewHomeSecondsRemaining,
+                                previewSecondsRemaining = previewHomeSecondsRemaining,
                                 seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                 onCancelPreview = onCancelHomeThemePreview,
                                 onOpenSingle = onOpenSingleFile,
@@ -1832,8 +1813,8 @@ internal fun OpenFilesHeroCard(
     val surface = scheme.surface
     val isNewYearLuxe = activeTheme?.id == "new_year"
     val effectiveCardDark = isDark || isNewYearLuxe
-    val titleColor = if (isNewYearLuxe) Color(0xFFFFE57F) else scheme.onSurface
-    val subtitleColor = if (isNewYearLuxe) Color(0xFFD6CFF2) else scheme.onSurfaceVariant
+    val titleColor = if (isNewYearLuxe) NewYear2027Palette.HeadingIvory else scheme.onSurface
+    val subtitleColor = if (isNewYearLuxe) NewYear2027Palette.SubtitleLavender else scheme.onSurfaceVariant
     val outerGlowColor = if (activeTheme != null) {
         Color(if (effectiveCardDark) activeTheme.palette.rimDarkArgb else activeTheme.palette.rimLightArgb)
     } else {
@@ -1881,6 +1862,17 @@ internal fun OpenFilesHeroCard(
         (isFullCardAutumn && autumnWorldDismissed)
     ) null else activeTheme
     val cardOuterGlowColor = if (cardTheme != null) outerGlowColor else primary
+    val newYearParticleField = remember { NewYear2027ParticleField() }
+    val newYearElapsedSec = if (isNewYearLuxe && cardTheme != null) {
+        rememberNewYear2027ClockState(
+            isActive = isEffectVisible,
+            reduceMotion = a11y.reduceMotion,
+            isLightQuality = powerProfile.effectiveLightMode,
+            particleField = newYearParticleField
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
@@ -1889,18 +1881,31 @@ internal fun OpenFilesHeroCard(
             .drawBehind {
                 val r = 28.dp.toPx()
                 val cr = CornerRadius(r, r)
-                drawRoundRect(
-                    color = cardOuterGlowColor.copy(alpha = if (isDark) 0.24f else 0.14f),
-                    cornerRadius = cr,
-                    style = Stroke(width = 8.dp.toPx())
-                )
-                drawRoundRect(
-                    color = (if (cardTheme != null) cardOuterGlowColor else primaryContainer).copy(
-                        alpha = if (isDark) 0.18f else 0.10f
-                    ),
-                    cornerRadius = cr,
-                    style = Stroke(width = 16.dp.toPx())
-                )
+                if (isNewYearLuxe) {
+                    drawRoundRect(
+                        color = NewYear2027Palette.GoldPrimary.copy(alpha = if (isDark) 0.24f else 0.18f),
+                        cornerRadius = cr,
+                        style = Stroke(width = 8.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = NewYear2027Palette.RoyalPurple.copy(alpha = if (isDark) 0.22f else 0.16f),
+                        cornerRadius = cr,
+                        style = Stroke(width = 16.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(
+                        color = cardOuterGlowColor.copy(alpha = if (isDark) 0.24f else 0.14f),
+                        cornerRadius = cr,
+                        style = Stroke(width = 8.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = (if (cardTheme != null) cardOuterGlowColor else primaryContainer).copy(
+                            alpha = if (isDark) 0.18f else 0.10f
+                        ),
+                        cornerRadius = cr,
+                        style = Stroke(width = 16.dp.toPx())
+                    )
+                }
             }
             .clip(cardShape)
             .drawBehind {
@@ -1985,23 +1990,35 @@ internal fun OpenFilesHeroCard(
             }
     ) {
         if (cardTheme != null) {
-            SeasonalEffectBackdropLayer(
-                theme = cardTheme,
-                isDark = effectiveCardDark,
-                reduceTransparency = reduceTransparency,
-                isLightMode = powerProfile.effectiveLightMode,
-                modifier = Modifier.matchParentSize()
-            )
-            if (!showAnyFullCardSeasonOverlay) {
-                SeasonalEffectForegroundCanvas(
-                    theme = cardTheme,
-                    isDark = effectiveCardDark,
-                    isVisible = isEffectVisible,
+            if (isNewYearLuxe && newYearElapsedSec != null) {
+                NewYear2027HeroBackdrop(
+                    elapsedSecState = newYearElapsedSec,
+                    particleField = newYearParticleField,
                     reduceMotion = a11y.reduceMotion,
                     reduceTransparency = reduceTransparency,
-                    powerProfile = powerProfile,
+                    isLightQuality = powerProfile.effectiveLightMode,
+                    cornerRadiusDp = 28.dp,
                     modifier = Modifier.matchParentSize()
                 )
+            } else {
+                SeasonalEffectBackdropLayer(
+                    theme = cardTheme,
+                    isDark = effectiveCardDark,
+                    reduceTransparency = reduceTransparency,
+                    isLightMode = powerProfile.effectiveLightMode,
+                    modifier = Modifier.matchParentSize()
+                )
+                if (!showAnyFullCardSeasonOverlay) {
+                    SeasonalEffectForegroundCanvas(
+                        theme = cardTheme,
+                        isDark = effectiveCardDark,
+                        isVisible = isEffectVisible,
+                        reduceMotion = a11y.reduceMotion,
+                        reduceTransparency = reduceTransparency,
+                        powerProfile = powerProfile,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
             }
         }
 
@@ -2036,9 +2053,14 @@ internal fun OpenFilesHeroCard(
             ) {
                 if (previewSecondsRemaining > 0 && activeTheme != null) {
                     Surface(
-                        color = (if (isDark) Color.Black else Color.White).copy(alpha = if (isDark) 0.56f else 0.78f),
+                        color = (if (effectiveCardDark) Color.Black else Color.White).copy(
+                            alpha = if (effectiveCardDark) 0.58f else 0.78f
+                        ),
                         shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, outerGlowColor.copy(alpha = 0.55f)),
+                        border = BorderStroke(
+                            1.dp,
+                            (if (isNewYearLuxe) NewYear2027Palette.GoldBright else outerGlowColor).copy(alpha = 0.55f)
+                        ),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
@@ -2049,7 +2071,7 @@ internal fun OpenFilesHeroCard(
                             text = "${activeTheme.displayName} · Preview ends in ${previewSecondsRemaining}s",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = titleColor,
+                            color = if (isNewYearLuxe) NewYear2027Palette.GoldChampagne else titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -2058,73 +2080,133 @@ internal fun OpenFilesHeroCard(
                 }
 
                 Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .drawBehind {
-                            val cr = CornerRadius(18.dp.toPx(), 18.dp.toPx())
-                            drawRoundRect(
-                                color = (if (activeTheme != null) Color(activeTheme.palette.iconGlowArgb) else primary)
-                                    .copy(alpha = if (isDark) 0.34f else 0.18f),
-                                cornerRadius = cr,
-                                style = Stroke(width = 6.dp.toPx())
-                            )
-                        }
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(primary)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isDark) 0.22f else 0.16f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = if (isDark) 0.56f else 0.45f),
-                            shape = RoundedCornerShape(18.dp)
-                        ),
+                    modifier = Modifier.size(58.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Default.FileOpen,
-                        contentDescription = null,
-                        tint = onPrimary,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    if (isNewYearLuxe && newYearElapsedSec != null) {
+                        NewYear2027IconSparkles(
+                            elapsedSecState = newYearElapsedSec,
+                            reduceMotion = a11y.reduceMotion,
+                            modifier = Modifier.requiredSize(96.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .drawBehind {
+                                val cr = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                                drawRoundRect(
+                                    color = (when {
+                                        isNewYearLuxe -> NewYear2027Palette.GoldPrimary
+                                        activeTheme != null -> Color(activeTheme.palette.iconGlowArgb)
+                                        else -> primary
+                                    }).copy(alpha = if (effectiveCardDark) 0.34f else 0.18f),
+                                    cornerRadius = cr,
+                                    style = Stroke(width = 6.dp.toPx())
+                                )
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                brush = if (isNewYearLuxe) {
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF1F1739),
+                                            Color(0xFF121833)
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(colors = listOf(primary, primary))
+                                }
+                            )
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (effectiveCardDark) 0.18f else 0.16f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isNewYearLuxe) {
+                                    NewYear2027Palette.GoldPrimary.copy(alpha = 0.65f)
+                                } else {
+                                    Color.White.copy(alpha = if (isDark) 0.56f else 0.45f)
+                                },
+                                shape = RoundedCornerShape(18.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.FileOpen,
+                            contentDescription = null,
+                            tint = if (isNewYearLuxe) NewYear2027Palette.GoldBright else onPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
 
-                Text(
-                    text = "Open any document",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = titleColor,
-                    textAlign = TextAlign.Center
-                )
-
-                if (canShowGreetingChip && greeting != null) {
-                    val chipAccent = Color(
-                        if (isDark) activeTheme!!.palette.accentDarkArgb else activeTheme!!.palette.accentLightArgb
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (isNewYearLuxe) 4.dp else 12.dp)
+                ) {
+                    Text(
+                        text = "Open any document",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = titleColor,
+                        textAlign = TextAlign.Center
                     )
-                    Surface(
-                        color = (if (isDark) Color(0xFF141B26) else Color.White).copy(
-                            alpha = if (reduceTransparency) 0.92f else 0.72f
-                        ),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.38f)),
-                        modifier = Modifier
-                            .testTag("home_seasonal_greeting_chip")
-                            .semantics { contentDescription = greeting }
-                    ) {
-                        Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chipAccent,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+
+                    if (isNewYearLuxe) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .testTag("home_new_year_2027_label")
+                                .semantics { contentDescription = "Happy New Year 2027!" }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = NewYear2027Palette.GoldBright,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Happy New Year 2027!",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.35.sp,
+                                color = NewYear2027Palette.GoldBright,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else if (canShowGreetingChip && greeting != null) {
+                        val chipAccent = Color(
+                            if (isDark) activeTheme!!.palette.accentDarkArgb else activeTheme!!.palette.accentLightArgb
                         )
+                        Surface(
+                            color = (if (isDark) Color(0xFF141B26) else Color.White).copy(
+                                alpha = if (reduceTransparency) 0.92f else 0.72f
+                            ),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.38f)),
+                            modifier = Modifier
+                                .testTag("home_seasonal_greeting_chip")
+                                .semantics { contentDescription = greeting }
+                        ) {
+                            Text(
+                                text = greeting,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chipAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -2138,8 +2220,9 @@ internal fun OpenFilesHeroCard(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 AdaptiveOpenFileButtons(
-                    isDark = isDark,
+                    isDark = effectiveCardDark,
                     reduceTransparency = reduceTransparency,
+                    isNewYearLuxe = isNewYearLuxe,
                     onOpenSingle = onOpenSingle,
                     onOpenMultiple = onOpenMultiple
                 )
@@ -2204,6 +2287,7 @@ internal fun OpenFilesHeroCard(
 internal fun AdaptiveOpenFileButtons(
     isDark: Boolean = false,
     reduceTransparency: Boolean = false,
+    isNewYearLuxe: Boolean = false,
     onOpenSingle: () -> Unit,
     onOpenMultiple: () -> Unit
 ) {
@@ -2224,6 +2308,7 @@ internal fun AdaptiveOpenFileButtons(
                     label = "Open File",
                     isDark = isDark,
                     reduceTransparency = reduceTransparency,
+                    isNewYearLuxe = isNewYearLuxe,
                     onClick = onOpenSingle,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2233,6 +2318,7 @@ internal fun AdaptiveOpenFileButtons(
                     label = "Open Multiple",
                     isDark = isDark,
                     reduceTransparency = reduceTransparency,
+                    isNewYearLuxe = isNewYearLuxe,
                     onClick = onOpenMultiple,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2248,6 +2334,7 @@ internal fun AdaptiveOpenFileButtons(
                     label = "Open File",
                     isDark = isDark,
                     reduceTransparency = reduceTransparency,
+                    isNewYearLuxe = isNewYearLuxe,
                     onClick = onOpenSingle,
                     modifier = Modifier
                         .weight(1f)
@@ -2257,6 +2344,7 @@ internal fun AdaptiveOpenFileButtons(
                     label = "Open Multiple",
                     isDark = isDark,
                     reduceTransparency = reduceTransparency,
+                    isNewYearLuxe = isNewYearLuxe,
                     onClick = onOpenMultiple,
                     modifier = Modifier
                         .weight(1f)
@@ -2272,16 +2360,21 @@ private fun HeroGlassPrimaryPillButton(
     label: String,
     isDark: Boolean,
     reduceTransparency: Boolean,
+    isNewYearLuxe: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pillShape = CircleShape
     val scheme = MaterialTheme.colorScheme
-    val bgColor = scheme.primary
-    val textColor = scheme.onPrimary
+    val bgColor = if (isNewYearLuxe) NewYear2027Palette.GoldPrimary else scheme.primary
+    val textColor = if (isNewYearLuxe) NewYear2027Palette.ButtonInk else scheme.onPrimary
     val borderStroke = BorderStroke(
         width = 1.dp,
-        color = Color.White.copy(alpha = if (isDark) 0.50f else 0.34f)
+        color = if (isNewYearLuxe) {
+            NewYear2027Palette.GoldChampagne.copy(alpha = 0.80f)
+        } else {
+            Color.White.copy(alpha = if (isDark) 0.50f else 0.34f)
+        }
     )
 
     Box(
@@ -2298,7 +2391,18 @@ private fun HeroGlassPrimaryPillButton(
                 }
             }
             .clip(pillShape)
-            .background(color = bgColor)
+            .background(
+                brush = if (isNewYearLuxe) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            NewYear2027Palette.GoldBright,
+                            NewYear2027Palette.GoldWarm
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(colors = listOf(bgColor, bgColor))
+                }
+            )
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -2316,7 +2420,7 @@ private fun HeroGlassPrimaryPillButton(
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (isNewYearLuxe) FontWeight.SemiBold else FontWeight.Medium,
             color = textColor,
             maxLines = 1,
             softWrap = false,
@@ -2330,22 +2434,24 @@ private fun HeroGlassSecondaryPillButton(
     label: String,
     isDark: Boolean,
     reduceTransparency: Boolean,
+    isNewYearLuxe: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pillShape = CircleShape
     val scheme = MaterialTheme.colorScheme
     val bgColor = when {
+        isNewYearLuxe -> Color(0xFF151933).copy(alpha = if (reduceTransparency) 0.96f else 0.72f)
         reduceTransparency -> scheme.surfaceContainer
         isDark -> scheme.onSurface.copy(alpha = 0.06f)
         else -> Color.White.copy(alpha = 0.56f)
     }
-    val borderColor = if (isDark) {
-        scheme.outline.copy(alpha = 0.72f)
-    } else {
-        scheme.primary.copy(alpha = 0.42f)
+    val borderColor = when {
+        isNewYearLuxe -> NewYear2027Palette.GoldPrimary.copy(alpha = 0.44f)
+        isDark -> scheme.outline.copy(alpha = 0.72f)
+        else -> scheme.primary.copy(alpha = 0.42f)
     }
-    val textColor = scheme.onSurface
+    val textColor = if (isNewYearLuxe) NewYear2027Palette.HeadingIvory else scheme.onSurface
 
     Box(
         modifier = modifier

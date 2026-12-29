@@ -142,8 +142,7 @@ data class AppSettings(
     val quietHoursEndMinute: Int = 8 * 60,
     val backgroundUpdateCheckEnabled: Boolean = false,
     val backgroundUpdateIntervalHours: Int = 12,
-    val backgroundUpdateWifiOnly: Boolean = true,
-    val dismissedNewYearYear: Int = 0
+    val backgroundUpdateWifiOnly: Boolean = true
 )
 
 @Serializable
