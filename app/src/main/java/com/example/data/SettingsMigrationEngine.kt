@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object SettingsMigrationEngine {
 
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -165,7 +165,19 @@ object SettingsMigrationEngine {
             didChange = true
         }
 
-        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 11) { ... })
+        // v10 -> v11: Turn on App Updates toggles once automatically starting from next update
+        if (currentVersion < 11) {
+            mutable["autoCheckUpdatesOnLaunch"] = JsonPrimitive(true)
+            mutable["backgroundUpdateCheckEnabled"] = JsonPrimitive(true)
+            mutable["downloadUpdatesOnWifiOnly"] = JsonPrimitive(true)
+            mutable["backgroundUpdateWifiOnly"] = JsonPrimitive(true)
+            mutable["showUpdateBubbleOnHome"] = JsonPrimitive(true)
+            mutable["schemaVersion"] = JsonPrimitive(11)
+            currentVersion = 11
+            didChange = true
+        }
+
+        // Future step-by-step migrations go cleanly here (e.g., if (currentVersion < 12) { ... })
         val effectiveVersion = maxOf(currentVersion, CURRENT_SCHEMA_VERSION)
         val mergedJsonObj = JsonObject(mutable)
         val decoded = runCatching {

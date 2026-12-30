@@ -29,7 +29,7 @@ class SettingsMigrationEngineTest {
         assertEquals(CompressionMode.STRONG, result.settings.defaultCompression)
         assertFalse(result.settings.askFileNameBeforeSaving)
         assertFalse(result.settings.watermarkScansAndCollages)
-        assertFalse(result.settings.autoCheckUpdatesOnLaunch)
+        assertTrue(result.settings.autoCheckUpdatesOnLaunch)
         assertTrue(result.settings.downloadUpdatesOnWifiOnly)
         assertFalse(result.settings.scannerUseGoogleScanner)
         assertFalse(result.settings.hasSeenGoogleScannerDisclosure)
@@ -45,6 +45,26 @@ class SettingsMigrationEngineTest {
         assertTrue(reEncoded.contains("\"customFuturePluginFlag\":\"keep_me_safe\""))
         assertTrue(reEncoded.contains("\"autoCheckUpdatesOnLaunch\":true"))
         assertFalse(result.settings.hasChosenScannerEngine)
+        assertTrue(result.settings.backgroundUpdateCheckEnabled)
+        assertTrue(result.settings.backgroundUpdateWifiOnly)
+        assertTrue(result.settings.showUpdateBubbleOnHome)
+
+        val v11UserOff = """
+            {
+              "schemaVersion": 11,
+              "autoCheckUpdatesOnLaunch": false,
+              "backgroundUpdateCheckEnabled": false,
+              "downloadUpdatesOnWifiOnly": false,
+              "backgroundUpdateWifiOnly": false,
+              "showUpdateBubbleOnHome": false
+            }
+        """.trimIndent()
+        val persisted = SettingsMigrationEngine.migrateRawSettings(v11UserOff)
+        assertFalse(persisted.didMigrate)
+        assertFalse(persisted.settings.autoCheckUpdatesOnLaunch)
+        assertFalse(persisted.settings.backgroundUpdateCheckEnabled)
+        assertFalse(persisted.settings.downloadUpdatesOnWifiOnly)
+        assertFalse(persisted.settings.showUpdateBubbleOnHome)
     }
 
     @Test

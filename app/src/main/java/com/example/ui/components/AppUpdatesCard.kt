@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -64,10 +66,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -750,69 +754,133 @@ fun AppUpdatesGlassCard(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        // Toggle 1: Auto-check when app opens (default off)
-        UpdaterToggleRow(
-            title = "Auto-check on launch",
-            subtitle = "Quietly checks for updates when you open Dakhale",
-            checked = settings.autoCheckUpdatesOnLaunch,
-            onCheckedChange = onToggleAutoCheck,
-            testTag = "settings_auto_check_updates_switch"
+        var showUpdateOptions by rememberSaveable { mutableStateOf(false) }
+        val arrowRotation by animateFloatAsState(
+            targetValue = if (showUpdateOptions) 180f else 0f,
+            label = "app_updates_options_arrow"
         )
 
-        // Toggle 2: Background update check + interval chips (moved from Notifications)
-        UpdaterToggleRow(
-            title = stringResource(R.string.notif_settings_bg_check),
-            subtitle = stringResource(R.string.notif_settings_bg_check_note),
-            checked = settings.backgroundUpdateCheckEnabled,
-            onCheckedChange = onToggleBackgroundCheck,
-            testTag = "settings_notif_bg_check_switch"
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { showUpdateOptions = !showUpdateOptions }
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .testTag("settings_app_updates_options_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Update options",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (showUpdateOptions) {
+                        "Hide auto-check, background check, Wi-Fi & bubble"
+                    } else {
+                        "Auto-check, background check, Wi-Fi & bubble"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (showUpdateOptions) "Hide update options" else "Show update options",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(24.dp)
+                    .rotate(if (reduceMotion) (if (showUpdateOptions) 180f else 0f) else arrowRotation)
+            )
+        }
 
         AnimatedVisibility(
-            visible = settings.backgroundUpdateCheckEnabled,
+            visible = showUpdateOptions,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val intervals = listOf(
-                    12 to stringResource(R.string.notif_settings_interval_12h),
-                    24 to stringResource(R.string.notif_settings_interval_daily),
-                    168 to stringResource(R.string.notif_settings_interval_weekly)
+                // Toggle 1: Auto-check when app opens (default on from v11)
+                UpdaterToggleRow(
+                    title = "Auto-check on launch",
+                    subtitle = "Quietly checks for updates when you open Dakhale",
+                    checked = settings.autoCheckUpdatesOnLaunch,
+                    onCheckedChange = onToggleAutoCheck,
+                    testTag = "settings_auto_check_updates_switch"
                 )
-                intervals.forEach { (hours, label) ->
-                    GlassChip(
-                        label = label,
-                        selected = settings.backgroundUpdateIntervalHours == hours,
-                        isDark = isDark,
-                        reduceMotion = reduceMotion,
-                        reduceTransparency = reduceTransparency,
-                        modifier = Modifier.testTag("settings_notif_interval_$hours"),
-                        onClick = { onBackgroundIntervalChanged(hours) }
-                    )
+
+                // Toggle 2: Background update check + interval chips (default on from v11)
+                UpdaterToggleRow(
+                    title = stringResource(R.string.notif_settings_bg_check),
+                    subtitle = stringResource(R.string.notif_settings_bg_check_note),
+                    checked = settings.backgroundUpdateCheckEnabled,
+                    onCheckedChange = onToggleBackgroundCheck,
+                    testTag = "settings_notif_bg_check_switch"
+                )
+
+                AnimatedVisibility(
+                    visible = settings.backgroundUpdateCheckEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val intervals = listOf(
+                            12 to stringResource(R.string.notif_settings_interval_12h),
+                            24 to stringResource(R.string.notif_settings_interval_daily),
+                            168 to stringResource(R.string.notif_settings_interval_weekly)
+                        )
+                        intervals.forEach { (hours, label) ->
+                            GlassChip(
+                                label = label,
+                                selected = settings.backgroundUpdateIntervalHours == hours,
+                                isDark = isDark,
+                                reduceMotion = reduceMotion,
+                                reduceTransparency = reduceTransparency,
+                                modifier = Modifier.testTag("settings_notif_interval_$hours"),
+                                onClick = { onBackgroundIntervalChanged(hours) }
+                            )
+                        }
+                    }
                 }
+
+                // Toggle 3: Single unified Wi-Fi only switch for checks & downloads (default on)
+                UpdaterToggleRow(
+                    title = "Wi-Fi only",
+                    subtitle = "Use Wi-Fi for background checks and confirm before downloading APKs on mobile data",
+                    checked = settings.downloadUpdatesOnWifiOnly,
+                    onCheckedChange = onToggleWifiOnly,
+                    testTag = "settings_wifi_only_updates_switch"
+                )
+
+                // Toggle 4: Home update bubble (default on)
+                UpdaterToggleRow(
+                    title = "Show update bubble on Home",
+                    subtitle = "Shows on Home until the update is installed",
+                    checked = settings.showUpdateBubbleOnHome,
+                    onCheckedChange = onToggleShowBubbleOnHome,
+                    testTag = "settings_show_update_bubble_switch"
+                )
             }
         }
-
-        // Toggle 3: Single unified Wi-Fi only switch for checks & downloads
-        UpdaterToggleRow(
-            title = "Wi-Fi only",
-            subtitle = "Use Wi-Fi for background checks and confirm before downloading APKs on mobile data",
-            checked = settings.downloadUpdatesOnWifiOnly,
-            onCheckedChange = onToggleWifiOnly,
-            testTag = "settings_wifi_only_updates_switch"
-        )
-
-        // Toggle 4: Home update bubble (default on)
-        UpdaterToggleRow(
-            title = "Show update bubble on Home",
-            subtitle = "Shows on Home until the update is installed",
-            checked = settings.showUpdateBubbleOnHome,
-            onCheckedChange = onToggleShowBubbleOnHome,
-            testTag = "settings_show_update_bubble_switch"
-        )
     }
 }
 

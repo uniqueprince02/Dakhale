@@ -3094,9 +3094,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.updateSettings {
             it.copy(
                 homeEffectMode = HomeEffectMode.PINNED,
-                homePinnedThemeId = themeId
+                homePinnedThemeId = themeId,
+                dismissedNewYearYear = if (themeId == "new_year") 0 else it.dismissedNewYearYear
             )
         }
+    }
+
+    fun dismissNewYearCelebration(year: Int) = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(dismissedNewYearYear = year) }
     }
 
     fun setHomeEffectSeasonsEnabled(enabled: Boolean) = viewModelScope.launch {

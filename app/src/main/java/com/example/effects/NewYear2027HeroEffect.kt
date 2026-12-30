@@ -1,12 +1,30 @@
 package com.example.effects
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -17,12 +35,79 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal const val NEW_YEAR_TARGET_YEAR = 2027
+
+internal data class NewYearCountdownState(
+    val targetYear: Int,
+    val isCelebration: Boolean,
+    val days: Long,
+    val hours: Long,
+    val minutes: Long,
+    val seconds: Long
+)
+
+internal fun computeNewYearCountdown(
+    now: ZonedDateTime,
+    targetYear: Int = NEW_YEAR_TARGET_YEAR
+): NewYearCountdownState {
+    val targetStart = LocalDate.of(targetYear, 1, 1).atStartOfDay(now.zone)
+    if (!now.isBefore(targetStart)) {
+        return NewYearCountdownState(
+            targetYear = targetYear,
+            isCelebration = true,
+            days = 0L,
+            hours = 0L,
+            minutes = 0L,
+            seconds = 0L
+        )
+    }
+    val totalSeconds = Duration.between(now, targetStart).seconds.coerceAtLeast(0L)
+    val days = totalSeconds / 86_400L
+    val hours = (totalSeconds % 86_400L) / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+    return NewYearCountdownState(
+        targetYear = targetYear,
+        isCelebration = false,
+        days = days,
+        hours = hours,
+        minutes = minutes,
+        seconds = seconds
+    )
+}
+
+internal fun shouldActivateNewYear2027Hero(
+    activeThemeId: String?,
+    isPreview: Boolean,
+    dismissedNewYearYear: Int,
+    targetYear: Int = NEW_YEAR_TARGET_YEAR
+): Boolean {
+    if (activeThemeId != "new_year") return false
+    if (isPreview) return true
+    return dismissedNewYearYear != targetYear
+}
 
 internal object NewYear2027Palette {
     val DeepBlack = Color(0xFF05060F)
@@ -516,3 +601,127 @@ private fun DrawScope.drawFourPointSparkle(
     path.close()
     drawPath(path = path, color = color)
 }
+
+/**
+ * Compact dynamic label/countdown placed directly beneath the existing
+ * "Open any document" heading without adding a separate card or bloating height.
+ * Before Jan 1 it ticks live every second (paused when off-screen/backgrounded);
+ * on/after Jan 1 it automatically switches to "Happy New Year 2027!".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NewYear2027InlineBanner(
+    activeDate: LocalDate,
+    isVisible: Boolean,
+    nowEpochMsProvider: () -> Long = { System.currentTimeMillis() },
+    modifier: Modifier = Modifier
+) {
+    val zoneId = remember { ZoneId.systemDefault() }
+    var nowEpochMs by remember { mutableLongStateOf(nowEpochMsProvider()) }
+
+    val realToday = remember(nowEpochMs, zoneId) {
+        ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMs), zoneId).toLocalDate()
+    }
+    val effectiveNow = remember(nowEpochMs, activeDate, realToday, zoneId) {
+        val live = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMs), zoneId)
+        if (activeDate != realToday) {
+            // Respect debug date override cleanly for verifying Dec 29–31 vs Jan 1–2
+            LocalDateTime.of(activeDate, live.toLocalTime()).atZone(zoneId)
+        } else {
+            live
+        }
+    }
+    val countdown = remember(effectiveNow) {
+        computeNewYearCountdown(effectiveNow, NEW_YEAR_TARGET_YEAR)
+    }
+
+    LaunchedEffect(isVisible, countdown.isCelebration, activeDate) {
+        nowEpochMs = nowEpochMsProvider()
+        while (isVisible && !countdown.isCelebration) {
+            delay(1000L)
+            nowEpochMs = nowEpochMsProvider()
+        }
+    }
+
+    if (countdown.isCelebration) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = modifier
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "Happy New Year 2027!"
+                }
+                .testTag("home_new_year_2027_label")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = NewYear2027Palette.GoldBright,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = "Happy New Year 2027!",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.35.sp,
+                color = NewYear2027Palette.GoldBright,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        val dd = countdown.days.toString().padStart(2, '0')
+        val hh = countdown.hours.toString().padStart(2, '0')
+        val mm = countdown.minutes.toString().padStart(2, '0')
+        val ss = countdown.seconds.toString().padStart(2, '0')
+        val summary = "New Year 2027 countdown: ${countdown.days} days, ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds"
+
+        Surface(
+            color = Color(0xFF171329).copy(alpha = 0.72f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, NewYear2027Palette.GoldPrimary.copy(alpha = 0.38f)),
+            modifier = modifier
+                .semantics { contentDescription = summary }
+                .testTag("home_new_year_2027_countdown")
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = NewYear2027Palette.GoldBright,
+                    modifier = Modifier
+                        .size(12.dp)
+                        .align(Alignment.CenterVertically)
+                )
+                Text(
+                    text = "2027 in",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = NewYear2027Palette.SubtitleLavender,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+                Text(
+                    text = "${dd}d ${hh}h ${mm}m ${ss}s",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp,
+                    color = NewYear2027Palette.GoldBright,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
+        }
+    }
+}
+

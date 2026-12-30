@@ -197,8 +197,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.effects.ClockProvider
 import com.example.effects.EffectPowerProfile
 import com.example.effects.FestivalCalendarRepository
+import com.example.effects.NEW_YEAR_TARGET_YEAR
 import com.example.effects.NewYear2027HeroBackdrop
 import com.example.effects.NewYear2027IconSparkles
+import com.example.effects.NewYear2027InlineBanner
 import com.example.effects.NewYear2027Palette
 import com.example.effects.NewYear2027ParticleField
 import com.example.effects.ResolvedHomeTheme
@@ -212,6 +214,7 @@ import com.example.effects.SystemClockProvider
 import com.example.effects.WinterFrozenGlassOverlay
 import com.example.effects.rememberEffectPowerProfile
 import com.example.effects.rememberNewYear2027ClockState
+import com.example.effects.shouldActivateNewYear2027Hero
 import com.example.effects.winterFrostedContentModifier
 import com.example.ui.responsive.HomeHeaderLayoutMode
 import com.example.ui.responsive.ResponsiveLayoutRules
@@ -285,6 +288,7 @@ fun HomeScreen(
     clockProvider: ClockProvider = SystemClockProvider,
     onEnsureHomeEffectWindow: (dateIso: String, nowMs: Long) -> Unit = { _, _ -> },
     onCancelHomeThemePreview: () -> Unit = {},
+    onDismissNewYearCelebration: (Int) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -635,6 +639,9 @@ fun HomeScreen(
                                     previewSecondsRemaining = previewHomeSecondsRemaining,
                                     seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                     onCancelPreview = onCancelHomeThemePreview,
+                                    activeDate = activeDate,
+                                    dismissedNewYearYear = settings.dismissedNewYearYear,
+                                    onDismissNewYear = onDismissNewYearCelebration,
                                     onOpenSingle = onOpenSingleFile,
                                     onOpenMultiple = onOpenMultipleFiles
                                 )
@@ -672,6 +679,9 @@ fun HomeScreen(
                                 previewSecondsRemaining = previewHomeSecondsRemaining,
                                 seasonActivityDurationScale = settings.homeSeasonActivityPace.durationScale,
                                 onCancelPreview = onCancelHomeThemePreview,
+                                activeDate = activeDate,
+                                dismissedNewYearYear = settings.dismissedNewYearYear,
+                                onDismissNewYear = onDismissNewYearCelebration,
                                 onOpenSingle = onOpenSingleFile,
                                 onOpenMultiple = onOpenMultipleFiles
                             )
@@ -1798,6 +1808,9 @@ internal fun OpenFilesHeroCard(
     previewSecondsRemaining: Int = 0,
     seasonActivityDurationScale: Float = 1.0f,
     onCancelPreview: () -> Unit = {},
+    activeDate: LocalDate = LocalDate.now(),
+    dismissedNewYearYear: Int = 0,
+    onDismissNewYear: (Int) -> Unit = {},
     onOpenSingle: () -> Unit,
     onOpenMultiple: () -> Unit
 ) {
@@ -1811,7 +1824,14 @@ internal fun OpenFilesHeroCard(
     val surfaceContainerHigh = scheme.surfaceContainerHigh
     val surfaceContainer = scheme.surfaceContainer
     val surface = scheme.surface
-    val isNewYearLuxe = activeTheme?.id == "new_year"
+    val isNewYearDismissed = activeTheme?.id == "new_year" &&
+        !resolvedTheme.isPreview &&
+        dismissedNewYearYear == NEW_YEAR_TARGET_YEAR
+    val isNewYearLuxe = shouldActivateNewYear2027Hero(
+        activeThemeId = activeTheme?.id,
+        isPreview = resolvedTheme.isPreview,
+        dismissedNewYearYear = dismissedNewYearYear
+    )
     val effectiveCardDark = isDark || isNewYearLuxe
     val titleColor = if (isNewYearLuxe) NewYear2027Palette.HeadingIvory else scheme.onSurface
     val subtitleColor = if (isNewYearLuxe) NewYear2027Palette.SubtitleLavender else scheme.onSurfaceVariant
@@ -1856,7 +1876,8 @@ internal fun OpenFilesHeroCard(
         showFullCardAutumnOverlay -> autumnBlurProgress
         else -> 0f
     }
-    val cardTheme = if ((isFullCardWinter && winterFrozenDismissed) ||
+    val cardTheme = if (isNewYearDismissed ||
+        (isFullCardWinter && winterFrozenDismissed) ||
         (isFullCardSummer && summerWorldDismissed) ||
         (isFullCardMonsoon && monsoonWorldDismissed) ||
         (isFullCardAutumn && autumnWorldDismissed)
@@ -2158,30 +2179,10 @@ internal fun OpenFilesHeroCard(
                     )
 
                     if (isNewYearLuxe) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier
-                                .testTag("home_new_year_2027_label")
-                                .semantics { contentDescription = "Happy New Year 2027!" }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = NewYear2027Palette.GoldBright,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Happy New Year 2027!",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.35.sp,
-                                color = NewYear2027Palette.GoldBright,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        NewYear2027InlineBanner(
+                            activeDate = activeDate,
+                            isVisible = isEffectVisible
+                        )
                     } else if (canShowGreetingChip && greeting != null) {
                         val chipAccent = Color(
                             if (isDark) activeTheme!!.palette.accentDarkArgb else activeTheme!!.palette.accentLightArgb
@@ -2279,6 +2280,44 @@ internal fun OpenFilesHeroCard(
                 onDismiss = { autumnWorldDismissed = true },
                 modifier = Modifier.matchParentSize()
             )
+        }
+
+        if (isNewYearLuxe) {
+            IconButton(
+                onClick = {
+                    if (resolvedTheme.isPreview) {
+                        onCancelPreview()
+                    } else {
+                        onDismissNewYear(NEW_YEAR_TARGET_YEAR)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_new_year_2027_dismiss_button")
+                    .semantics { contentDescription = "Dismiss New Year 2027 celebration" }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF141122).copy(alpha = 0.68f))
+                        .border(
+                            width = 1.dp,
+                            color = NewYear2027Palette.GoldPrimary.copy(alpha = 0.42f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = null,
+                        tint = NewYear2027Palette.HeadingIvory.copy(alpha = 0.88f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
     }
 }

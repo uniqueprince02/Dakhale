@@ -732,7 +732,8 @@ fun PdfWorkspaceScreen(
                                             isDark = isDark,
                                             reduceTransparency = a11y.reduceTransparency,
                                             reduceMotion = a11y.reduceMotion,
-                                            onDoneToViewer = { pdfVm.selectTab(PdfWorkspaceTab.VIEW) }
+                                            onDoneToViewer = { pdfVm.selectTab(PdfWorkspaceTab.VIEW) },
+                                            onSwitchToAnnotate = { pdfVm.selectTab(PdfWorkspaceTab.ANNOTATE) }
                                         )
                                     }
                                     PdfWorkspaceTab.ANNOTATE -> if (!state.canAnnotate) {
@@ -748,7 +749,9 @@ fun PdfWorkspaceScreen(
                                             mainVm = mainVm,
                                             isDark = isDark,
                                             reduceTransparency = a11y.reduceTransparency,
-                                            onDoneToViewer = { pdfVm.selectTab(PdfWorkspaceTab.VIEW) }
+                                            reduceMotion = a11y.reduceMotion,
+                                            onDoneToViewer = { pdfVm.selectTab(PdfWorkspaceTab.VIEW) },
+                                            onSwitchToEdit = { pdfVm.selectTab(PdfWorkspaceTab.EDIT) }
                                         )
                                     }
                                     PdfWorkspaceTab.FORMS -> PdfFormsTab(state, pdfVm, mainVm)
@@ -924,7 +927,7 @@ private fun PdfViewerBottomToolbar(
                 )
                 ViewerToolbarButton(
                     icon = Icons.Default.Draw,
-                    label = "Annotate",
+                    label = "Markup",
                     active = false,
                     dimmed = !canAnnotate,
                     testTag = "pdf_toolbar_annotate",
@@ -932,7 +935,7 @@ private fun PdfViewerBottomToolbar(
                 )
                 ViewerToolbarButton(
                     icon = Icons.Default.GridView,
-                    label = "Manage",
+                    label = "Pages",
                     active = false,
                     dimmed = !canEdit,
                     testTag = "pdf_toolbar_manage",

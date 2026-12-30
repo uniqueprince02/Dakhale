@@ -111,7 +111,7 @@ data class AppSettings(
     val composerPositionStepPx: Int = 5,
     val hasSeenPdfEditCoachMark: Boolean = false,
     val lastHomeFilterCategory: DocumentFilterCategory = DocumentFilterCategory.ALL,
-    val autoCheckUpdatesOnLaunch: Boolean = false,
+    val autoCheckUpdatesOnLaunch: Boolean = true,
     val downloadUpdatesOnWifiOnly: Boolean = true,
     val showUpdateBubbleOnHome: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
@@ -140,9 +140,10 @@ data class AppSettings(
     val notificationsFeatureTipsEnabled: Boolean = false,
     val quietHoursStartMinute: Int = 22 * 60,
     val quietHoursEndMinute: Int = 8 * 60,
-    val backgroundUpdateCheckEnabled: Boolean = false,
+    val backgroundUpdateCheckEnabled: Boolean = true,
     val backgroundUpdateIntervalHours: Int = 12,
-    val backgroundUpdateWifiOnly: Boolean = true
+    val backgroundUpdateWifiOnly: Boolean = true,
+    val dismissedNewYearYear: Int = 0
 )
 
 @Serializable

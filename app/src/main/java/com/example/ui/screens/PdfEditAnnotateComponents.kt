@@ -41,15 +41,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.AlignHorizontalLeft
+import androidx.compose.material.icons.automirrored.filled.AlignHorizontalRight
 import androidx.compose.material.icons.filled.AlignHorizontalCenter
-import androidx.compose.material.icons.filled.AlignHorizontalLeft
-import androidx.compose.material.icons.filled.AlignHorizontalRight
 import androidx.compose.material.icons.filled.AlignVerticalBottom
 import androidx.compose.material.icons.filled.AlignVerticalCenter
 import androidx.compose.material.icons.filled.AlignVerticalTop
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +88,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -346,7 +349,8 @@ fun PdfEditModeView(
     isDark: Boolean,
     reduceTransparency: Boolean,
     reduceMotion: Boolean,
-    onDoneToViewer: () -> Unit
+    onDoneToViewer: () -> Unit,
+    onSwitchToAnnotate: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var showTextPrompt by remember { mutableStateOf<Pair<Float, Float>?>(null) }
@@ -358,6 +362,7 @@ fun PdfEditModeView(
 
     var showSignatureDialog by remember { mutableStateOf(false) }
     var showWatermarkSheet by remember { mutableStateOf(false) }
+    var showStylePopover by remember { mutableStateOf(false) }
     var activeSubPanel by remember { mutableStateOf(PdfEditSubPanel.NONE) }
     var nudgeStepPx by remember { mutableIntStateOf(6) }
     var snapshotAnnotationsBeforePanel by remember { mutableStateOf<List<PdfAnnotation>?>(null) }
@@ -422,60 +427,123 @@ fun PdfEditModeView(
                 showTextPrompt = null
                 editingTextId = null
             },
-            title = { Text(if (editingTextId != null) "Edit Text Box" else "Add Text Box") },
+            title = { Text(if (editingTextId != null) "Edit Text" else "Add Text", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = textDraft,
                         onValueChange = { textDraft = it },
-                        label = { Text("Text") },
+                        label = { Text("Your text") },
+                        placeholder = { Text("Type something to place on this page") },
+                        minLines = 2,
+                        maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Size: ${textSizePt.roundToInt()} pt", style = MaterialTheme.typography.labelMedium)
-                    Slider(value = textSizePt, onValueChange = { textSizePt = it }, valueRange = 10f..40f)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Size", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${textSizePt.roundToInt()} pt", style = MaterialTheme.typography.labelSmall, color = BurntOrange)
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("Small" to 12f, "Normal" to 16f, "Large" to 22f, "Title" to 30f).forEach { (label, pt) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(textSizePt - pt) < 1.5f,
+                                    onClick = { textSizePt = pt },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Slider(
+                            value = textSizePt,
+                            onValueChange = { textSizePt = it },
+                            valueRange = 10f..40f,
+                            colors = SliderDefaults.colors(thumbColor = BurntOrange, activeTrackColor = BurntOrange)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = textBold, onClick = { textBold = !textBold }, label = { Text("Bold") })
+                        FilterChip(selected = textBold, onClick = { textBold = !textBold }, label = { Text("Bold", fontWeight = FontWeight.Bold) })
                         FilterChip(selected = textItalic, onClick = { textItalic = !textItalic }, label = { Text("Italic") })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PdfEditorSwatches.forEach { argb ->
+                            val selectedColor = state.activeColorArgb == argb
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { pdfVm.setEditColor(argb) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (selectedColor) 28.dp else 24.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(
+                                            width = if (selectedColor) 2.5.dp else 1.dp,
+                                            color = if (selectedColor) BurntOrange else MaterialTheme.colorScheme.outline,
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val (nx, ny) = showTextPrompt!!
-                    val existingId = editingTextId
-                    if (existingId != null && textDraft.isNotBlank()) {
-                        pdfVm.updateAnnotationCommitted(existingId) { ann ->
-                            if (ann is PdfAnnotation.TextBox) {
-                                ann.copy(
+                Button(
+                    onClick = {
+                        val (nx, ny) = showTextPrompt!!
+                        val existingId = editingTextId
+                        if (existingId != null && textDraft.isNotBlank()) {
+                            pdfVm.updateAnnotationCommitted(existingId) { ann ->
+                                if (ann is PdfAnnotation.TextBox) {
+                                    ann.copy(
+                                        text = textDraft,
+                                        isBold = textBold,
+                                        isItalic = textItalic,
+                                        fontSizePt = textSizePt,
+                                        colorArgb = state.activeColorArgb
+                                    )
+                                } else ann
+                            }
+                        } else if (textDraft.isNotBlank()) {
+                            pdfVm.addAnnotation(
+                                PdfAnnotation.TextBox(
+                                    pageIndex = state.currentPage,
+                                    normX = nx,
+                                    normY = ny,
                                     text = textDraft,
+                                    fontSizePt = textSizePt,
                                     isBold = textBold,
                                     isItalic = textItalic,
-                                    fontSizePt = textSizePt,
+                                    opacity = state.activeOpacity,
                                     colorArgb = state.activeColorArgb
-                                )
-                            } else ann
+                                ),
+                                selectAfter = true
+                            )
+                            pdfVm.setEditTool(PdfEditTool.NONE)
                         }
-                    } else if (textDraft.isNotBlank()) {
-                        pdfVm.addAnnotation(
-                            PdfAnnotation.TextBox(
-                                pageIndex = state.currentPage,
-                                normX = nx,
-                                normY = ny,
-                                text = textDraft,
-                                fontSizePt = textSizePt,
-                                isBold = textBold,
-                                isItalic = textItalic,
-                                opacity = state.activeOpacity,
-                                colorArgb = state.activeColorArgb
-                            ),
-                            selectAfter = true
-                        )
-                        pdfVm.setEditTool(PdfEditTool.NONE)
-                    }
-                    textDraft = ""
-                    editingTextId = null
-                    showTextPrompt = null
-                }) { Text(if (editingTextId != null) "Update" else "Add") }
+                        textDraft = ""
+                        editingTextId = null
+                        showTextPrompt = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange, contentColor = Color.White)
+                ) { Text(if (editingTextId != null) "Save Changes" else "Add to Page") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -491,36 +559,109 @@ fun PdfEditModeView(
         var hfHeader by remember { mutableStateOf(state.headerFooter.headerText) }
         var hfFooter by remember { mutableStateOf(state.headerFooter.footerText) }
         var includePageNums by remember { mutableStateOf(state.headerFooter.includePageNumbers) }
-        var cropPct by remember { mutableStateOf(state.cropConfig.leftPercent.toString()) }
+        var cropSlider by remember { mutableFloatStateOf(state.cropConfig.leftPercent.coerceIn(0f, 25f)) }
 
         AlertDialog(
             onDismissRequest = { showWatermarkSheet = false },
-            title = { Text("Watermark, Header/Footer & Crop") },
+            title = { Text("Page Setup", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = wmText, onValueChange = { wmText = it }, label = { Text("Watermark text (optional)") })
-                    OutlinedTextField(value = hfHeader, onValueChange = { hfHeader = it }, label = { Text("Header text") })
-                    OutlinedTextField(value = hfFooter, onValueChange = { hfFooter = it }, label = { Text("Footer text") })
-                    FilterChip(
-                        selected = includePageNums,
-                        onClick = { includePageNums = !includePageNums },
-                        label = { Text("Add Page Numbers") }
-                    )
-                    OutlinedTextField(
-                        value = cropPct,
-                        onValueChange = { cropPct = it.filter { c -> c.isDigit() } },
-                        label = { Text("Crop all margins % (0-25)") }
-                    )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Watermark", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = wmText,
+                            onValueChange = { wmText = it },
+                            placeholder = { Text("e.g. CONFIDENTIAL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("CONFIDENTIAL", "DRAFT", "COPY").forEach { preset ->
+                                FilterChip(
+                                    selected = wmText.equals(preset, ignoreCase = true),
+                                    onClick = { wmText = preset },
+                                    label = { Text(preset) }
+                                )
+                            }
+                            if (wmText.isNotBlank()) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { wmText = "" },
+                                    label = { Text("Clear") }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Header & Footer", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = hfHeader,
+                            onValueChange = { hfHeader = it },
+                            label = { Text("Top header (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = hfFooter,
+                            onValueChange = { hfFooter = it },
+                            label = { Text("Bottom footer (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { includePageNums = !includePageNums }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Add page numbers", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = includePageNums, onCheckedChange = { includePageNums = it })
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Trim margins", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text("${cropSlider.roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = BurntOrange, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = cropSlider,
+                            onValueChange = { cropSlider = it },
+                            valueRange = 0f..25f,
+                            colors = SliderDefaults.colors(thumbColor = BurntOrange, activeTrackColor = BurntOrange)
+                        )
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    pdfVm.updateWatermark(state.watermark.copy(text = wmText))
-                    pdfVm.updateHeaderFooter(state.headerFooter.copy(headerText = hfHeader, footerText = hfFooter, includePageNumbers = includePageNums))
-                    val c = (cropPct.toFloatOrNull() ?: 0f).coerceIn(0f, 25f)
-                    pdfVm.updateCrop(state.cropConfig.copy(leftPercent = c, topPercent = c, rightPercent = c, bottomPercent = c))
-                    showWatermarkSheet = false
-                }) { Text("Save Settings") }
+                Button(
+                    onClick = {
+                        pdfVm.updateWatermark(state.watermark.copy(text = wmText.trim()))
+                        pdfVm.updateHeaderFooter(state.headerFooter.copy(headerText = hfHeader.trim(), footerText = hfFooter.trim(), includePageNumbers = includePageNums))
+                        val c = cropSlider.coerceIn(0f, 25f)
+                        pdfVm.updateCrop(state.cropConfig.copy(leftPercent = c, topPercent = c, rightPercent = c, bottomPercent = c))
+                        showWatermarkSheet = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange, contentColor = Color.White)
+                ) { Text("Apply") }
             },
             dismissButton = {
                 TextButton(onClick = { showWatermarkSheet = false }) { Text("Cancel") }
@@ -534,84 +675,53 @@ fun PdfEditModeView(
     val hasMovableSelection = selectedAnn is PdfAnnotation.TextBox || selectedAnn is PdfAnnotation.BitmapStamp
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Color + Selected Item bar + Save / Cancel
-        Surface(color = glassBarContainerColor(isDark, reduceTransparency)) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val swatches = listOf(
-                            0xFFC4501B.toInt(),
-                            0xFF1F1A17.toInt(),
-                            0xFFF5D033.toInt(),
-                            0xFF2E7D52.toInt(),
-                            0xFF2B5B84.toInt()
+        // Unified slim top action bar
+        PdfEditorTopActionBar(
+            isMarkupMode = false,
+            isDark = isDark,
+            reduceTransparency = reduceTransparency,
+            saveButtonTag = "pdf_edit_save_button",
+            activeColorArgb = state.activeColorArgb,
+            onSwitchMode = if (onSwitchToAnnotate != null) {
+                { toMarkup -> if (toMarkup) onSwitchToAnnotate() }
+            } else null,
+            onColorDotClick = { showStylePopover = !showStylePopover },
+            onDone = onDoneToViewer,
+            onSave = {
+                pdfVm.bakeAnnotationsToPdf(
+                    onSaved = { newFile ->
+                        mainVm.updateActiveSessionFile(newFile)
+                        mainVm.requestSaveAs(
+                            newFile,
+                            mainVm.reservePaperlyName("pdf").fullFileName,
+                            "application/pdf"
                         )
-                        swatches.forEach { argb ->
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(
-                                        width = if (state.activeColorArgb == argb) 2.5.dp else 1.dp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        pdfVm.setEditColor(argb)
-                                        val sel = selectedAnn as? PdfAnnotation.TextBox
-                                        if (sel != null) {
-                                            pdfVm.updateAnnotationCommitted(sel.id) { it ->
-                                                if (it is PdfAnnotation.TextBox) it.copy(colorArgb = argb) else it
-                                            }
-                                        }
-                                    }
-                            )
-                        }
-                    }
+                    },
+                    onError = { mainVm.showToast(it, com.example.ui.components.MessageType.ERROR) }
+                )
+            }
+        )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (selectedAnn != null) {
-                            IconButton(
-                                onClick = { pdfVm.deleteAnnotationById(selectedAnn.id) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete selected item", tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        TextButton(onClick = onDoneToViewer) { Text("Cancel") }
-                        Button(
-                            onClick = {
-                                pdfVm.bakeAnnotationsToPdf(
-                                    onSaved = { newFile ->
-                                        mainVm.updateActiveSessionFile(newFile)
-                                        mainVm.requestSaveAs(
-                                            newFile,
-                                            mainVm.reservePaperlyName("pdf").fullFileName,
-                                            "application/pdf"
-                                        )
-                                    },
-                                    onError = { mainVm.showToast(it, com.example.ui.components.MessageType.ERROR) }
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
-                            modifier = Modifier.testTag("pdf_edit_save_button")
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Save")
-                        }
+        PdfEditorStylePopover(
+            visible = showStylePopover,
+            isDark = isDark,
+            reduceTransparency = reduceTransparency,
+            reduceMotion = reduceMotion,
+            activeColorArgb = state.activeColorArgb,
+            strokeWidthPt = null,
+            opacity = state.activeOpacity,
+            onSelectColor = { argb ->
+                pdfVm.setEditColor(argb)
+                val sel = selectedAnn as? PdfAnnotation.TextBox
+                if (sel != null) {
+                    pdfVm.updateAnnotationCommitted(sel.id) { item ->
+                        if (item is PdfAnnotation.TextBox) item.copy(colorArgb = argb) else item
                     }
                 }
-                HorizontalDivider(color = glassBarHairlineColor(isDark))
-            }
-        }
+            },
+            onOpacityChange = { pdfVm.setAnnotationOpacity(it) },
+            onClose = { showStylePopover = false }
+        )
 
         // Interactive Page Canvas + Coach Mark
         val editScope = rememberCoroutineScope()
@@ -869,6 +979,40 @@ fun PdfEditModeView(
                 }
             }
 
+            // Floating Zoom Reset chip when zoomed in
+            if (editScale.value > 1.08f) {
+                Surface(
+                    color = glassBarContainerColor(isDark, reduceTransparency).copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, BurntOrange.copy(alpha = 0.45f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 4.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            editScope.launch {
+                                val spec = tween<Float>(durationMillis = 180, easing = EaseOut)
+                                coroutineScope {
+                                    launch { editScale.animateTo(1f, spec) }
+                                    launch { editPanX.animateTo(0f, spec) }
+                                    launch { editPanY.animateTo(0f, spec) }
+                                }
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Outlined.FitScreen, contentDescription = null, tint = BurntOrange, modifier = Modifier.size(16.dp))
+                        Text("100% Fit", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = BurntOrange)
+                    }
+                }
+            }
+
             // One-time Coach Mark
             if (!hasSeenCoachMark) {
                 Box(
@@ -891,7 +1035,7 @@ fun PdfEditModeView(
                     ) {
                         Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = BurntOrange)
                         Text(
-                            text = "Freely edit your documents",
+                            text = "Pick a tool below, then tap the page",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f, fill = false)
@@ -901,14 +1045,68 @@ fun PdfEditModeView(
                             colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
                             modifier = Modifier.testTag("pdf_edit_coach_mark_ok")
                         ) {
-                            Text("OK")
+                            Text("Got it")
                         }
                     }
                 }
             }
         }
 
-        // Compact Slide-up Position / Relative Position panel when selected
+        // Contextual Selection Action Bar (appears right above the dock when an item is tapped)
+        AnimatedVisibility(
+            visible = hasMovableSelection && activeSubPanel == PdfEditSubPanel.NONE,
+            enter = if (reduceMotion) fadeIn() else slideInVertically(tween(180)) { it } + fadeIn(tween(140)),
+            exit = if (reduceMotion) fadeOut() else slideOutVertically(tween(160)) { it } + fadeOut(tween(120))
+        ) {
+            val selectedTextBox = selectedAnn as? PdfAnnotation.TextBox
+            PdfSelectionActionBar(
+                isTextBox = selectedTextBox != null,
+                activeColorArgb = selectedTextBox?.colorArgb ?: state.activeColorArgb,
+                positionActive = activeSubPanel == PdfEditSubPanel.POSITION,
+                alignActive = activeSubPanel == PdfEditSubPanel.RELATIVE_POSITION,
+                isDark = isDark,
+                reduceTransparency = reduceTransparency,
+                onEditText = {
+                    if (selectedTextBox != null) {
+                        editingTextId = selectedTextBox.id
+                        textDraft = selectedTextBox.text
+                        textBold = selectedTextBox.isBold
+                        textItalic = selectedTextBox.isItalic
+                        textSizePt = selectedTextBox.fontSizePt
+                        showTextPrompt = selectedTextBox.normX to selectedTextBox.normY
+                    }
+                },
+                onScaleDown = {
+                    if (selectedTextBox != null) {
+                        pdfVm.updateAnnotationCommitted(selectedTextBox.id) { item ->
+                            if (item is PdfAnnotation.TextBox) item.copy(fontSizePt = (item.fontSizePt - 2f).coerceIn(8f, 52f)) else item
+                        }
+                    }
+                },
+                onScaleUp = {
+                    if (selectedTextBox != null) {
+                        pdfVm.updateAnnotationCommitted(selectedTextBox.id) { item ->
+                            if (item is PdfAnnotation.TextBox) item.copy(fontSizePt = (item.fontSizePt + 2f).coerceIn(8f, 52f)) else item
+                        }
+                    }
+                },
+                onTogglePosition = {
+                    snapshotAnnotationsBeforePanel = state.annotations
+                    activeSubPanel = PdfEditSubPanel.POSITION
+                },
+                onToggleAlign = {
+                    snapshotAnnotationsBeforePanel = state.annotations
+                    activeSubPanel = PdfEditSubPanel.RELATIVE_POSITION
+                },
+                onOpenColor = { showStylePopover = true },
+                onDelete = {
+                    selectedAnn?.let { pdfVm.deleteAnnotationById(it.id) }
+                    activeSubPanel = PdfEditSubPanel.NONE
+                }
+            )
+        }
+
+        // Precision Move / Align Panel
         AnimatedVisibility(
             visible = hasMovableSelection && activeSubPanel != PdfEditSubPanel.NONE,
             enter = if (reduceMotion) fadeIn() else slideInVertically(tween(200)) { it } + fadeIn(tween(150)),
@@ -939,7 +1137,7 @@ fun PdfEditModeView(
             )
         }
 
-        // Bottom Edit Toolbar + Page Switcher
+        // Easy Icon-Over-Label Bottom Tool Dock
         Surface(color = glassBarContainerColor(isDark, reduceTransparency)) {
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
                 HorizontalDivider(color = glassBarHairlineColor(isDark))
@@ -947,90 +1145,60 @@ fun PdfEditModeView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.TextFields,
+                        label = "Text",
                         selected = state.activeEditTool == PdfEditTool.TEXT,
-                        onClick = { pdfVm.setEditTool(PdfEditTool.TEXT) },
-                        label = { Text("Add text") },
-                        leadingIcon = { Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_edit_tool_text",
+                        onClick = { pdfVm.setEditTool(PdfEditTool.TEXT) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.EditNote,
+                        label = "Sign",
                         selected = false,
-                        onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        label = { Text("Insert image") },
-                        leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_edit_tool_sign",
+                        onClick = { showSignatureDialog = true }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.Image,
+                        label = "Image",
                         selected = false,
-                        onClick = { showSignatureDialog = true },
-                        label = { Text("Sign") },
-                        leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_edit_tool_image",
+                        onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.AutoFixHigh,
+                        label = "Whiteout",
                         selected = state.activeEditTool == PdfEditTool.WHITEOUT,
-                        onClick = { pdfVm.setEditTool(PdfEditTool.WHITEOUT) },
-                        label = { Text("Whiteout") },
-                        leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_edit_tool_whiteout",
+                        onClick = { pdfVm.setEditTool(PdfEditTool.WHITEOUT) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.WaterDrop,
+                        label = "Page",
                         selected = false,
-                        onClick = { showWatermarkSheet = true },
-                        label = { Text("Watermark") },
-                        leadingIcon = { Icon(Icons.Default.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_edit_tool_page_setup",
+                        onClick = { showWatermarkSheet = true }
                     )
-                    if (hasMovableSelection) {
-                        FilterChip(
-                            selected = activeSubPanel == PdfEditSubPanel.POSITION,
-                            onClick = {
-                                if (activeSubPanel == PdfEditSubPanel.NONE) {
-                                    snapshotAnnotationsBeforePanel = state.annotations
-                                }
-                                activeSubPanel = if (activeSubPanel == PdfEditSubPanel.POSITION) PdfEditSubPanel.NONE else PdfEditSubPanel.POSITION
-                            },
-                            label = { Text("Position") },
-                            leadingIcon = { Icon(Icons.Default.OpenWith, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        )
-                        FilterChip(
-                            selected = activeSubPanel == PdfEditSubPanel.RELATIVE_POSITION,
-                            onClick = {
-                                if (activeSubPanel == PdfEditSubPanel.NONE) {
-                                    snapshotAnnotationsBeforePanel = state.annotations
-                                }
-                                activeSubPanel = if (activeSubPanel == PdfEditSubPanel.RELATIVE_POSITION) PdfEditSubPanel.NONE else PdfEditSubPanel.RELATIVE_POSITION
-                            },
-                            label = { Text("Align") },
-                            leadingIcon = { Icon(Icons.Outlined.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        )
-                    }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (hasMovableSelection) "Drag item • Drag corner to resize • Top dot to rotate"
-                        else "Tap tool then tap/drag page • Tap text to select & move",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { pdfVm.setCurrentPage(state.currentPage - 1) }, enabled = state.currentPage > 0) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous page")
-                        }
-                        Text("${state.currentPage + 1}/${state.pageCount}", style = MaterialTheme.typography.labelMedium)
-                        IconButton(onClick = { pdfVm.setCurrentPage(state.currentPage + 1) }, enabled = state.currentPage < state.pageCount - 1) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next page")
-                        }
-                    }
+                val hint = when {
+                    hasMovableSelection -> "Drag to move, or use the bar above"
+                    state.activeEditTool == PdfEditTool.TEXT -> "Tap anywhere on the page to add text"
+                    state.activeEditTool == PdfEditTool.WHITEOUT -> "Drag a box over text to hide it"
+                    else -> "Pick a tool above, or tap an item to edit it"
                 }
+                PdfEditorFooterStrip(
+                    hintText = hint,
+                    currentPage = state.currentPage,
+                    pageCount = state.pageCount,
+                    onPrevPage = { pdfVm.setCurrentPage(state.currentPage - 1) },
+                    onNextPage = { pdfVm.setCurrentPage(state.currentPage + 1) }
+                )
             }
         }
     }
@@ -1058,66 +1226,62 @@ private fun PdfEditPositionSubPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mode == PdfEditSubPanel.POSITION) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Move by: ${stepPx}px", style = MaterialTheme.typography.labelLarge, color = BurntOrange, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                IconButton(onClick = { onNudge(-1, 0) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Nudge left", tint = BurntOrange)
-                                }
-                                IconButton(onClick = { onNudge(0, -1) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Nudge up", tint = BurntOrange)
-                                }
-                                IconButton(onClick = { onNudge(0, 1) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Nudge down", tint = BurntOrange)
-                                }
-                                IconButton(onClick = { onNudge(1, 0) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Nudge right", tint = BurntOrange)
-                                }
+                            Text("Step:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = BurntOrange)
+                            listOf("Fine" to 2, "Normal" to 8, "Large" to 20).forEach { (label, px) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(stepPx - px) <= 2,
+                                    onClick = { onStepChange(px) },
+                                    label = { Text(label) }
+                                )
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onStepChange(stepPx - 1) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease step", tint = BurntOrange)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { onNudge(-1, 0) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Move left", tint = BurntOrange)
                             }
-                            Slider(
-                                value = stepPx.toFloat(),
-                                onValueChange = { onStepChange(it.roundToInt()) },
-                                valueRange = 1f..30f,
-                                colors = SliderDefaults.colors(thumbColor = BurntOrange, activeTrackColor = BurntOrange),
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { onStepChange(stepPx + 1) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase step", tint = BurntOrange)
+                            IconButton(onClick = { onNudge(0, -1) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", tint = BurntOrange)
+                            }
+                            IconButton(onClick = { onNudge(0, 1) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", tint = BurntOrange)
+                            }
+                            IconButton(onClick = { onNudge(1, 0) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Move right", tint = BurntOrange)
                             }
                         }
                     } else {
                         Text("Align on Page", style = MaterialTheme.typography.labelLarge, color = BurntOrange, fontWeight = FontWeight.Bold)
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.LEFT) }) {
-                                Icon(Icons.Default.AlignHorizontalLeft, contentDescription = "Align left", tint = BurntOrange)
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.LEFT) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.AutoMirrored.Filled.AlignHorizontalLeft, contentDescription = "Align left", tint = BurntOrange)
                             }
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.CENTER_H) }) {
-                                Icon(Icons.Default.AlignHorizontalCenter, contentDescription = "Align center horizontal", tint = BurntOrange)
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.CENTER_H) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Default.AlignHorizontalCenter, contentDescription = "Center horizontally", tint = BurntOrange)
                             }
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.RIGHT) }) {
-                                Icon(Icons.Default.AlignHorizontalRight, contentDescription = "Align right", tint = BurntOrange)
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.RIGHT) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.AutoMirrored.Filled.AlignHorizontalRight, contentDescription = "Align right", tint = BurntOrange)
                             }
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.TOP) }) {
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.TOP) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                                 Icon(Icons.Default.AlignVerticalTop, contentDescription = "Align top", tint = BurntOrange)
                             }
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.CENTER_V) }) {
-                                Icon(Icons.Default.AlignVerticalCenter, contentDescription = "Align vertical center", tint = BurntOrange)
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.CENTER_V) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Default.AlignVerticalCenter, contentDescription = "Center vertically", tint = BurntOrange)
                             }
-                            IconButton(onClick = { onAlign(PdfAnnotAlign.BOTTOM) }) {
+                            IconButton(onClick = { onAlign(PdfAnnotAlign.BOTTOM) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                                 Icon(Icons.Default.AlignVerticalBottom, contentDescription = "Align bottom", tint = BurntOrange)
                             }
                         }
@@ -1125,25 +1289,33 @@ private fun PdfEditPositionSubPanel(
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = BurntOrange.copy(alpha = 0.16f),
-                        modifier = Modifier.size(40.dp).clickable(onClick = onApply)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onApply)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, contentDescription = "Apply position", tint = BurntOrange, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Check, contentDescription = "Done moving", tint = BurntOrange, modifier = Modifier.size(20.dp))
                         }
                     }
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.size(40.dp).clickable(onClick = onCancel)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onCancel)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Close, contentDescription = "Cancel position", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Reset position", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -1159,11 +1331,14 @@ fun PdfAnnotateModeView(
     mainVm: MainViewModel,
     isDark: Boolean,
     reduceTransparency: Boolean,
-    onDoneToViewer: () -> Unit
+    onDoneToViewer: () -> Unit,
+    onSwitchToEdit: (() -> Unit)? = null,
+    reduceMotion: Boolean = false
 ) {
     var showNoteDialogAt by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var noteDraft by remember { mutableStateOf("") }
     var showSaveChoiceDialog by remember { mutableStateOf(false) }
+    var showStylePopover by remember { mutableStateOf(false) }
     var activeShapeSubMenu by remember { mutableStateOf(false) }
     var selectedShapeKind by remember { mutableStateOf(ShapeKind.RECTANGLE) }
 
@@ -1173,35 +1348,39 @@ fun PdfAnnotateModeView(
     if (showNoteDialogAt != null) {
         AlertDialog(
             onDismissRequest = { showNoteDialogAt = null },
-            title = { Text("Add Text Note") },
+            title = { Text("Add Note", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = noteDraft,
                     onValueChange = { noteDraft = it },
-                    label = { Text("Note comment") },
+                    label = { Text("Your note") },
+                    placeholder = { Text("Write a short reminder or comment") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    val (nx, ny) = showNoteDialogAt!!
-                    if (noteDraft.isNotBlank()) {
-                        pdfVm.addAnnotation(
-                            PdfAnnotation.TextBox(
-                                pageIndex = state.currentPage,
-                                normX = nx,
-                                normY = ny,
-                                text = "Note: ${noteDraft.trim()}",
-                                fontSizePt = 12f,
-                                opacity = state.activeOpacity,
-                                colorArgb = state.activeColorArgb
+                Button(
+                    onClick = {
+                        val (nx, ny) = showNoteDialogAt!!
+                        if (noteDraft.isNotBlank()) {
+                            pdfVm.addAnnotation(
+                                PdfAnnotation.TextBox(
+                                    pageIndex = state.currentPage,
+                                    normX = nx,
+                                    normY = ny,
+                                    text = "Note: ${noteDraft.trim()}",
+                                    fontSizePt = 12f,
+                                    opacity = state.activeOpacity,
+                                    colorArgb = state.activeColorArgb
+                                )
                             )
-                        )
-                    }
-                    noteDraft = ""
-                    showNoteDialogAt = null
-                }) { Text("Place Note") }
+                        }
+                        noteDraft = ""
+                        showNoteDialogAt = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange, contentColor = Color.White)
+                ) { Text("Add Note") }
             },
             dismissButton = {
                 TextButton(onClick = { showNoteDialogAt = null }) { Text("Cancel") }
@@ -1212,9 +1391,9 @@ fun PdfAnnotateModeView(
     if (showSaveChoiceDialog) {
         AlertDialog(
             onDismissRequest = { showSaveChoiceDialog = false },
-            title = { Text("Save Annotations", fontWeight = FontWeight.Bold) },
+            title = { Text("Save Your Changes", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Flatten annotations permanently into a new PDF file, or keep them editable in your Dakhale session.")
+                Text("Save a finished PDF copy with all your marks built in, or keep them editable inside Dakhale for later.")
             },
             confirmButton = {
                 Button(
@@ -1232,9 +1411,9 @@ fun PdfAnnotateModeView(
                             onError = { mainVm.showToast(it, com.example.ui.components.MessageType.ERROR) }
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange)
+                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange, contentColor = Color.White)
                 ) {
-                    Text("Flatten & Save")
+                    Text("Save PDF Copy")
                 }
             },
             dismissButton = {
@@ -1247,115 +1426,41 @@ fun PdfAnnotateModeView(
                         }
                     }
                 ) {
-                    Text("Keep Editable")
+                    Text("Keep Editing Later")
                 }
             }
         )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Color + Opacity + Thickness + Save
-        Surface(color = glassBarContainerColor(isDark, reduceTransparency)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val swatches = listOf(
-                            0xFFF5D033.toInt(),
-                            0xFFC4501B.toInt(),
-                            0xFF2B5B84.toInt(),
-                            0xFF2E7D52.toInt(),
-                            0xFF1F1A17.toInt()
-                        )
-                        swatches.forEach { argb ->
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(
-                                        width = if (state.activeColorArgb == argb) 2.5.dp else 1.dp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { pdfVm.setEditColor(argb) }
-                            )
-                        }
-                    }
+        // Slim unified top bar + collapsible color/thickness/strength popover
+        PdfEditorTopActionBar(
+            isMarkupMode = true,
+            isDark = isDark,
+            reduceTransparency = reduceTransparency,
+            saveButtonTag = "pdf_annotate_save_button",
+            activeColorArgb = state.activeColorArgb,
+            onSwitchMode = if (onSwitchToEdit != null) {
+                { toMarkup -> if (!toMarkup) onSwitchToEdit() }
+            } else null,
+            onColorDotClick = { showStylePopover = !showStylePopover },
+            onDone = onDoneToViewer,
+            onSave = { showSaveChoiceDialog = true }
+        )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onDoneToViewer) { Text("Done") }
-                        Button(
-                            onClick = { showSaveChoiceDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = BurntOrange),
-                            modifier = Modifier.testTag("pdf_annotate_save_button")
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Save")
-                        }
-                    }
-                }
-
-                // Compact Opacity & Thickness row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        "Width ${state.activeStrokeWidthPt.roundToInt()}pt",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.width(62.dp)
-                    )
-                    Slider(
-                        value = state.activeStrokeWidthPt,
-                        onValueChange = { pdfVm.setStrokeWidthPt(it) },
-                        valueRange = 1f..12f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "${(state.activeOpacity * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.width(38.dp)
-                    )
-                    Slider(
-                        value = state.activeOpacity,
-                        onValueChange = { pdfVm.setAnnotationOpacity(it) },
-                        valueRange = 0.25f..1f,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (activeShapeSubMenu) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val shapes = listOf(
-                            ShapeKind.RECTANGLE to PdfEditTool.RECT,
-                            ShapeKind.ELLIPSE to PdfEditTool.ELLIPSE,
-                            ShapeKind.ARROW to PdfEditTool.ARROW,
-                            ShapeKind.LINE to PdfEditTool.LINE
-                        )
-                        shapes.forEach { (kind, tool) ->
-                            FilterChip(
-                                selected = !state.eraserActive && state.activeAnnotateTool == tool,
-                                onClick = {
-                                    selectedShapeKind = kind
-                                    pdfVm.setAnnotateTool(tool, eraser = false)
-                                },
-                                label = { Text(tool.label) }
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = glassBarHairlineColor(isDark))
-            }
-        }
+        PdfEditorStylePopover(
+            visible = showStylePopover,
+            isDark = isDark,
+            reduceTransparency = reduceTransparency,
+            reduceMotion = reduceMotion,
+            activeColorArgb = state.activeColorArgb,
+            strokeWidthPt = state.activeStrokeWidthPt,
+            opacity = state.activeOpacity,
+            onSelectColor = { pdfVm.setEditColor(it) },
+            onStrokeWidthChange = { pdfVm.setStrokeWidthPt(it) },
+            onOpacityChange = { pdfVm.setAnnotationOpacity(it) },
+            onClose = { showStylePopover = false }
+        )
 
         // Interactive Annotation Canvas
         Box(
@@ -1521,7 +1626,44 @@ fun PdfAnnotateModeView(
             }
         }
 
-        // Bottom Annotate Tool Dock + Page Switcher
+        // Easy Shapes sub-bar directly above the bottom dock when Shapes is active
+        AnimatedVisibility(
+            visible = activeShapeSubMenu && !state.eraserActive,
+            enter = if (reduceMotion) fadeIn() else fadeIn() + slideInVertically { it },
+            exit = if (reduceMotion) fadeOut() else fadeOut() + slideOutVertically { it }
+        ) {
+            Surface(color = glassBarContainerColor(isDark, reduceTransparency)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = glassBarHairlineColor(isDark))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val shapes = listOf(
+                            ShapeKind.RECTANGLE to PdfEditTool.RECT,
+                            ShapeKind.ELLIPSE to PdfEditTool.ELLIPSE,
+                            ShapeKind.ARROW to PdfEditTool.ARROW,
+                            ShapeKind.LINE to PdfEditTool.LINE
+                        )
+                        shapes.forEach { (kind, tool) ->
+                            FilterChip(
+                                selected = state.activeAnnotateTool == tool,
+                                onClick = {
+                                    selectedShapeKind = kind
+                                    pdfVm.setAnnotateTool(tool, eraser = false)
+                                },
+                                label = { Text(tool.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Easy Icon-Over-Label Bottom Markup Dock
         Surface(color = glassBarContainerColor(isDark, reduceTransparency)) {
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
                 HorizontalDivider(color = glassBarHairlineColor(isDark))
@@ -1529,36 +1671,43 @@ fun PdfAnnotateModeView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.Highlight,
+                        label = "Highlight",
                         selected = !state.eraserActive && state.activeAnnotateTool == PdfEditTool.HIGHLIGHT,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.HIGHLIGHT, eraser = false) },
-                        label = { Text("Highlight") },
-                        leadingIcon = { Icon(Icons.Default.Highlight, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_highlight",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.HIGHLIGHT, eraser = false) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.FormatUnderlined,
+                        label = "Underline",
                         selected = !state.eraserActive && state.activeAnnotateTool == PdfEditTool.UNDERLINE,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.UNDERLINE, eraser = false) },
-                        label = { Text("Underline") },
-                        leadingIcon = { Icon(Icons.Default.FormatUnderlined, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_underline",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.UNDERLINE, eraser = false) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.FormatStrikethrough,
+                        label = "Strike",
                         selected = !state.eraserActive && state.activeAnnotateTool == PdfEditTool.STRIKE,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.STRIKE, eraser = false) },
-                        label = { Text("Strikethrough") },
-                        leadingIcon = { Icon(Icons.Default.FormatStrikethrough, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_strike",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.STRIKE, eraser = false) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.Draw,
+                        label = "Draw",
                         selected = !state.eraserActive && state.activeAnnotateTool == PdfEditTool.DRAW,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.DRAW, eraser = false) },
-                        label = { Text("Draw") },
-                        leadingIcon = { Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_draw",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.DRAW, eraser = false) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.Category,
+                        label = "Shapes",
                         selected = !state.eraserActive && state.activeAnnotateTool in listOf(PdfEditTool.RECT, PdfEditTool.ELLIPSE, PdfEditTool.ARROW, PdfEditTool.LINE),
+                        testTag = "pdf_markup_tool_shapes",
                         onClick = {
                             activeShapeSubMenu = !activeShapeSubMenu
                             val shapeTool = when (selectedShapeKind) {
@@ -1568,45 +1717,41 @@ fun PdfAnnotateModeView(
                                 ShapeKind.LINE -> PdfEditTool.LINE
                             }
                             pdfVm.setAnnotateTool(shapeTool, eraser = false)
-                        },
-                        label = { Text("Shapes") },
-                        leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.EditNote,
+                        label = "Note",
                         selected = !state.eraserActive && state.activeAnnotateTool == PdfEditTool.TEXT,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.TEXT, eraser = false) },
-                        label = { Text("Text note") },
-                        leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_note",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(PdfEditTool.TEXT, eraser = false) }
                     )
-                    FilterChip(
+                    PdfEditorToolButton(
+                        icon = Icons.Default.BorderColor,
+                        label = "Erase",
                         selected = state.eraserActive,
-                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(state.activeAnnotateTool, eraser = !state.eraserActive) },
-                        label = { Text("Eraser") },
-                        leadingIcon = { Icon(Icons.Default.BorderColor, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        testTag = "pdf_markup_tool_erase",
+                        onClick = { activeShapeSubMenu = false; pdfVm.setAnnotateTool(state.activeAnnotateTool, eraser = !state.eraserActive) }
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (state.eraserActive) "Tap or swipe an annotation to erase" else "Drag on page to annotate • Tap Undo/Redo in header",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { pdfVm.setCurrentPage(state.currentPage - 1) }, enabled = state.currentPage > 0) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous page")
-                        }
-                        Text("${state.currentPage + 1}/${state.pageCount}", style = MaterialTheme.typography.labelMedium)
-                        IconButton(onClick = { pdfVm.setCurrentPage(state.currentPage + 1) }, enabled = state.currentPage < state.pageCount - 1) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next page")
-                        }
-                    }
+                val hint = when {
+                    state.eraserActive -> "Tap or swipe any mark to erase it"
+                    state.activeAnnotateTool == PdfEditTool.TEXT -> "Tap anywhere on the page to leave a note"
+                    state.activeAnnotateTool == PdfEditTool.HIGHLIGHT -> "Drag across text to highlight it"
+                    state.activeAnnotateTool == PdfEditTool.UNDERLINE -> "Drag along text to underline it"
+                    state.activeAnnotateTool == PdfEditTool.STRIKE -> "Drag across text to strike it out"
+                    state.activeAnnotateTool == PdfEditTool.DRAW -> "Draw freely with your finger"
+                    state.activeAnnotateTool in listOf(PdfEditTool.RECT, PdfEditTool.ELLIPSE, PdfEditTool.ARROW, PdfEditTool.LINE) -> "Drag on the page to draw the shape"
+                    else -> "Drag on the page to mark it up"
                 }
+                PdfEditorFooterStrip(
+                    hintText = hint,
+                    currentPage = state.currentPage,
+                    pageCount = state.pageCount,
+                    onPrevPage = { pdfVm.setCurrentPage(state.currentPage - 1) },
+                    onNextPage = { pdfVm.setCurrentPage(state.currentPage + 1) }
+                )
             }
         }
     }

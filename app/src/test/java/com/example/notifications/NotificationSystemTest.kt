@@ -344,13 +344,13 @@ class NotificationSystemTest {
         val v9Json = """{"schemaVersion":9,"themeMode":"DARK","defaultCompression":"STRONG"}"""
         val migrated = SettingsMigrationEngine.migrateRawSettings(v9Json)
         assertTrue(migrated.didMigrate)
-        assertEquals(10, migrated.settings.schemaVersion)
+        assertEquals(11, migrated.settings.schemaVersion)
         assertEquals("DARK", migrated.settings.themeMode.name)
         assertFalse(migrated.settings.notificationsEnabled)
         assertTrue(migrated.settings.notificationsNewVersionEnabled)
         assertTrue(migrated.settings.notificationsWhatsNewEnabled)
         assertFalse(migrated.settings.notificationsFeatureTipsEnabled)
-        assertFalse(migrated.settings.backgroundUpdateCheckEnabled)
+        assertTrue(migrated.settings.backgroundUpdateCheckEnabled)
         assertTrue(migrated.settings.backgroundUpdateWifiOnly)
     }
 

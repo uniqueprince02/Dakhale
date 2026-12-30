@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -60,7 +57,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
@@ -139,8 +135,6 @@ import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.PaperlyLogo
 import com.example.ui.components.SignatureMismatchDialog
 import com.example.ui.components.SupportCoffeeIcon
-import com.example.ui.components.SupportInstagramIcon
-import com.example.ui.components.SupportMailIcon
 import com.example.ui.components.UpiSupportSheet
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.components.isPaperlyDarkTheme
@@ -982,126 +976,15 @@ fun SettingsScreen(
                     }
                 }
 
-                // 8. Help & Support
+                // 8. Support & Rate
                 GlassCard(
                     isDark = isDark,
                     reduceTransparency = a11y.reduceTransparency
                 ) {
                     GlassSectionHeader(
-                        icon = Icons.Outlined.HelpOutline,
-                        title = "Help & Support",
+                        icon = Icons.Filled.Star,
+                        title = "Support & Rate",
                         accent = accent
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Contact the admin",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "We read every message. Typical reply within a few days.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    // a) Email Support
-                    GlassRow(
-                        title = "Email Support",
-                        subtitle = "Questions, bugs or feature requests",
-                        accessibilityLabel = "Email support, opens your mail app",
-                        isDark = isDark,
-                        reduceMotion = a11y.reduceMotion,
-                        reduceTransparency = a11y.reduceTransparency,
-                        onClick = {
-                            openSupportEmail(
-                                context = context,
-                                versionName = versionName,
-                                onFallbackCopied = {
-                                    mainVm.showToast("No mail app found. Email copied instead.")
-                                }
-                            )
-                        },
-                        leadingContent = {
-                            GlassIconBadge(isDark = isDark, tint = accent) {
-                                SupportMailIcon(tint = accent)
-                            }
-                        },
-                        trailingAction = {
-                            Surface(
-                                color = accent.copy(alpha = if (isDark) 0.22f else 0.12f),
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .clickable {
-                                        copyTextToClipboard(
-                                            context = context,
-                                            label = "Support Email",
-                                            text = SupportConstants.SUPPORT_EMAIL
-                                        )
-                                        mainVm.showToast("Email copied")
-                                    }
-                                    .testTag("settings_copy_email_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.ContentCopy,
-                                        contentDescription = "Copy email",
-                                        tint = accent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Copy email",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = accent
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(4.dp))
-                        },
-                        trailingChevron = {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    )
-
-                    // b) Instagram
-                    GlassRow(
-                        title = "Chat on Instagram",
-                        subtitle = "Message the developer",
-                        accessibilityLabel = "Chat on Instagram, opens Instagram in browser",
-                        isDark = isDark,
-                        reduceMotion = a11y.reduceMotion,
-                        reduceTransparency = a11y.reduceTransparency,
-                        onClick = {
-                            openExternalUrl(context, SupportConstants.INSTAGRAM_URL) {
-                                mainVm.showToast("Unable to open Instagram link.", com.example.ui.components.MessageType.ERROR)
-                            }
-                        },
-                        leadingContent = {
-                            GlassIconBadge(isDark = isDark, tint = accent) {
-                                SupportInstagramIcon(tint = accent)
-                            }
-                        },
-                        trailingChevron = {
-                            Icon(
-                                Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     )
 
                     // c) Buy Me a Coffee (highlighted warm yellow-orange glass card)
@@ -1811,31 +1694,6 @@ private fun GlassIconBadge(
     }
 }
 
-private fun openSupportEmail(
-    context: Context,
-    versionName: String,
-    onFallbackCopied: () -> Unit
-) {
-    val body = "Hi, I need help with:\n\n\nApp: Dakhale\nVersion: $versionName"
-    val mailUri = Uri.parse(
-        "mailto:${SupportConstants.SUPPORT_EMAIL}" +
-            "?subject=${Uri.encode(SupportConstants.SUPPORT_EMAIL_SUBJECT)}" +
-            "&body=${Uri.encode(body)}"
-    )
-    val intent = Intent(Intent.ACTION_SENDTO, mailUri).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        copyTextToClipboard(context, "Support Email", SupportConstants.SUPPORT_EMAIL)
-        onFallbackCopied()
-    } catch (_: Exception) {
-        copyTextToClipboard(context, "Support Email", SupportConstants.SUPPORT_EMAIL)
-        onFallbackCopied()
-    }
-}
-
 private fun openExternalUrl(
     context: Context,
     url: String,
@@ -1932,9 +1790,4 @@ internal fun SettingsGlassTopBar(
             Spacer(modifier = Modifier.fillMaxWidth().height(fadeEdgeHeightDp))
         }
     }
-}
-
-private fun copyTextToClipboard(context: Context, label: String, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
 }

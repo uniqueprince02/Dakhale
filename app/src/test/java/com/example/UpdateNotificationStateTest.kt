@@ -348,7 +348,7 @@ class UpdateNotificationStateTest {
         assertTrue(res.didMigrate)
         assertEquals(SettingsMigrationEngine.CURRENT_SCHEMA_VERSION, res.settings.schemaVersion)
         assertTrue(res.settings.autoCheckUpdatesOnLaunch)
-        assertFalse(res.settings.downloadUpdatesOnWifiOnly)
+        assertTrue(res.settings.downloadUpdatesOnWifiOnly)
         assertTrue(res.settings.showUpdateBubbleOnHome)
         assertTrue(res.settings.matchWallpaperUpdateColors)
 
