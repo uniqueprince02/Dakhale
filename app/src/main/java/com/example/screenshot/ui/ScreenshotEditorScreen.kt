@@ -57,6 +57,8 @@ import com.example.ui.components.GlassHeaderMetrics
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.MessageType
 import com.example.ui.components.isPaperlyDarkTheme
+import com.example.ui.components.FeatureTutorialId
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
@@ -85,6 +87,7 @@ fun ScreenshotEditorScreen(
 
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.SCREENSHOT_EDITOR, mainVm)
 
     var eraserMode by remember { mutableStateOf(false) }
     var showExtractSheet by remember { mutableStateOf(false) }

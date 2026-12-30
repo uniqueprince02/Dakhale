@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -612,6 +614,28 @@ fun PaperlyRootApp(
                 MainNavEvent.OpenWhatsNew -> {
                     mainVm.openWhatsNewSheet()
                 }
+                MainNavEvent.OpenResumeBuilder -> {
+                    navController.navigate(ResumeBuilderRoute) { launchSingleTop = true }
+                }
+                MainNavEvent.ShareApp -> {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Check out Dakhale")
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "Try Dakhale — a fast, private, offline PDF, document & scanner app: ${com.example.util.SupportConstants.WEBSITE_URL}"
+                        )
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Dakhale"))
+                    }
+                }
+                is MainNavEvent.OpenExternalUrl -> {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(viewIntent) }
+                }
             }
         }
     }
@@ -706,6 +730,36 @@ fun PaperlyRootApp(
                             activeOptionsTarget == null &&
                             activeRenameTarget == null &&
                             pendingSaveSheet == null
+                        var showExitConfirmDialog by remember { mutableStateOf(false) }
+                        BackHandler(enabled = canShowUpdateBubble && !showExitConfirmDialog) {
+                            showExitConfirmDialog = true
+                        }
+                        if (showExitConfirmDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showExitConfirmDialog = false },
+                                title = { Text("Exit Dakhale?") },
+                                text = { Text("Are you sure you want to close the app?") },
+                                confirmButton = {
+                                    Button(
+                                        onClick = { showExitConfirmDialog = false },
+                                        modifier = Modifier.testTag("exit_dialog_stay_button")
+                                    ) {
+                                        Text("Stay")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(
+                                        onClick = {
+                                            showExitConfirmDialog = false
+                                            activity?.finish()
+                                        },
+                                        modifier = Modifier.testTag("exit_dialog_exit_button")
+                                    ) {
+                                        Text("Exit")
+                                    }
+                                }
+                            )
+                        }
                         HomeScreen(
                             settings = settings,
                             recentFiles = recentFiles,

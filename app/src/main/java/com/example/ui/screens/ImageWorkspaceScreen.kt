@@ -102,8 +102,10 @@ import com.example.ui.components.RenameDocumentDialog
 import com.example.ui.components.ShareUnsavedChoiceSheet
 import com.example.ui.components.TvCastSheet
 import com.example.ui.components.WorkspaceTopBar
+import com.example.ui.components.FeatureTutorialId
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
 import kotlin.math.roundToInt
@@ -130,6 +132,7 @@ fun ImageWorkspaceScreen(
     var showShareChoiceSheet by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     val hasImageEdits = config != ImageEditConfig() || session?.isDirty == true
+    rememberFeatureTutorialController(FeatureTutorialId.IMAGE_COMPRESSOR, mainVm)
 
     BackHandler(onBack = onNavigateBack)
 

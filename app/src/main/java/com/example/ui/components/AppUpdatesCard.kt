@@ -1109,7 +1109,6 @@ fun WhatsNewDialog(
         } else {
             ReleaseChangelogCatalog.builtInEntries(cleanInstalled)
                 .filter { ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) >= 0 }
-                .ifEmpty { listOfNotNull(source.firstOrNull()) }
         }
     }
     var selectedVersionFilter by remember { mutableStateOf<String?>(null) }

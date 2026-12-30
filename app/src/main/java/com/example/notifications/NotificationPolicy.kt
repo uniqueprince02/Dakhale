@@ -14,7 +14,13 @@ enum class NotificationDeepLink(val id: String) {
     UNLOCK_PDF("unlock_pdf"),
     MERGE_PDF("merge_pdf"),
     PAGE_COMPOSER("page_composer"),
-    WHATS_NEW("whats_new");
+    WHATS_NEW("whats_new"),
+    RESUME_BUILDER("resume_builder"),
+    PPT_CREATOR("ppt_creator"),
+    MICRO_NOTES("micro_notes"),
+    SHARE_APP("share_app"),
+    RATE_GITHUB("rate_github"),
+    FEEDBACK("feedback");
 
     companion object {
         fun fromSafeId(raw: String?): NotificationDeepLink? {

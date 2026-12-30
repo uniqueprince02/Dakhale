@@ -87,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +106,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.input.ImeAction
@@ -121,10 +123,12 @@ import com.example.service.PdfPermissionConfig
 import com.example.service.PdfSecurityEngine
 import com.example.ui.components.DocumentPageIndicator
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.FeatureTutorialId
 import com.example.ui.components.MessageType
 import com.example.ui.components.SecurePasswordTextField
 import com.example.ui.components.documentPageKeyShortcuts
 import com.example.ui.components.isPaperlyDarkTheme
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.PdfProtectFormViewModel
@@ -207,6 +211,7 @@ fun PdfPagesTab(
     val session by mainVm.activeSession.collectAsStateWithLifecycle()
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.PDF_PAGES, mainVm)
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -419,6 +424,7 @@ fun PdfPagesTab(
                 OutlinedButton(onClick = {
                     pdfVm.commitPageChanges(
                         insertBlankAfter = state.pageOrder.lastOrNull(),
+                        keepActiveTab = true,
                         onCommitted = { f ->
                             mainVm.updateActiveSessionFile(f)
                         },
@@ -457,6 +463,62 @@ fun PdfPagesTab(
             }
         }
 
+        if (state.hasPendingPageChanges) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.35f else 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Unsaved edits (${state.pageOrder.size} of ${state.pageCount} pages)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TextButton(
+                        onClick = { pdfVm.resetPageChanges() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("manage_pages_reset_button")
+                    ) {
+                        Text("Reset")
+                    }
+                    Button(
+                        onClick = {
+                            pdfVm.commitPageChanges(
+                                onCommitted = { f ->
+                                    mainVm.updateActiveSessionFile(f)
+                                    mainVm.requestSaveAs(
+                                        f,
+                                        mainVm.reservePaperlyName("pdf").fullFileName,
+                                        "application/pdf"
+                                    )
+                                },
+                                onError = { mainVm.showToast(it, com.example.ui.components.MessageType.ERROR) }
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("manage_pages_save_banner_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Save")
+                    }
+                }
+            }
+        }
+
         Text(
             text = "Hold & drag any page card to reorder, or tap cards to select.",
             style = MaterialTheme.typography.labelSmall,
@@ -481,6 +543,8 @@ fun PdfPagesTab(
                     value = pdfVm.getOrRenderPage(origIndex, 320, false)
                 }
 
+                val currentPos by rememberUpdatedState(pos)
+                val currentOrderSize by rememberUpdatedState(state.pageOrder.size)
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -499,13 +563,13 @@ fun PdfPagesTab(
                             }
                         }
                         .onGloballyPositioned { coords ->
-                            itemBounds[pos] = coords.boundsInParent()
+                            itemBounds[currentPos] = coords.boundsInParent()
                         }
-                        .pointerInput(pos, state.pageOrder.size) {
+                        .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    draggingPos = pos
+                                    draggingPos = currentPos
                                     dragTranslation = Offset.Zero
                                 },
                                 onDrag = { change, dragAmount ->
@@ -514,10 +578,11 @@ fun PdfPagesTab(
                                     val cur = draggingPos ?: return@detectDragGesturesAfterLongPress
                                     val curRect = itemBounds[cur] ?: return@detectDragGesturesAfterLongPress
                                     val draggedCenter = curRect.center + dragTranslation
-                                    val target = itemBounds.entries.firstOrNull { (idx, r) ->
+                                    val validEntries = itemBounds.entries.filter { it.key in 0 until currentOrderSize }
+                                    val target = validEntries.firstOrNull { (idx, r) ->
                                         idx != cur && r.contains(draggedCenter)
                                     }?.key
-                                    if (target != null && target in state.pageOrder.indices) {
+                                    if (target != null && target in 0 until currentOrderSize) {
                                         val targetRect = itemBounds[target]
                                         pdfVm.movePage(cur, target)
                                         draggingPos = target
@@ -573,22 +638,22 @@ fun PdfPagesTab(
                             IconButton(
                                 onClick = { pdfVm.movePage(pos, pos - 1) },
                                 enabled = pos > 0,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Move left", modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Move left", modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 onClick = { pdfVm.duplicatePage(origIndex) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate page", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate page", modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 onClick = { pdfVm.movePage(pos, pos + 1) },
                                 enabled = pos < state.pageOrder.lastIndex,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Move right", modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Move right", modifier = Modifier.size(18.dp))
                             }
                         }
                     }

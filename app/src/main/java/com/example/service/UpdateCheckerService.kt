@@ -1459,31 +1459,33 @@ object ReleaseChangelogCatalog {
 
     fun builtInEntries(installedVersionName: String): List<ReleaseChangelogEntry> {
         val cleanInstalled = normalizeVersion(installedVersionName).ifBlank { MIN_TRACKED_VERSION }
-        val entries = mutableListOf(
-            ReleaseChangelogEntry(
-                versionName = "1.18.2",
-                title = "Paperly v1.18.2",
-                highlights = listOf(
-                    "In-app Download & Update in Settings with resumable downloads, SHA-256 verification, and PackageInstaller support (preserves all settings & files).",
-                    "Responsive layout refinements across all screen sizes and font scales, plus dynamic document filter chips."
-                )
-            )
-        )
-        if (compareSemver(cleanInstalled, "1.18.2") > 0) {
-            entries += ReleaseChangelogEntry(
-                versionName = cleanInstalled,
-                title = "Dakhale v$cleanInstalled",
-                highlights = listOf(
-                    "Added: Simplified MicroNotes Print Maker with Import PDF/Photos, visual page grid, 1–36 pages per sheet, and Size adjuster slider.",
-                    "Added: Front & back split mirrored printing (separate Front & Back PDFs), Measuring ruler, Guide blocks, Smart margin crop, and pocket booklets.",
-                    "Added: Optional Buy Me a Coffee (UPI) support sheet in Settings with UPI ID copy and QR code.",
-                    "Improved: PDF Protect & Unlock now supports full AES-256 passwords (including spaces, Kannada, and emoji) with live match checks and clearer error messages.",
-                    "Improved: DOCX to PDF preserves original fonts, colors, sizes, images, underlines, positions, and exact page counts.",
-                    "Fixed: Winter Home card animations, Maximum-compatibility printing for older machines, and app startup stability."
+        if (compareSemver(cleanInstalled, "1.18.2") <= 0) {
+            return listOf(
+                ReleaseChangelogEntry(
+                    versionName = "1.18.2",
+                    title = "Dakhale v1.18.2",
+                    highlights = listOf(
+                        "In-app Download & Update in Settings with resumable downloads, SHA-256 verification, and PackageInstaller support (preserves all settings & files).",
+                        "Responsive layout refinements across all screen sizes and font scales, plus dynamic document filter chips."
+                    )
                 )
             )
         }
-        return entries
+        return listOf(
+            ReleaseChangelogEntry(
+                versionName = cleanInstalled,
+                title = "Dakhale v$cleanInstalled",
+                highlights = listOf(
+                    "Added: First-time skippable step-by-step tutorials for every tool and editor, plus a Reset Feature Guides option in Settings.",
+                    "Added: Live New Year countdown on the Home card that automatically celebrates Happy New Year 2027! with a remembered dismiss button.",
+                    "Added: Exit confirmation prompt (Stay or Exit) when pressing Back on the Home screen.",
+                    "Improved: Redesigned PDF Editor with unified Edit & Markup controls, collapsible Color & Style bar, and simpler page management.",
+                    "Improved: Smart notifications for new versions, new features, unfinished tasks, feedback, sharing with friends, and rating on GitHub.",
+                    "Improved: Cleaner App Updates section with collapsible options that turn on automatically on update, plus a simplified Support & Rate card.",
+                    "Fixed: Deleting, reordering, or rotating PDF pages now switches the Pages button to Save As and saves only your updated pages with accurate file size."
+                )
+            )
+        )
     }
 
     private val repoNoisePatterns: List<Regex> = listOf(
@@ -1690,6 +1692,7 @@ object ReleaseChangelogCatalog {
         remoteEntries.forEach { entry ->
             val key = normalizeVersion(entry.versionName)
             if (key.isBlank() || !isAtLeastMinVersion(key, MIN_TRACKED_VERSION)) return@forEach
+            if (cleanInstalled.isNotBlank() && compareSemver(key, cleanInstalled) < 0) return@forEach
             val existing = byVersion[key]
             val cleanedRemote = parseReleaseNotesToBullets(entry.highlights.joinToString("\n"))
             val mergedHighlights = when {
@@ -1709,7 +1712,10 @@ object ReleaseChangelogCatalog {
 
         if (availableUpdate != null) {
             val key = normalizeVersion(availableUpdate.versionName)
-            if (key.isNotBlank() && isAtLeastMinVersion(key, MIN_TRACKED_VERSION)) {
+            if (key.isNotBlank() &&
+                isAtLeastMinVersion(key, MIN_TRACKED_VERSION) &&
+                (cleanInstalled.isBlank() || compareSemver(key, cleanInstalled) >= 0)
+            ) {
                 val existing = byVersion[key]
                 val cleanedAvail = parseReleaseNotesToBullets(availableUpdate.highlights.joinToString("\n"))
                 byVersion[key] = ReleaseChangelogEntry(

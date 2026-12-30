@@ -157,6 +157,8 @@ import com.example.ui.components.glassBarContainerColor
 import com.example.ui.components.glassBarHairlineColor
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.FeatureTutorialId
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.ui.theme.BurntOrange
 import com.example.viewmodel.MainViewModel
@@ -208,6 +210,7 @@ fun PageComposerScreen(
 
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.PAGE_COMPOSER, mainVm)
     val haptics = LocalHapticFeedback.current
 
     val context = LocalContext.current

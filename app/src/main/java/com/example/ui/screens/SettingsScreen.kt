@@ -1240,6 +1240,37 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_replay_tour_row")
                     )
+
+                    GlassRow(
+                        title = "Reset Feature Guides",
+                        subtitle = "Show step-by-step tutorials again when you open tools",
+                        accessibilityLabel = "Reset all feature tutorials so they appear again",
+                        isDark = isDark,
+                        reduceMotion = a11y.reduceMotion,
+                        reduceTransparency = a11y.reduceTransparency,
+                        onClick = {
+                            mainVm.resetAllFeatureTutorials()
+                            mainVm.showToast("Feature guides will show again on next open")
+                        },
+                        leadingContent = {
+                            GlassIconBadge(isDark = isDark, tint = accent) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        },
+                        trailingChevron = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_reset_tutorials_row")
+                    )
                 }
 
                 // Bottom Privacy Policy & Help links

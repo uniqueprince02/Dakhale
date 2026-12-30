@@ -82,8 +82,10 @@ import com.example.service.resume.ResumeTemplate
 import com.example.service.resume.ResumeTemplateCatalog
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.glassBarContainerColor
+import com.example.ui.components.FeatureTutorialId
 import com.example.ui.components.glassBarHairlineColor
 import com.example.ui.components.isPaperlyDarkTheme
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
 
@@ -95,6 +97,7 @@ fun ResumeBuilderScreen(
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.RESUME_BUILDER, mainVm)
 
     var selectedCategory by remember { mutableStateOf(ResumeCategory.ALL) }
     var selectedTemplate by remember { mutableStateOf(ResumeTemplateCatalog.templates.first()) }

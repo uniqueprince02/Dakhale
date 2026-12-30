@@ -129,6 +129,9 @@ sealed interface MainNavEvent {
         val scrollToNotifications: Boolean = false
     ) : MainNavEvent
     data object OpenWhatsNew : MainNavEvent
+    data object OpenResumeBuilder : MainNavEvent
+    data object ShareApp : MainNavEvent
+    data class OpenExternalUrl(val url: String) : MainNavEvent
 }
 
 data class PendingExport(
@@ -3019,6 +3022,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.setHasSeenOnboardingTour(false)
     }
 
+    fun markFeatureTutorialSeen(tutorialId: String) = viewModelScope.launch {
+        prefsRepo.updateSettings { current ->
+            if (tutorialId in current.seenFeatureTutorials) current
+            else current.copy(seenFeatureTutorials = current.seenFeatureTutorials + tutorialId)
+        }
+    }
+
+    fun resetAllFeatureTutorials() = viewModelScope.launch {
+        prefsRepo.updateSettings { it.copy(seenFeatureTutorials = emptySet()) }
+    }
+
     fun markNotificationPermissionPrompted() = viewModelScope.launch {
         prefsRepo.setHasPromptedNotificationPermission(true)
     }
@@ -4165,6 +4179,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             com.example.notifications.NotificationDeepLink.WHATS_NEW -> {
                 _navEvents.trySend(MainNavEvent.OpenWhatsNew)
+            }
+            com.example.notifications.NotificationDeepLink.RESUME_BUILDER -> {
+                recordFeatureUsed("resume_builder")
+                _navEvents.trySend(MainNavEvent.OpenResumeBuilder)
+            }
+            com.example.notifications.NotificationDeepLink.PPT_CREATOR -> {
+                recordFeatureUsed("ppt_creator")
+                _navEvents.trySend(MainNavEvent.OpenPptTemplates(openGalleryImmediately = false))
+            }
+            com.example.notifications.NotificationDeepLink.MICRO_NOTES -> {
+                recordFeatureUsed("micro_notes_print")
+                _navEvents.trySend(MainNavEvent.OpenMicroNotesPrint())
+            }
+            com.example.notifications.NotificationDeepLink.SHARE_APP -> {
+                _navEvents.trySend(MainNavEvent.ShareApp)
+            }
+            com.example.notifications.NotificationDeepLink.RATE_GITHUB -> {
+                _navEvents.trySend(MainNavEvent.OpenExternalUrl(com.example.util.SupportConstants.GITHUB_REPO_URL))
+            }
+            com.example.notifications.NotificationDeepLink.FEEDBACK -> {
+                _navEvents.trySend(MainNavEvent.OpenExternalUrl(com.example.util.SupportConstants.HELP_URL))
             }
         }
     }

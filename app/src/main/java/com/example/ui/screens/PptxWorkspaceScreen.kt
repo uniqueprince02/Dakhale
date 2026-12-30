@@ -146,6 +146,8 @@ import com.example.ui.screens.pptx.PptxTableSizeDialog
 import com.example.ui.screens.pptx.PptxTextStyleSheet
 import com.example.ui.screens.pptx.PptxThemePickerSheet
 import com.example.ui.screens.pptx.PptxUndoController
+import com.example.ui.components.FeatureTutorialId
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.theme.BurntOrange
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +171,7 @@ fun PptxWorkspaceScreen(
 ) {
     val session by mainVm.activeSession.collectAsStateWithLifecycle()
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.PPT_EDITOR, mainVm)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 

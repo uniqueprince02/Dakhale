@@ -77,7 +77,9 @@ import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.MessageType
 import com.example.ui.components.glassBarContainerColor
 import com.example.ui.components.glassBarHairlineColor
+import com.example.ui.components.FeatureTutorialId
 import com.example.ui.components.isPaperlyDarkTheme
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.viewmodel.MainViewModel
 
@@ -98,6 +100,7 @@ fun MicroNotesScreen(
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    rememberFeatureTutorialController(FeatureTutorialId.MICRO_NOTES, mainVm)
 
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var showSavePrinterDialog by remember { mutableStateOf(false) }

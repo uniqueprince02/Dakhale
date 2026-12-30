@@ -109,14 +109,17 @@ import com.example.model.DiffKind
 import com.example.model.DocType
 import com.example.model.PdfPageSize
 import com.example.service.FileHelperService
-import com.example.ui.components.GlassHeaderMetrics
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.FeatureTutorialHelpButton
+import com.example.ui.components.FeatureTutorialId
+import com.example.ui.components.GlassHeaderMetrics
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.QuickToolItem
 import com.example.ui.components.QuickToolsCatalog
 import com.example.ui.components.ToolsInfoSlider
 import com.example.ui.components.glassBarContainerColor
 import com.example.ui.components.glassBarHairlineColor
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.isPaperlyDarkTheme
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.components.rememberGlassAccessibilityPrefs
@@ -189,6 +192,14 @@ fun ToolsHubScreen(
     val settings by mainVm.settings.collectAsStateWithLifecycle()
     val isDark = isPaperlyDarkTheme(settings.themeMode)
     val a11y = rememberGlassAccessibilityPrefs()
+    val activeTutorialId = when (selectedTab) {
+        1 -> FeatureTutorialId.MERGE_PDF
+        2 -> FeatureTutorialId.IMAGES_TO_PDF
+        5 -> FeatureTutorialId.CONVERT_TOOLS
+        6, 7 -> FeatureTutorialId.PDF_LOCK_UNLOCK
+        else -> null
+    }
+    val openTutorial = activeTutorialId?.let { rememberFeatureTutorialController(it, mainVm) }
 
     BackHandler(onBack = handleBack)
 
@@ -239,6 +250,9 @@ fun ToolsHubScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (openTutorial != null) {
+                            FeatureTutorialHelpButton(onClick = openTutorial)
+                        }
                         if (onOpenPaperlyHome != null) {
                             IconButton(
                                 onClick = onOpenPaperlyHome,

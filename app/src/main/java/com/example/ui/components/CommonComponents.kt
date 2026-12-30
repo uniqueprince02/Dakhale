@@ -148,6 +148,7 @@ fun WorkspaceTopBar(
     onRenameClick: (() -> Unit)? = null,
     isCasting: Boolean = false,
     onCastClick: (() -> Unit)? = null,
+    exportLabel: String = "Export",
     onExportClick: () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -256,7 +257,7 @@ fun WorkspaceTopBar(
                                 .minimumInteractiveComponentSize()
                                 .testTag("workspace_export_button")
                         ) {
-                            Icon(Icons.Default.Save, contentDescription = "Export")
+                            Icon(Icons.Default.Save, contentDescription = exportLabel)
                         }
                     } else {
                         FilledTonalButton(
@@ -269,7 +270,7 @@ fun WorkspaceTopBar(
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export", maxLines = 1, softWrap = false)
+                            Text(exportLabel, maxLines = 1, softWrap = false)
                         }
                     }
                 }

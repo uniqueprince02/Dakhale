@@ -234,15 +234,7 @@ fun PdfWorkspaceScreen(
     val tvCastStatus by TvCastManager.status.collectAsStateWithLifecycle()
 
     val displayFileName = session?.fileName?.ifBlank { null } ?: state.fileName.ifBlank { "PDF Document" }
-    val hasPendingPdfEdits = session?.isDirty == true ||
-        state.annotations.isNotEmpty() ||
-        state.watermark.text.isNotBlank() ||
-        state.headerFooter.headerText.isNotBlank() ||
-        state.headerFooter.footerText.isNotBlank() ||
-        state.cropConfig.leftPercent > 0f ||
-        state.cropConfig.rightPercent > 0f ||
-        state.cropConfig.topPercent > 0f ||
-        state.cropConfig.bottomPercent > 0f
+    val hasPendingPdfEdits = session?.isDirty == true || state.hasAnyPendingEdits
 
     val performSharePdf: () -> Unit = {
         val currentFile = state.currentFile ?: session?.workingFile
@@ -374,7 +366,7 @@ fun PdfWorkspaceScreen(
             state.activeTab == PdfWorkspaceTab.EDIT || state.activeTab == PdfWorkspaceTab.ANNOTATE -> {
                 pdfVm.selectTab(PdfWorkspaceTab.VIEW)
             }
-            session?.isDirty == true || state.annotations.isNotEmpty() -> {
+            hasPendingPdfEdits -> {
                 showUnsavedDialog = true
             }
             else -> {
@@ -480,11 +472,24 @@ fun PdfWorkspaceScreen(
                 onDismiss = { showExportSheet = false },
                 onSaveCopyAs = {
                     val outName = mainVm.reservePaperlyName("pdf").fullFileName
-                    mainVm.requestSaveAs(
-                        file = currentFile,
-                        suggestedName = outName,
-                        mimeType = "application/pdf"
-                    )
+                    if (state.hasAnyPendingEdits) {
+                        pdfVm.bakeEditsToTempCopy(
+                            onReady = { bakedFile ->
+                                mainVm.requestSaveAs(
+                                    file = bakedFile,
+                                    suggestedName = outName,
+                                    mimeType = "application/pdf"
+                                )
+                            },
+                            onError = { msg -> mainVm.showToast(msg, com.example.ui.components.MessageType.ERROR) }
+                        )
+                    } else {
+                        mainVm.requestSaveAs(
+                            file = currentFile,
+                            suggestedName = outName,
+                            mimeType = "application/pdf"
+                        )
+                    }
                 },
                 onShare = { performSharePdf() },
                 onOpenPaperlyHome = onOpenPaperlyHome
@@ -526,10 +531,11 @@ fun PdfWorkspaceScreen(
                         )
                     } else {
                         val canUndoRedoTab = state.activeTab == PdfWorkspaceTab.EDIT || state.activeTab == PdfWorkspaceTab.ANNOTATE
+                        val showSaveAs = state.activeTab == PdfWorkspaceTab.PAGES && state.hasPendingPageChanges
                         WorkspaceTopBar(
                             fileName = displayFileName,
                             sizeBytes = state.currentFile?.length() ?: session?.sizeBytes ?: 0L,
-                            isDirty = session?.isDirty == true || state.annotations.isNotEmpty(),
+                            isDirty = hasPendingPdfEdits,
                             onBack = handleBack,
                             canUndo = state.canUndo,
                             canRedo = state.canRedo,
@@ -538,7 +544,27 @@ fun PdfWorkspaceScreen(
                             onRenameClick = { showRenameDialog = true },
                             isCasting = tvCastStatus.isRunning,
                             onCastClick = openOrStartTvCast,
-                            onExportClick = { showExportSheet = true }
+                            exportLabel = if (showSaveAs) "Save As" else "Export",
+                            onExportClick = {
+                                if (showSaveAs) {
+                                    val currentFile = state.currentFile ?: session?.workingFile
+                                    if (currentFile != null) {
+                                        val outName = mainVm.reservePaperlyName("pdf").fullFileName
+                                        pdfVm.bakeEditsToTempCopy(
+                                            onReady = { bakedFile ->
+                                                mainVm.requestSaveAs(
+                                                    file = bakedFile,
+                                                    suggestedName = outName,
+                                                    mimeType = "application/pdf"
+                                                )
+                                            },
+                                            onError = { msg -> mainVm.showToast(msg, com.example.ui.components.MessageType.ERROR) }
+                                        )
+                                    }
+                                } else {
+                                    showExportSheet = true
+                                }
+                            }
                         )
                     }
                 }

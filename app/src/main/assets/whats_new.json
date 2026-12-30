@@ -1,132 +1,67 @@
 {
   "releases": [
     {
-      "versionCode": 1048,
-      "versionName": "2.1.20",
+      "versionCode": 20,
+      "versionName": "1.19.0",
       "title": {
-        "en": "MicroNotes Print Maker, Duplex & UPI Support",
-        "kn": "ಮೈಕ್ರೋನೋಟ್ಸ್ ಪ್ರಿಂಟ್ ಮೇಕರ್, ಡ್ಯುಪ್ಲೆಕ್ಸ್ ಮತ್ತು UPI ಬೆಂಬಲ",
-        "hi": "माइक्रोनोट्स प्रिंट मेकर, डुप्लेक्स और UPI सहायता"
+        "en": "New PDF Editor, Tutorials & Smart Updates",
+        "kn": "ಹೊಸ PDF ಎಡಿಟರ್, ಮಾರ್ಗದರ್ಶಿಗಳು ಮತ್ತು ಸ್ಮಾರ್ಟ್ ಅಪ್‌ಡೇಟ್‌ಗಳು",
+        "hi": "नया PDF एडिटर, ट्यूटोरियल और स्मार्ट अपडेट्स"
       },
       "items": [
         {
-          "icon": "print",
+          "icon": "screenshot",
           "text": {
-            "en": "Added: Simplified MicroNotes Print Maker — import PDF or photos, pick pages from a visual grid, pack 1–36 pages per sheet, and adjust size smoothly.",
-            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಸರಳ ಮೈಕ್ರೋನೋಟ್ಸ್ ಪ್ರಿಂಟ್ ಮೇಕರ್ — PDF ಅಥವಾ ಫೋಟೋ ಸೇರಿಸಿ, ದೃಶ್ಯ ಗ್ರಿಡ್‌ನಿಂದ ಪುಟಗಳನ್ನು ಆರಿಸಿ, ಪ್ರತಿ ಶೀಟ್‌ಗೆ 1–36 ಪುಟಗಳನ್ನು ಜೋಡಿಸಿ.",
-            "hi": "जोड़ा गया: सरल माइक्रोनोट्स प्रिंट मेकर — PDF या फ़ोटो चुनें, विज़ुअल ग्रिड से पेज चुनें और एक शीट पर 1–36 पेज रखें।"
-          },
-          "deepLink": "home"
-        },
-        {
-          "icon": "print",
-          "text": {
-            "en": "Added: Front & back split printing with exact mirrored rows, Measuring ruler, Guide blocks, Smart margin crop, and pocket booklets.",
-            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಮುಂಭಾಗ ಮತ್ತು ಹಿಂಭಾಗದ ಪ್ರತ್ಯೇಕ ಮುದ್ರಣ, ಅಳತೆ ಪಟ್ಟಿ, ಗೈಡ್ ಬ್ಲಾಕ್‌ಗಳು, ಸ್ಮಾರ್ಟ್ ಕ್ರಾಪ್ ಮತ್ತು ಪಾಕೆಟ್ ಬುಕ್‌ಲೆಟ್.",
-            "hi": "जोड़ा गया: फ्रंट और बैक स्प्लिट प्रिंटिंग, मेज़रिंग रूलर, गाइड ब्लॉक, स्मार्ट क्रॉप और पॉकेट बुकलेट।"
-          },
-          "deepLink": "home"
-        },
-        {
-          "icon": "upi",
-          "text": {
-            "en": "Added: Optional Buy Me a Coffee (UPI) support inside Settings with UPI ID copy and QR code.",
-            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಐಚ್ಛಿಕ Buy Me a Coffee (UPI) ಬೆಂಬಲ ಮತ್ತು QR ಕೋಡ್.",
-            "hi": "जोड़ा गया: सेटिंग्स में वैकल्पिक Buy Me a Coffee (UPI) सहायता और QR कोड।"
-          },
-          "deepLink": "home"
-        },
-        {
-          "icon": "improve",
-          "text": {
-            "en": "Improved: PDF Protect & Unlock supports full AES-256 passwords (including Kannada, accents & emoji) with clearer error messages.",
-            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: PDF ಲಾಕ್ ಮತ್ತು ಅನ್‌ಲಾಕ್ ಪೂರ್ಣ AES-256 ಪಾಸ್‌ವರ್ಡ್ (ಕನ್ನಡ ಮತ್ತು ಇಮೋಜಿ ಸಹಿತ) ಹಾಗೂ ಸ್ಪಷ್ಟ ದೋಷ ಸಂದೇಶಗಳೊಂದಿಗೆ.",
-            "hi": "सुधार: PDF लॉक और अनलॉक अब स्पष्ट संदेशों के साथ पूर्ण AES-256 पासवर्ड (हिंदी व इमोजी सहित) का समर्थन करता है।"
-          },
-          "deepLink": "unlock_pdf"
-        },
-        {
-          "icon": "improve",
-          "text": {
-            "en": "Improved: DOCX to PDF preserves original fonts, colors, sizes, images, and exact page counts.",
-            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: DOCX ನಿಂದ PDF ಪರಿವರ್ತನೆ ಮೂಲ ಫಾಂಟ್, ಬಣ್ಣ, ಗಾತ್ರ, ಚಿತ್ರಗಳು ಮತ್ತು ಪುಟ ಸಂಖ್ಯೆಯನ್ನು ಉಳಿಸುತ್ತದೆ.",
-            "hi": "सुधार: DOCX से PDF रूपांतरण मूल फ़ॉन्ट, रंग, आकार, इमेज और सटीक पेज संख्या बनाए रखता है।"
+            "en": "Improved: Redesigned PDF Editor with unified Edit & Markup controls, collapsible Color & Style bar, and simpler page management.",
+            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: ಏಕೀಕೃತ Edit ಮತ್ತು Markup ನಿಯಂತ್ರಣಗಳು, ಮಡಿಸಬಹುದಾದ Color & Style ಬಾರ್ ಮತ್ತು ಸರಳ ಪುಟ ನಿರ್ವಹಣೆಯೊಂದಿಗೆ ಹೊಸ PDF ಎಡಿಟರ್.",
+            "hi": "सुधार: एकीकृत Edit और Markup नियंत्रण, फोल्ड होने वाले Color & Style बार और आसान पेज प्रबंधन के साथ नया PDF एडिटर।"
           },
           "deepLink": "home"
         },
         {
           "icon": "fix",
           "text": {
-            "en": "Fixed: Maximum-compatibility printing option for older printers, Winter Home card effects, and app stability.",
-            "kn": "ಸರಿಪಡಿಸಲಾಗಿದೆ: ಹಳೆಯ ಪ್ರಿಂಟರ್‌ಗಳಿಗೆ ಸುರಕ್ಷಿತ ಮುದ್ರಣ ಆಯ್ಕೆ, ವಿಂಟರ್ ಹೋಮ್ ಕಾರ್ಡ್ ಪರಿಣಾಮಗಳು ಮತ್ತು ಆ್ಯಪ್ ಸ್ಥಿರತೆ.",
-            "hi": "ठीक किया गया: पुराने प्रिंटरों के लिए अधिकतम संगतता विकल्प, विंटर होम कार्ड प्रभाव और ऐप स्थिरता।"
-          },
-          "deepLink": "home"
-        }
-      ]
-    },
-    {
-      "versionCode": 20,
-      "versionName": "1.19.0",
-      "title": {
-        "en": "Four-Season Home Card, Cleaner Settings & PDF Fixes",
-        "kn": "ನಾಲ್ಕು-ಋತು ಹೋಮ್ ಕಾರ್ಡ್, ಸರಳ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು PDF ಸುಧಾರಣೆಗಳು",
-        "hi": "चार-मौसम होम कार्ड, बेहतर सेटिंग्स और PDF सुधार"
-      },
-      "items": [
-        {
-          "icon": "sparkle",
-          "text": {
-            "en": "Four-season animated Home card: Winter, Summer, Monsoon, and Autumn worlds with dynamic activities, frosted-glass blur behind icons, and customizable schedules.",
-            "kn": "ನಾಲ್ಕು-ಋತು ಅನಿಮೇಟೆಡ್ ಹೋಮ್ ಕಾರ್ಡ್: ಚಳಿಗಾಲ, ಬೇಸಿಗೆ, ಮಳೆಗಾಲ ಮತ್ತು ಶರತ್ಕಾಲದ ಚಟುವಟಿಕೆಗಳು, ಫ್ರಾಸ್ಟೆಡ್-ಗ್ಲಾಸ್ ಬ್ಲರ್ ಮತ್ತು ಕಸ್ಟಮೈಸ್ ಮಾಡಬಹುದಾದ ವೇಳಾಪಟ್ಟಿ.",
-            "hi": "चार-मौसम एनिमेटेड होम कार्ड: सर्दी, गर्मी, मानसून और पतझड़ की जीवंत गतिविधियाँ, आइकन के पीछे फ़्रॉस्टेड-ग्लास ब्लर और कस्टम शेड्यूल।"
+            "en": "Fixed: Deleting, reordering, or rotating PDF pages now switches the Pages button to Save As and saves only your updated pages with accurate file size.",
+            "kn": "ಸರಿಪಡಿಸಲಾಗಿದೆ: PDF ಪುಟಗಳನ್ನು ಅಳಿಸುವ, ಮರುಜೋಡಿಸುವ ಅಥವಾ ತಿರುಗಿಸುವಾಗ Pages ಬಟನ್ Save As ಆಗಿ ಬದಲಾಗುತ್ತದೆ ಮತ್ತು ನವೀಕರಿಸಿದ ಪುಟಗಳನ್ನು ಮಾತ್ರ ಸರಿಯಾದ ಫೈಲ್ ಗಾತ್ರದೊಂದಿಗೆ ಉಳಿಸುತ್ತದೆ.",
+            "hi": "ठीक किया गया: PDF पेज हटाने, क्रम बदलने या घुमाने पर Pages बटन Save As में बदल जाता है और सही फ़ाइल आकार के साथ केवल अपडेट किए गए पेज सेव करता है।"
           },
           "deepLink": "home"
         },
         {
-          "icon": "unlock",
+          "icon": "sparkle",
           "text": {
-            "en": "PDF Protect & Unlock hardened: full-length AES-256 passwords (up to 127 bytes, Kannada & emoji), live match check, random owner key, and post-save verification.",
-            "kn": "PDF ಲಾಕ್ ಮತ್ತು ಅನ್‌ಲಾಕ್ ಸರಿಪಡಿಸಲಾಗಿದೆ: 127 ಬೈಟ್‌ಗಳವರೆಗಿನ AES-256 ಪಾಸ್‌ವರ್ಡ್ (ಕನ್ನಡ ಮತ್ತು ಇಮೋಜಿ ಸಹಿತ), ತಕ್ಷಣದ ಹೊಂದಾಣಿಕೆ ಪರಿಶೀಲನೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಪರಿಶೀಲನೆ.",
-            "hi": "PDF लॉक और अनलॉक और सुरक्षित: 127 बाइट्स तक के AES-256 पासवर्ड (कन्नड़ व इमोजी सहित), लाइव मिलान जाँच और सेव के बाद सत्यापन।"
+            "en": "Added: First-time skippable step-by-step tutorials for every tool and editor, plus a Reset Feature Guides option in Settings.",
+            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಪ್ರತಿ ಟೂಲ್ ಮತ್ತು ಎಡಿಟರ್‌ಗೆ ಸ್ಕಿಪ್ ಮಾಡಬಹುದಾದ ಮೊದಲ ಬಾರಿ ಹಂತ-ಹಂತದ ಮಾರ್ಗದರ್ಶಿಗಳು ಹಾಗೂ ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ Reset Feature Guides ಆಯ್ಕೆ.",
+            "hi": "जोड़ा गया: हर टूल और एडिटर के लिए स्किप करने योग्य पहले-उपयोग के ट्यूटोरियल और सेटिंग्स में Reset Feature Guides विकल्प।"
           },
-          "deepLink": "unlock_pdf"
+          "deepLink": "home"
         },
         {
           "icon": "sparkle",
           "text": {
-            "en": "DOCX to PDF keeps original fonts, sizes, colors, images, underlines, positions, and exact page count unchanged.",
-            "kn": "DOCX ನಿಂದ PDF ಪರಿವರ್ತನೆ ಮೂಲ ಫಾಂಟ್, ಗಾತ್ರ, ಬಣ್ಣ, ಚಿತ್ರಗಳು, ಅಂಡರ್‌ಲೈನ್ ಮತ್ತು ನಿಖರ ಪುಟ ಸಂಖ್ಯೆಯನ್ನು ಹಾಗೆಯೇ ಉಳಿಸುತ್ತದೆ.",
-            "hi": "DOCX से PDF रूपांतरण मूल फ़ॉन्ट, आकार, रंग, इमेज, अंडरलाइन, स्थान और सटीक पेज संख्या वैसी ही रखता है।"
+            "en": "Added: Live New Year countdown on the Home card that automatically switches to Happy New Year 2027! with a remembered dismiss button.",
+            "kn": "ಸೇರಿಸಲಾಗಿದೆ: ಹೋಮ್ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಲೈವ್ ಹೊಸ ವರ್ಷದ ಕೌಂಟ್‌ಡೌನ್, ಅದು ಸ್ವಯಂಚಾಲಿತವಾಗಿ Happy New Year 2027! ಶುಭಾಶಯ ತೋರಿಸುತ್ತದೆ ಮತ್ತು ಡಿಸ್ಮಿಸ್ ಆಯ್ಕೆಯನ್ನು ನೆನಪಿಸುತ್ತದೆ.",
+            "hi": "जोड़ा गया: होम कार्ड पर लाइव न्यू ईयर काउंटडाउन, जो अपने आप Happy New Year 2027! दिखाता है और डिसमिस करने की पसंद याद रखता है।"
           },
           "deepLink": "home"
         },
         {
           "icon": "notifications",
           "text": {
-            "en": "Notification permission prompt right after storage access on install, with optional Wi-Fi-only update alerts and quiet hours.",
-            "kn": "ಇನ್‌ಸ್ಟಾಲ್ ನಂತರ ಸ್ಟೋರೇಜ್ ಅನುಮತಿಯ ತಕ್ಷಣ ಅಧಿಸೂಚನೆ ಅನುಮತಿ ವಿನಂತಿ, ವೈ-ಫೈ ಮಾತ್ರ ಅಪ್‌ಡೇಟ್ ಸೂಚನೆಗಳು ಮತ್ತು ಶಾಂತ ಸಮಯ.",
-            "hi": "इंस्टॉल के बाद स्टोरेज अनुमति के तुरंत बाद नोटिफ़िकेशन अनुमति अनुरोध, केवल Wi-Fi अपडेट अलर्ट और शांत समय।"
+            "en": "Improved: Smart notifications for new versions, new features, unfinished tasks, feedback, sharing with friends, and rating on GitHub.",
+            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: ಹೊಸ ಆವೃತ್ತಿಗಳು, ಹೊಸ ವೈಶಿಷ್ಟ್ಯಗಳು, ಅಪೂರ್ಣ ಕಾರ್ಯಗಳು, ಪ್ರತಿಕ್ರಿಯೆ, ಸ್ನೇಹಿತರೊಂದಿಗೆ ಹಂಚಿಕೆ ಮತ್ತು GitHub ರೇಟಿಂಗ್‌ಗಾಗಿ ಸ್ಮಾರ್ಟ್ ಅಧಿಸೂಚನೆಗಳು.",
+            "hi": "सुधार: नए वर्ज़न, नए फ़ीचर्स, अधूरे कार्य, फ़ीडबैक, दोस्तों के साथ शेयर और GitHub रेटिंग के लिए स्मार्ट नोटिफ़िकेशन।"
           },
           "deepLink": "settings_notifications"
         },
         {
           "icon": "update",
           "text": {
-            "en": "Streamlined Settings page with unified Document Defaults, cleaner ordering, and focused version release notes.",
-            "kn": "ಒಗ್ಗೂಡಿಸಿದ ಡಾಕ್ಯುಮೆಂಟ್ ಡೀಫಾಲ್ಟ್‌ಗಳು, ಸ್ಪಷ್ಟ ಕ್ರಮ ಮತ್ತು ಪ್ರಸ್ತುತ ಆವೃತ್ತಿಯ ಮಾಹಿತಿಯೊಂದಿಗೆ ಸರಳೀಕೃತ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಪುಟ.",
-            "hi": "एकीकृत डॉक्यूमेंट डिफ़ॉल्ट, साफ क्रम और वर्तमान वर्ज़न के विवरण के साथ सरल सेटिंग्स पेज।"
+            "en": "Improved: Cleaner App Updates section with collapsible options that turn on automatically on update, streamlined Support & Rate card, and an exit confirmation prompt on Home.",
+            "kn": "ಸುಧಾರಿಸಲಾಗಿದೆ: ಅಪ್‌ಡೇಟ್ ಆದಾಗ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಆನ್ ಆಗುವ ಮಡಿಸಬಹುದಾದ App Updates ಆಯ್ಕೆಗಳು, ಸರಳ Support & Rate ಕಾರ್ಡ್ ಮತ್ತು ಹೋಮ್‌ನಲ್ಲಿ ನಿರ್ಗಮನ ದೃಢೀಕರಣ.",
+            "hi": "सुधार: अपडेट पर अपने आप चालू होने वाले फोल्ड करने योग्य App Updates विकल्प, सरल Support & Rate कार्ड और होम पर बाहर निकलने की पुष्टि।"
           },
           "deepLink": "settings_updates"
-        },
-        {
-          "icon": "scanner",
-          "text": {
-            "en": "Fast offline document scanning and screenshot editing with text markup and redaction.",
-            "kn": "ವೇಗದ ಆಫ್‌ಲೈನ್ ದಾಖಲೆ ಸ್ಕ್ಯಾನಿಂಗ್ ಮತ್ತು ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ತಿದ್ದುಪಡಿ.",
-            "hi": "तेज़ ऑफ़लाइन डॉक्यूमेंट स्कैनिंग और मार्कअप व रेडैक्शन के साथ स्क्रीनशॉट एडिटिंग।"
-          },
-          "deepLink": "scanner"
         }
       ]
     }

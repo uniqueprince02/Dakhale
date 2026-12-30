@@ -97,6 +97,22 @@ data class PdfUiState(
         get() = !isPasswordProtected && (!securityInspection.hasRestrictions || securityInspection.canEdit)
     val canAnnotate: Boolean
         get() = !isPasswordProtected && (!securityInspection.hasRestrictions || securityInspection.canAnnotate)
+    val hasPendingPageChanges: Boolean
+        get() = pageCount > 0 && (
+            pageOrder != (0 until pageCount).toList() ||
+                pageRotations.values.any { ((it % 360) + 360) % 360 != 0 }
+            )
+    val hasPendingOverlayEdits: Boolean
+        get() = annotations.isNotEmpty() ||
+            watermark.text.isNotBlank() ||
+            headerFooter.headerText.isNotBlank() ||
+            headerFooter.footerText.isNotBlank() ||
+            cropConfig.leftPercent > 0f ||
+            cropConfig.rightPercent > 0f ||
+            cropConfig.topPercent > 0f ||
+            cropConfig.bottomPercent > 0f
+    val hasAnyPendingEdits: Boolean
+        get() = hasPendingPageChanges || hasPendingOverlayEdits
 }
 
 class PdfWorkspaceViewModel(
@@ -118,7 +134,7 @@ class PdfWorkspaceViewModel(
     private var bgJob: Job? = null
     private var loadedFileLastModified: Long = -1L
 
-    fun loadPdf(file: File, name: String) {
+    fun loadPdf(file: File, name: String, keepActiveTab: Boolean = false) {
         val existing = _state.value
         val fileMod = runCatching { file.lastModified() }.getOrDefault(0L)
         if (existing.currentFile?.absolutePath == file.absolutePath &&
@@ -145,9 +161,11 @@ class PdfWorkspaceViewModel(
         } else {
             PdfFitMode.FIT_WIDTH
         }
+        val preservedTab = if (keepActiveTab) existing.activeTab else PdfWorkspaceTab.VIEW
         _state.value = PdfUiState(
             currentFile = file,
             fileName = name,
+            activeTab = preservedTab,
             fitMode = preservedFit,
             restoredFitMode = preservedFit,
             isLoading = true
@@ -569,21 +587,53 @@ class PdfWorkspaceViewModel(
         }
     }
 
-    fun commitPageChanges(insertBlankAfter: Int? = null, onCommitted: (File) -> Unit, onError: (String) -> Unit) {
+    fun resetPageChanges() {
+        val count = _state.value.pageCount
+        if (count <= 0) return
+        _state.value = _state.value.copy(
+            pageOrder = (0 until count).toList(),
+            pageRotations = emptyMap(),
+            selectedPages = emptySet()
+        )
+    }
+
+    fun commitPageChanges(
+        insertBlankAfter: Int? = null,
+        keepActiveTab: Boolean = false,
+        onCommitted: (File) -> Unit,
+        onError: (String) -> Unit
+    ) {
         val src = _state.value.currentFile ?: return
+        val s = _state.value
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             try {
+                // Apply any pending overlay edits in original page-index space first so
+                // annotations stay attached to the right pages after reorder/delete/duplicate.
+                val sourceForPages = if (s.hasPendingOverlayEdits) {
+                    val overlayOut = fileHelper.createTempFile("pages_overlays", "pdf")
+                    pdfService.bakeEditsAndSave(
+                        sourceFile = src,
+                        outputFile = overlayOut,
+                        annotations = s.annotations,
+                        watermark = s.watermark,
+                        headerFooter = s.headerFooter,
+                        cropConfig = s.cropConfig
+                    )
+                    overlayOut
+                } else {
+                    src
+                }
                 val out = fileHelper.createTempFile("pages_updated", "pdf")
                 pdfService.applyPageOperations(
-                    sourceFile = src,
+                    sourceFile = sourceForPages,
                     outputFile = out,
-                    pageOrderIndices = _state.value.pageOrder,
-                    rotations = _state.value.pageRotations,
+                    pageOrderIndices = s.pageOrder,
+                    rotations = s.pageRotations,
                     insertBlankAfterIndex = insertBlankAfter
                 )
                 onCommitted(out)
-                loadPdf(out, _state.value.fileName)
+                loadPdf(out, s.fileName, keepActiveTab = keepActiveTab)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
                 onError(e.message ?: "Failed to update PDF pages.")
@@ -815,20 +865,33 @@ class PdfWorkspaceViewModel(
 
     fun bakeAnnotationsToPdf(onSaved: (File) -> Unit, onError: (String) -> Unit) {
         val src = _state.value.currentFile ?: return
+        val s = _state.value
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             try {
-                val out = fileHelper.createTempFile("annotated", "pdf")
+                val overlayOut = fileHelper.createTempFile("annotated", "pdf")
                 pdfService.bakeEditsAndSave(
                     sourceFile = src,
-                    outputFile = out,
-                    annotations = _state.value.annotations,
-                    watermark = _state.value.watermark,
-                    headerFooter = _state.value.headerFooter,
-                    cropConfig = _state.value.cropConfig
+                    outputFile = overlayOut,
+                    annotations = s.annotations,
+                    watermark = s.watermark,
+                    headerFooter = s.headerFooter,
+                    cropConfig = s.cropConfig
                 )
-                onSaved(out)
-                loadPdf(out, _state.value.fileName)
+                val finalOut = if (s.hasPendingPageChanges) {
+                    val pagedOut = fileHelper.createTempFile("annotated_pages", "pdf")
+                    pdfService.applyPageOperations(
+                        sourceFile = overlayOut,
+                        outputFile = pagedOut,
+                        pageOrderIndices = s.pageOrder,
+                        rotations = s.pageRotations
+                    )
+                    pagedOut
+                } else {
+                    overlayOut
+                }
+                onSaved(finalOut)
+                loadPdf(finalOut, s.fileName)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
                 onError(e.message ?: "Failed to apply edits.")
@@ -839,35 +902,43 @@ class PdfWorkspaceViewModel(
     fun bakeEditsToTempCopy(onReady: (File) -> Unit, onError: (String) -> Unit) {
         val src = _state.value.currentFile ?: return
         val s = _state.value
-        val needsBake = s.annotations.isNotEmpty() ||
-            s.watermark.text.isNotBlank() ||
-            s.headerFooter.headerText.isNotBlank() ||
-            s.headerFooter.footerText.isNotBlank() ||
-            s.cropConfig.leftPercent > 0f ||
-            s.cropConfig.rightPercent > 0f ||
-            s.cropConfig.topPercent > 0f ||
-            s.cropConfig.bottomPercent > 0f
-        if (!needsBake) {
+        val needsOverlayBake = s.hasPendingOverlayEdits
+        val needsPageOps = s.hasPendingPageChanges
+        if (!needsOverlayBake && !needsPageOps) {
             onReady(src)
             return
         }
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             try {
-                val out = fileHelper.createTempFile("share_edited", "pdf")
-                pdfService.bakeEditsAndSave(
-                    sourceFile = src,
-                    outputFile = out,
-                    annotations = s.annotations,
-                    watermark = s.watermark,
-                    headerFooter = s.headerFooter,
-                    cropConfig = s.cropConfig
-                )
+                var working = src
+                if (needsOverlayBake) {
+                    val overlayOut = fileHelper.createTempFile("share_edited", "pdf")
+                    pdfService.bakeEditsAndSave(
+                        sourceFile = working,
+                        outputFile = overlayOut,
+                        annotations = s.annotations,
+                        watermark = s.watermark,
+                        headerFooter = s.headerFooter,
+                        cropConfig = s.cropConfig
+                    )
+                    working = overlayOut
+                }
+                if (needsPageOps) {
+                    val pagedOut = fileHelper.createTempFile("share_pages", "pdf")
+                    pdfService.applyPageOperations(
+                        sourceFile = working,
+                        outputFile = pagedOut,
+                        pageOrderIndices = s.pageOrder,
+                        rotations = s.pageRotations
+                    )
+                    working = pagedOut
+                }
                 _state.value = _state.value.copy(isLoading = false)
-                onReady(out)
+                onReady(working)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
-                onError(e.message ?: "Failed to prepare edited PDF for sharing.")
+                onError(e.message ?: "Failed to prepare edited PDF for export.")
             }
         }
     }

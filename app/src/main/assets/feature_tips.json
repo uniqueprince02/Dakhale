@@ -59,6 +59,76 @@
       },
       "deepLink": "page_composer",
       "featureKey": "page_composer"
+    },
+    {
+      "id": "tip_resume_builder",
+      "text": {
+        "en": "New feature: build a clean, job-ready PDF or Word resume in minutes with Resume Builder.",
+        "kn": "ಹೊಸ ಫೀಚರ್: ರೆಸ್ಯೂಮ್ ಬಿಲ್ಡರ್‌ನೊಂದಿಗೆ ನಿಮಿಷಗಳಲ್ಲಿ ವೃತ್ತಿಪರ PDF ಅಥವಾ Word ರೆಸ್ಯೂಮ್ ತಯಾರಿಸಿ.",
+        "hi": "नया फ़ीचर: रिज़्यूमे बिल्डर से मिनटों में साफ़ PDF या Word रिज़्यूमे बनाएँ।"
+      },
+      "deepLink": "resume_builder",
+      "featureKey": "resume_builder"
+    },
+    {
+      "id": "tip_ppt_creator",
+      "text": {
+        "en": "New feature: create or edit PowerPoint slides on the go with built-in templates.",
+        "kn": "ಹೊಸ ಫೀಚರ್: ಬಿಲ್ಟ್-ಇನ್ ಟೆಂಪ್ಲೇಟ್‌ಗಳೊಂದಿಗೆ PPT ಸ್ಲೈಡ್‌ಗಳನ್ನು ರಚಿಸಿ ಅಥವಾ ಎಡಿಟ್ ಮಾಡಿ.",
+        "hi": "नया फ़ीचर: रेडीमेड टेम्प्लेट्स के साथ कभी भी PPT स्लाइड्स बनाएँ या एडिट करें।"
+      },
+      "deepLink": "ppt_creator",
+      "featureKey": "ppt_creator"
+    },
+    {
+      "id": "tip_micro_notes",
+      "text": {
+        "en": "Save paper with Micro Notes Print — fit more study pages neatly per sheet with zoom preview.",
+        "kn": "ಮೈಕ್ರೋ ನೋಟ್ಸ್ ಪ್ರಿಂಟ್ ಮೂಲಕ ಕಾಗದ ಉಳಿಸಿ — ಒಂದೇ ಹಾಳೆಯಲ್ಲಿ ಹೆಚ್ಚು ಪುಟಗಳನ್ನು ಮುದ್ರಿಸಿ.",
+        "hi": "माइक्रो नोट्स प्रिंट से कागज़ बचाएँ — ज़ूम प्रीव्यू के साथ एक शीट पर ज़्यादा पेज प्रिंट करें।"
+      },
+      "deepLink": "micro_notes",
+      "featureKey": "micro_notes_print"
+    },
+    {
+      "id": "tip_incomplete_task",
+      "text": {
+        "en": "Left a PDF, scan, or document unfinished? Jump back into Dakhale to finish where you left off.",
+        "kn": "ನಿಮ್ಮ PDF, ಸ್ಕ್ಯಾನ್ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್ ಅಪೂರ್ಣವಾಗಿದೆಯೇ? ದಾಖಲೆ ತೆರೆದು ಮುಂದುವರಿಸಿ.",
+        "hi": "क्या कोई PDF, स्कैन या डॉक्यूमेंट अधूरा छूट गया? Dakhale खोलकर वहीं से पूरा करें।"
+      },
+      "deepLink": "home",
+      "featureKey": "incomplete_task_nudge"
+    },
+    {
+      "id": "tip_rate_github",
+      "text": {
+        "en": "Enjoying Dakhale? Give us a star on GitHub — it really helps independent development!",
+        "kn": "ದಾಖಲೆ ಇಷ್ಟವಾಯಿತೇ? GitHub ನಲ್ಲಿ ನಮಗೆ ಸ್ಟಾರ್ ನೀಡಿ — ನಿಮ್ಮ ಬೆಂಬಲ ನಮಗೆ ದೊಡ್ಡ ಶಕ್ತಿ!",
+        "hi": "Dakhale पसंद आया? GitHub पर एक स्टार दें — इससे हमें बहुत मदद मिलती है!"
+      },
+      "deepLink": "rate_github",
+      "featureKey": "rate_github_nudge"
+    },
+    {
+      "id": "tip_share_friends",
+      "text": {
+        "en": "Know someone who needs a free, private PDF & scan app? Share Dakhale with your friends!",
+        "kn": "ಖಾಸಗಿ PDF ಮತ್ತು ಸ್ಕ್ಯಾನ್ ಆಪ್ ಬೇಕಿರುವ ಸ್ನೇಹಿತರೊಂದಿಗೆ ದಾಖಲೆ ಹಂಚಿಕೊಳ್ಳಿ!",
+        "hi": "किसी दोस्त को प्राइवेट PDF और स्कैन ऐप चाहिए? Dakhale को दोस्तों के साथ शेयर करें!"
+      },
+      "deepLink": "share_app",
+      "featureKey": "share_app_nudge"
+    },
+    {
+      "id": "tip_feedback",
+      "text": {
+        "en": "Have an idea or spotted a bug? Share your feedback on the Dakhale Help page.",
+        "kn": "ಹೊಸ ಐಡಿಯಾ ಅಥವಾ ಬಗ್ ಇದೆಯೇ? ದಾಖಲೆ ಸಹಾಯ ಪುಟದಲ್ಲಿ ನಿಮ್ಮ ಅಭಿಪ್ರಾಯ ತಿಳಿಸಿ.",
+        "hi": "कोई सुझाव है या कोई बग दिखा? Dakhale हेल्प पेज पर अपना फ़ीडबैक साझा करें।"
+      },
+      "deepLink": "feedback",
+      "featureKey": "feedback_nudge"
     }
   ]
 }

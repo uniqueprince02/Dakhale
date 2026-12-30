@@ -143,7 +143,8 @@ data class AppSettings(
     val backgroundUpdateCheckEnabled: Boolean = true,
     val backgroundUpdateIntervalHours: Int = 12,
     val backgroundUpdateWifiOnly: Boolean = true,
-    val dismissedNewYearYear: Int = 0
+    val dismissedNewYearYear: Int = 0,
+    val seenFeatureTutorials: Set<String> = emptySet()
 )
 
 @Serializable
