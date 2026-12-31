@@ -3413,9 +3413,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { prefsRepo.pruneExpiredRecentFiles() }
         }
+        com.example.notifications.NotificationScheduler.cancelIncompleteTaskReminder(getApplication())
         onAppResumedForPendingUpdate()
         if (!isStartupMigrationCompleted) return
         val currentSettings = settings.value
+        if (currentSettings.notificationsEnabled) {
+            com.example.notifications.NotificationScheduler.syncSchedules(
+                getApplication(),
+                currentSettings,
+                replaceExisting = false
+            )
+        }
         if (UpdateCheckCadence.shouldRunSilentForegroundCheck(
                 autoCheckEnabled = currentSettings.autoCheckUpdatesOnLaunch,
                 lastCheckedAtMs = currentSettings.lastUpdateCheckMs,
@@ -3425,6 +3433,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         ) {
             checkForAppUpdatesSilently()
+        }
+    }
+
+    fun onAppBackgrounded() {
+        val dirtyDoc = com.example.notifications.IncompleteTaskTracker.activeDocumentName ?: return
+        val currentSettings = settings.value
+        if (currentSettings.notificationsEnabled) {
+            com.example.notifications.NotificationScheduler.scheduleIncompleteTaskReminder(
+                context = getApplication(),
+                documentName = dirtyDoc,
+                settings = currentSettings
+            )
         }
     }
 
@@ -4114,6 +4134,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun recordFeatureUsed(featureKey: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { prefsRepo.markFeatureUsed(featureKey) }
+        }
+    }
+
+    /**
+     * Posts a one-time notification asking the user to rate Dakhale on GitHub
+     * after they scan a document and save or share it.
+     */
+    fun notifyScanCompletedAndOutput() {
+        val currentSettings = settings.value
+        if (!currentSettings.notificationsEnabled) return
+        val appContext = getApplication<Application>()
+        if (!com.example.notifications.DakhaleNotificationManager.areNotificationsEnabled(appContext)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val claimed = runCatching { prefsRepo.markScanRateGithubSentIfUnset() }.getOrDefault(false)
+            if (claimed) {
+                com.example.notifications.DakhaleNotificationManager.postScanRateGitHubNotification(appContext)
+            }
         }
     }
 

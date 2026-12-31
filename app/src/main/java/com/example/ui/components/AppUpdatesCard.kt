@@ -1101,14 +1101,20 @@ fun WhatsNewDialog(
         } else {
             ReleaseChangelogCatalog.builtInEntries(cleanInstalled)
         }
-        val currentAndNewer = source.filter {
-            ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) >= 0
+        val newerOnly = source.filter {
+            ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) > 0
         }
-        if (currentAndNewer.isNotEmpty()) {
-            currentAndNewer
+        if (newerOnly.isNotEmpty()) {
+            listOf(newerOnly.first())
         } else {
-            ReleaseChangelogCatalog.builtInEntries(cleanInstalled)
-                .filter { ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) >= 0 }
+            val installedOnly = source.filter {
+                ReleaseChangelogCatalog.compareSemver(it.versionName, cleanInstalled) == 0
+            }
+            if (installedOnly.isNotEmpty()) {
+                listOf(installedOnly.first())
+            } else {
+                ReleaseChangelogCatalog.builtInEntries(cleanInstalled).take(1)
+            }
         }
     }
     var selectedVersionFilter by remember { mutableStateOf<String?>(null) }
@@ -1179,11 +1185,12 @@ fun WhatsNewDialog(
                             }
                         }
                         val hasNewerUpdate = entries.any { it.isAvailableUpdate }
+                        val shownVersion = entries.firstOrNull()?.versionName ?: cleanInstalled
                         Text(
                             text = if (hasNewerUpdate) {
-                                "Your version v$cleanInstalled and available update"
+                                "New changes in update v$shownVersion"
                             } else {
-                                "Highlights in your version (v$cleanInstalled)"
+                                "New changes in v$shownVersion"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

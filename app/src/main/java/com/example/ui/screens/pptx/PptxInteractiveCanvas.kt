@@ -11,6 +11,9 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlin.math.abs
+import kotlin.math.hypot
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,6 +159,8 @@ fun PptxInteractiveCanvas(
 
     val selectedElement = slide.elements.firstOrNull { it.id == selectedElementId }
 
+    val viewConfig = LocalViewConfiguration.current
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -167,19 +172,23 @@ fun PptxInteractiveCanvas(
             .pointerInput(isEditMode, drawTool) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var totalPan = Offset.Zero
+                    var panActive = false
+                    val slop = viewConfig.touchSlop
                     do {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.count { it.pressed }
                         val z = event.calculateZoom()
                         val pan = event.calculatePan()
-                        if (pressed >= 2 || (!isEditMode && latestZoom > 1.05f && latestDrawTool == PptxDrawTool.NONE)) {
+                        if (pressed >= 2) {
+                            panActive = true
                             val next = (latestZoom * z).coerceIn(1f, 4f)
                             val clampedZoom = if (next < 1.03f) 1f else next
                             val nextPan = if (clampedZoom <= 1.05f) {
                                 Offset.Zero
                             } else {
-                                val maxX = containerW * (clampedZoom - 1f) / 2f
-                                val maxY = containerH * (clampedZoom - 1f) / 2f
+                                val maxX = (slidePxW * clampedZoom - containerW).coerceAtLeast(0f) / 2f + containerW * 0.1f
+                                val maxY = (slidePxH * clampedZoom - containerH).coerceAtLeast(0f) / 2f + containerH * 0.1f
                                 Offset(
                                     (latestPan.x + pan.x).coerceIn(-maxX, maxX),
                                     (latestPan.y + pan.y).coerceIn(-maxY, maxY)
@@ -187,6 +196,21 @@ fun PptxInteractiveCanvas(
                             }
                             onZoomPanChange(clampedZoom, nextPan)
                             event.changes.forEach { it.consume() }
+                        } else if (!isEditMode && latestZoom > 1.05f && latestDrawTool == PptxDrawTool.NONE) {
+                            totalPan += pan
+                            if (!panActive && hypot(totalPan.x.toDouble(), totalPan.y.toDouble()) > slop) {
+                                panActive = true
+                            }
+                            if (panActive && pan != Offset.Zero) {
+                                val maxX = (slidePxW * latestZoom - containerW).coerceAtLeast(0f) / 2f + containerW * 0.1f
+                                val maxY = (slidePxH * latestZoom - containerH).coerceAtLeast(0f) / 2f + containerH * 0.1f
+                                val nextPan = Offset(
+                                    (latestPan.x + pan.x).coerceIn(-maxX, maxX),
+                                    (latestPan.y + pan.y).coerceIn(-maxY, maxY)
+                                )
+                                onZoomPanChange(latestZoom, nextPan)
+                                event.changes.forEach { it.consume() }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }
@@ -300,12 +324,24 @@ fun PptxInteractiveCanvas(
                                                 }
                                             },
                                             onDoubleTap = { pos ->
-                                                if (!isEditMode) {
+                                                val toggleAnchoredZoom: () -> Unit = {
                                                     if (latestZoom > 1.05f) {
                                                         onZoomPanChange(1f, Offset.Zero)
                                                     } else {
-                                                        onZoomPanChange(2.1f, Offset.Zero)
+                                                        val targetZoom = 2.1f
+                                                        val maxX = ((slidePxW * targetZoom - containerW).coerceAtLeast(0f) / 2f).coerceAtLeast(0f)
+                                                        val maxY = ((slidePxH * targetZoom - containerH).coerceAtLeast(0f) / 2f).coerceAtLeast(0f)
+                                                        val relX = (pos.x - slidePxW * 0.5f)
+                                                        val relY = (pos.y - slidePxH * 0.5f)
+                                                        val anchoredPan = Offset(
+                                                            (-relX * (targetZoom - 1f)).coerceIn(-maxX, maxX),
+                                                            (-relY * (targetZoom - 1f)).coerceIn(-maxY, maxY)
+                                                        )
+                                                        onZoomPanChange(targetZoom, anchoredPan)
                                                     }
+                                                }
+                                                if (!isEditMode) {
+                                                    toggleAnchoredZoom()
                                                     return@detectTapGestures
                                                 }
                                                 val nx = pos.x / slidePxW
@@ -327,7 +363,7 @@ fun PptxInteractiveCanvas(
                                                                 p.runs.joinToString("") { it.text }
                                                             }.orEmpty()
                                                     }
-                                                    else -> Unit
+                                                    else -> toggleAnchoredZoom()
                                                 }
                                             }
                                         )

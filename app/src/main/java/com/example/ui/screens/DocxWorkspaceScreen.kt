@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -238,6 +240,19 @@ fun DocxWorkspaceScreen(
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isDirty by remember { mutableStateOf(false) }
+
+    val trackedDocxName = session?.fileName?.ifBlank { null } ?: "document.docx"
+    LaunchedEffect(isDirty, trackedDocxName) {
+        com.example.notifications.IncompleteTaskTracker.update(isDirty, trackedDocxName)
+        if (!isDirty) {
+            com.example.notifications.NotificationScheduler.cancelIncompleteTaskReminder(context)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.example.notifications.IncompleteTaskTracker.clear()
+        }
+    }
 
     var isEditMode by remember { mutableStateOf(false) }
     var startedAsBlankDoc by remember { mutableStateOf(false) }
@@ -2050,6 +2065,69 @@ private fun DocxWebPageViewer(
                 }
                 setOnScrollChangeListener { v, _, _, _, _ ->
                     (v as? WebView)?.let { reportScrollMetrics(it) }
+                }
+                val webViewRef = this
+                var suppressNextUpForDoubleTap = false
+                val doubleTapDetector = GestureDetector(
+                    ctx,
+                    object : GestureDetector.SimpleOnGestureListener() {
+                        override fun onDoubleTap(e: MotionEvent): Boolean {
+                            if (latestEditable) return false
+                            val safeBase = baseScale.coerceAtLeast(0.1f)
+                            @Suppress("DEPRECATION")
+                            val curScale = webViewRef.scale.coerceAtLeast(0.1f)
+                            val zoomedIn = curScale > safeBase * 1.08f
+                            suppressNextUpForDoubleTap = true
+                            if (zoomedIn) {
+                                val factor = (safeBase / curScale).coerceIn(0.15f, 1f)
+                                val docY = (webViewRef.scrollY + e.y) / curScale
+                                webViewRef.zoomBy(factor)
+                                webViewRef.post {
+                                    @Suppress("DEPRECATION")
+                                    val newScale = webViewRef.scale.coerceAtLeast(0.1f)
+                                    val targetY = (docY * newScale - e.y).roundToInt().coerceAtLeast(0)
+                                    webViewRef.scrollTo(0, targetY)
+                                    onScaleRatioChanged(1f, safeBase, newScale)
+                                    reportScrollMetrics(webViewRef)
+                                }
+                            } else {
+                                val targetScale = safeBase * 2.1f
+                                val factor = (targetScale / curScale).coerceIn(1.05f, 4.0f)
+                                val docX = (webViewRef.scrollX + e.x) / curScale
+                                val docY = (webViewRef.scrollY + e.y) / curScale
+                                webViewRef.zoomBy(factor)
+                                webViewRef.post {
+                                    @Suppress("DEPRECATION")
+                                    val newScale = webViewRef.scale.coerceAtLeast(0.1f)
+                                    val targetX = (docX * newScale - e.x).roundToInt().coerceAtLeast(0)
+                                    val targetY = (docY * newScale - e.y).roundToInt().coerceAtLeast(0)
+                                    webViewRef.scrollTo(targetX, targetY)
+                                    onScaleRatioChanged((newScale / safeBase).coerceAtLeast(0.5f), safeBase, newScale)
+                                    reportScrollMetrics(webViewRef)
+                                }
+                            }
+                            return true
+                        }
+                    }
+                )
+                setOnTouchListener { view, event ->
+                    if (!latestEditable) {
+                        doubleTapDetector.onTouchEvent(event)
+                        if (suppressNextUpForDoubleTap) {
+                            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                                suppressNextUpForDoubleTap = false
+                                val cancelEv = MotionEvent.obtain(event)
+                                cancelEv.action = MotionEvent.ACTION_CANCEL
+                                view.onTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                return@setOnTouchListener true
+                            }
+                            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                                return@setOnTouchListener true
+                            }
+                        }
+                    }
+                    false
                 }
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(

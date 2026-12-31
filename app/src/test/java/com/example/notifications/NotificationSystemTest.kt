@@ -402,4 +402,154 @@ class NotificationSystemTest {
         assertNull(NotificationDeepLink.fromSafeId("../settings"))
         assertNull(NotificationDeepLink.fromSafeId(""))
     }
+
+    @Test
+    fun festivalWishMatchesExactDateDeduplicatesAndRespectsQuietHours() {
+        val settings = AppSettings(notificationsEnabled = true)
+        val diwali = com.example.effects.FestivalCalendarEntry(
+            id = "diwali",
+            name = "Diwali",
+            name_kn = "ದೀಪಾವಳಿ",
+            name_hi = "दीपावली",
+            festivalDate = "2026-11-08",
+            startDate = "2026-11-03",
+            endDate = "2026-11-10",
+            priority = 20,
+            category = "festival",
+            themeId = "diwali"
+        )
+        val noon = 12 * 60
+
+        // Non-exact day inside theme window does not trigger a wish
+        assertNull(
+            NotificationPolicy.selectFestivalWishForToday(
+                settings = settings,
+                entries = listOf(diwali),
+                todayIso = "2026-11-05",
+                sentFestivalKeys = emptySet(),
+                isAppInForeground = false,
+                minuteOfDay = noon
+            )
+        )
+
+        // Exact festival date fires once
+        val chosen = NotificationPolicy.selectFestivalWishForToday(
+            settings = settings,
+            entries = listOf(diwali),
+            todayIso = "2026-11-08",
+            sentFestivalKeys = emptySet(),
+            isAppInForeground = false,
+            minuteOfDay = noon
+        )
+        assertEquals("diwali", chosen?.id)
+        assertEquals("ದೀಪಾವಳಿ", NotificationPolicy.localizeFestivalName(diwali, "kn"))
+        assertEquals("दीपावली", NotificationPolicy.localizeFestivalName(diwali, "hi"))
+
+        // Already wished key does not repeat
+        assertNull(
+            NotificationPolicy.selectFestivalWishForToday(
+                settings = settings,
+                entries = listOf(diwali),
+                todayIso = "2026-11-08",
+                sentFestivalKeys = setOf(NotificationPolicy.festivalKey(diwali)),
+                isAppInForeground = false,
+                minuteOfDay = noon
+            )
+        )
+
+        // Quiet hours suppress wish
+        assertNull(
+            NotificationPolicy.selectFestivalWishForToday(
+                settings = settings,
+                entries = listOf(diwali),
+                todayIso = "2026-11-08",
+                sentFestivalKeys = emptySet(),
+                isAppInForeground = false,
+                minuteOfDay = 23 * 60
+            )
+        )
+    }
+
+    @Test
+    fun incompleteTaskReminderRespectsSettingsForegroundAndQuietHours() {
+        val enabled = AppSettings(notificationsEnabled = true)
+        val disabled = AppSettings(notificationsEnabled = false)
+        val noon = 12 * 60
+
+        assertTrue(
+            NotificationPolicy.shouldPostIncompleteTaskReminder(
+                settings = enabled,
+                documentName = "Report.pdf",
+                isAppInForeground = false,
+                minuteOfDay = noon
+            )
+        )
+        assertFalse(
+            NotificationPolicy.shouldPostIncompleteTaskReminder(
+                settings = disabled,
+                documentName = "Report.pdf",
+                isAppInForeground = false,
+                minuteOfDay = noon
+            )
+        )
+        assertFalse(
+            NotificationPolicy.shouldPostIncompleteTaskReminder(
+                settings = enabled,
+                documentName = "Report.pdf",
+                isAppInForeground = true,
+                minuteOfDay = noon
+            )
+        )
+        assertFalse(
+            NotificationPolicy.shouldPostIncompleteTaskReminder(
+                settings = enabled,
+                documentName = "",
+                isAppInForeground = false,
+                minuteOfDay = noon
+            )
+        )
+        assertFalse(
+            NotificationPolicy.shouldPostIncompleteTaskReminder(
+                settings = enabled,
+                documentName = "Report.pdf",
+                isAppInForeground = false,
+                minuteOfDay = 23 * 60
+            )
+        )
+    }
+
+    @Test
+    fun scanRateGithubPromptPostsNotificationAndClaimsStrictlyOnce() = kotlinx.coroutines.runBlocking {
+        val repo = PreferencesRepository(context)
+        val firstClaim = repo.markScanRateGithubSentIfUnset()
+        val secondClaim = repo.markScanRateGithubSentIfUnset()
+        assertTrue(firstClaim)
+        assertFalse(secondClaim)
+
+        assertTrue(DakhaleNotificationManager.postScanRateGitHubNotification(context))
+        val posted = shadowOf(notificationManager).allNotifications
+            .firstOrNull { it.extras.getString("android.title")?.contains("Dakhale") == true }
+        assertNotNull(posted)
+    }
+
+    @Test
+    fun schedulerEnqueuesFestivalWishAndIncompleteTaskWork() {
+        val settings = AppSettings(
+            notificationsEnabled = true,
+            notificationsNewVersionEnabled = true,
+            backgroundUpdateCheckEnabled = true
+        )
+        val wm = WorkManager.getInstance(context)
+        NotificationScheduler.syncSchedules(context, settings, replaceExisting = true)
+        NotificationScheduler.scheduleIncompleteTaskReminder(context, "Draft.pdf", settings)
+
+        val festivalWork = wm.getWorkInfosForUniqueWork(NotificationScheduler.WORK_NAME_FESTIVAL_WISH).get()
+        val incompleteWork = wm.getWorkInfosForUniqueWork(NotificationScheduler.WORK_NAME_INCOMPLETE_TASK).get()
+        assertTrue(festivalWork.any { it.state == WorkInfo.State.ENQUEUED })
+        assertTrue(incompleteWork.any { it.state == WorkInfo.State.ENQUEUED })
+
+        NotificationScheduler.cancelIncompleteTaskReminder(context)
+        val afterCancel = wm.getWorkInfosForUniqueWork(NotificationScheduler.WORK_NAME_INCOMPLETE_TASK).get()
+        assertTrue(afterCancel.all { it.state == WorkInfo.State.CANCELLED })
+    }
 }

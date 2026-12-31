@@ -95,4 +95,11 @@
     <string name="whats_new_done">Got it</string>
     <string name="whats_new_sheet_title">What\'s new in v%1$s</string>
     <string name="whats_new_sheet_subtitle">Highlights included in this version of Dakhale.</string>
+    <string name="notif_festival_title">Happy %1$s!</string>
+    <string name="notif_festival_text">Warm wishes from Dakhale to you and your family. Have a joyful %1$s!</string>
+    <string name="notif_incomplete_title">Unfinished edits waiting</string>
+    <string name="notif_incomplete_text">You left \"%1$s\" unsaved. Tap to open Dakhale and continue or save your work.</string>
+    <string name="notif_rate_github_title">Enjoying Dakhale?</string>
+    <string name="notif_rate_github_text">Thanks for scanning with Dakhale! If it helped you, please consider starring us on GitHub.</string>
+    <string name="notif_rate_github_action">Rate on GitHub</string>
 </resources>

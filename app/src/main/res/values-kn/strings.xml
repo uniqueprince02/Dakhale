@@ -53,4 +53,11 @@
     <string name="whats_new_done">ಸರಿ</string>
     <string name="whats_new_sheet_title">v%1$s ನಲ್ಲಿ ಹೊಸತೇನಿದೆ</string>
     <string name="whats_new_sheet_subtitle">ದಾಖಲೆಯ ಈ ಆವೃತ್ತಿಯಲ್ಲಿರುವ ಪ್ರಮುಖ ಬದಲಾವಣೆಗಳು.</string>
+    <string name="notif_festival_title">%1$s ಹಬ್ಬದ ಶುಭಾಶಯಗಳು!</string>
+    <string name="notif_festival_text">ದಾಖಲೆ ವತಿಯಿಂದ ನಿಮಗೂ ಮತ್ತು ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೂ ಹೃತ್ಪೂರ್ವಕ %1$s ಶುಭಾಶಯಗಳು.</string>
+    <string name="notif_incomplete_title">ಉಳಿಸದ ಬದಲಾವಣೆಗಳು ಕಾಯುತ್ತಿವೆ</string>
+    <string name="notif_incomplete_text">ನೀವು \"%1$s\" ಅನ್ನು ಉಳಿಸದೆ ಬಿಟ್ಟಿದ್ದೀರಿ. ಮುಂದುವರಿಸಲು ಅಥವಾ ಉಳಿಸಲು ದಾಖಲೆಯನ್ನು ತೆರೆಯಿರಿ.</string>
+    <string name="notif_rate_github_title">ದಾಖಲೆ ಇಷ್ಟವಾಯಿತೇ?</string>
+    <string name="notif_rate_github_text">ದಾಖಲೆಯೊಂದಿಗೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು! ಇದು ಉಪಯುಕ್ತವಾಗಿದ್ದರೆ GitHub ನಲ್ಲಿ ಸ್ಟಾರ್ ನೀಡಿ.</string>
+    <string name="notif_rate_github_action">GitHub ನಲ್ಲಿ ರೇಟ್ ಮಾಡಿ</string>
 </resources>

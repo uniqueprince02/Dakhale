@@ -1482,7 +1482,8 @@ object ReleaseChangelogCatalog {
                     "Improved: Redesigned PDF Editor with unified Edit & Markup controls, collapsible Color & Style bar, and simpler page management.",
                     "Improved: Smart notifications for new versions, new features, unfinished tasks, feedback, sharing with friends, and rating on GitHub.",
                     "Improved: Cleaner App Updates section with collapsible options that turn on automatically on update, plus a simplified Support & Rate card.",
-                    "Fixed: Deleting, reordering, or rotating PDF pages now switches the Pages button to Save As and saves only your updated pages with accurate file size."
+                    "Fixed: Deleting, reordering, or rotating PDF pages now switches the Pages button to Save As and saves only your updated pages with accurate file size.",
+                    "Fixed: Double-tap to zoom in and out now works smoothly across PDF, DOCX, and PPT/PPTX viewers."
                 )
             )
         )
@@ -1695,7 +1696,9 @@ object ReleaseChangelogCatalog {
             if (cleanInstalled.isNotBlank() && compareSemver(key, cleanInstalled) < 0) return@forEach
             val existing = byVersion[key]
             val cleanedRemote = parseReleaseNotesToBullets(entry.highlights.joinToString("\n"))
+            val isCurrentInstalled = cleanInstalled.isNotBlank() && compareSemver(key, cleanInstalled) == 0
             val mergedHighlights = when {
+                isCurrentInstalled && existing != null && existing.highlights.isNotEmpty() -> existing.highlights
                 existing != null && cleanedRemote.size <= 1 -> existing.highlights
                 cleanedRemote.isNotEmpty() -> cleanedRemote
                 else -> existing?.highlights.orEmpty()

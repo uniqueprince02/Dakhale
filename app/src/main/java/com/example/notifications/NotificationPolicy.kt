@@ -219,6 +219,55 @@ object NotificationPolicy {
         }
     }
 
+    const val FESTIVAL_WINDOW_START_MINUTE: Int = 7 * 60 // 07:00
+    const val FESTIVAL_WINDOW_END_MINUTE: Int = 21 * 60  // 21:00
+
+    fun festivalKey(entry: com.example.effects.FestivalCalendarEntry): String =
+        "${entry.id}_${entry.festivalDate}"
+
+    fun localizeFestivalName(
+        entry: com.example.effects.FestivalCalendarEntry,
+        languageCode: String
+    ): String = when (languageCode.lowercase(Locale.ROOT)) {
+        "kn" -> entry.name_kn.ifBlank { entry.name }
+        "hi" -> entry.name_hi.ifBlank { entry.name }
+        else -> entry.name
+    }
+
+    /**
+     * Selects a festival to wish today. Only fires on the exact festivalDate, skips quiet hours
+     * and already-wished entries, and respects master notification toggle.
+     */
+    fun selectFestivalWishForToday(
+        settings: AppSettings,
+        entries: List<com.example.effects.FestivalCalendarEntry>,
+        todayIso: String,
+        sentFestivalKeys: Set<String>,
+        isAppInForeground: Boolean,
+        minuteOfDay: Int = currentMinuteOfDay()
+    ): com.example.effects.FestivalCalendarEntry? {
+        if (!settings.notificationsEnabled) return null
+        if (isAppInForeground) return null
+        if (isInQuietHours(minuteOfDay, settings.quietHoursStartMinute, settings.quietHoursEndMinute)) return null
+        if (minuteOfDay < FESTIVAL_WINDOW_START_MINUTE || minuteOfDay > FESTIVAL_WINDOW_END_MINUTE) return null
+        return entries
+            .filter { it.festivalDate == todayIso && festivalKey(it) !in sentFestivalKeys }
+            .maxByOrNull { it.priority }
+    }
+
+    fun shouldPostIncompleteTaskReminder(
+        settings: AppSettings,
+        documentName: String?,
+        isAppInForeground: Boolean,
+        minuteOfDay: Int = currentMinuteOfDay()
+    ): Boolean {
+        if (!settings.notificationsEnabled) return false
+        if (documentName.isNullOrBlank()) return false
+        if (isAppInForeground) return false
+        if (isInQuietHours(minuteOfDay, settings.quietHoursStartMinute, settings.quietHoursEndMinute)) return false
+        return true
+    }
+
     fun parseReleaseBullets(rawNotes: String, maxBullets: Int = 4): List<String> {
         return com.example.service.ReleaseChangelogCatalog
             .parseReleaseNotesToBullets(rawNotes)

@@ -442,20 +442,19 @@ fun PdfZoomableScrollViewport(
                         val anchor = findAnchorAtViewportY(layoutTapY, layoutRelScale, panX.value)
                         scope.launch {
                             listState.stopScroll()
-                            val blocks = pdfVm.getCachedTextBlocks(anchor.pageIndex)
-                                ?: pdfVm.getOrExtractPageTextBlocks(anchor.pageIndex)
                             val effScale = layoutRelScale * visualScale.value
-                            val effLeft = anchor.itemLeftPx * visualScale.value + visualTx.value
-                            val effTop = anchor.itemTopPx * visualScale.value + visualTy.value
-                            val effW = anchor.itemWidthPx * visualScale.value
-                            val effH = anchor.itemHeightPx * visualScale.value
-                            val tapNx = ((tapOffset.x - effLeft) / effW.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            val tapNy = ((tapOffset.y - effTop) / effH.coerceAtLeast(1f)).coerceIn(0f, 1f)
-
                             val zoomedNow = PdfZoomMath.isZoomedIn(liveFitMode, effScale, liveBaseFitRel)
                             val (targetScale, targetMode) = if (zoomedNow) {
                                 liveBaseFitRel to liveRestoredFit
                             } else {
+                                val blocks = pdfVm.getCachedTextBlocks(anchor.pageIndex)
+                                    ?: pdfVm.getOrExtractPageTextBlocks(anchor.pageIndex)
+                                val effLeft = anchor.itemLeftPx * visualScale.value + visualTx.value
+                                val effTop = anchor.itemTopPx * visualScale.value + visualTy.value
+                                val effW = anchor.itemWidthPx * visualScale.value
+                                val effH = anchor.itemHeightPx * visualScale.value
+                                val tapNx = ((tapOffset.x - effLeft) / effW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val tapNy = ((tapOffset.y - effTop) / effH.coerceAtLeast(1f)).coerceIn(0f, 1f)
                                 val (smart, _) = PdfZoomMath.computeSmartZoomInScale(
                                     blocks = blocks,
                                     tapNormX = tapNx,

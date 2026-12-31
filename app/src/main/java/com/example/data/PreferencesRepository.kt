@@ -67,6 +67,8 @@ class PreferencesRepository(private val context: Context) {
         val NOTIF_LAST_TIP_SHOWN_MS = longPreferencesKey("notif_last_tip_shown_ms")
         val NOTIF_SHOWN_TIP_IDS = stringPreferencesKey("notif_shown_tip_ids")
         val NOTIF_USED_FEATURE_KEYS = stringPreferencesKey("notif_used_feature_keys")
+        val NOTIF_SENT_FESTIVAL_IDS = stringPreferencesKey("notif_sent_festival_ids")
+        val NOTIF_SCAN_RATE_GITHUB_SENT = booleanPreferencesKey("notif_scan_rate_github_sent")
     }
 
     companion object {
@@ -221,6 +223,7 @@ class PreferencesRepository(private val context: Context) {
             prefs.remove(Keys.LAST_SEEN_UPDATE_VERSION)
             prefs.remove(Keys.CACHED_AVAILABLE_UPDATE)
             prefs.remove(Keys.LAST_SEEN_BUBBLE_VERSION_CODE)
+            prefs.remove(Keys.RELEASE_CHANGELOGS_CACHE)
         }
     }
 
@@ -524,7 +527,9 @@ class PreferencesRepository(private val context: Context) {
         val lastWhatsNewNotifiedVersionCode: Int = 0,
         val lastTipShownMs: Long = 0L,
         val shownTipIds: Set<String> = emptySet(),
-        val usedFeatureKeys: Set<String> = emptySet()
+        val usedFeatureKeys: Set<String> = emptySet(),
+        val sentFestivalIds: Set<String> = emptySet(),
+        val scanRateGithubSent: Boolean = false
     )
 
     suspend fun getNotificationTrackingState(): NotificationTrackingState {
@@ -533,6 +538,9 @@ class PreferencesRepository(private val context: Context) {
             runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
         } ?: emptySet()
         val usedFeatures = prefs[Keys.NOTIF_USED_FEATURE_KEYS]?.let {
+            runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+        } ?: emptySet()
+        val sentFestivals = prefs[Keys.NOTIF_SENT_FESTIVAL_IDS]?.let {
             runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
         } ?: emptySet()
         return NotificationTrackingState(
@@ -544,7 +552,9 @@ class PreferencesRepository(private val context: Context) {
             lastWhatsNewNotifiedVersionCode = prefs[Keys.NOTIF_LAST_WHATS_NEW_VERSION_CODE] ?: 0,
             lastTipShownMs = prefs[Keys.NOTIF_LAST_TIP_SHOWN_MS] ?: 0L,
             shownTipIds = shownTips,
-            usedFeatureKeys = usedFeatures
+            usedFeatureKeys = usedFeatures,
+            sentFestivalIds = sentFestivals,
+            scanRateGithubSent = prefs[Keys.NOTIF_SCAN_RATE_GITHUB_SENT] ?: false
         )
     }
 
@@ -616,5 +626,33 @@ class PreferencesRepository(private val context: Context) {
                 prefs[Keys.NOTIF_USED_FEATURE_KEYS] = json.encodeToString(current + featureKey)
             }
         }
+    }
+
+    suspend fun recordFestivalWishSent(festivalKey: String) {
+        if (festivalKey.isBlank()) return
+        context.paperlyDataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIF_SENT_FESTIVAL_IDS]?.let {
+                runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+            } ?: emptySet()
+            if (festivalKey !in current) {
+                prefs[Keys.NOTIF_SENT_FESTIVAL_IDS] = json.encodeToString(current + festivalKey)
+            }
+        }
+    }
+
+    /**
+     * Atomically marks the one-time post-scan GitHub rating prompt as sent.
+     * Returns true ONLY the very first time so the notification can never repeat.
+     */
+    suspend fun markScanRateGithubSentIfUnset(): Boolean {
+        var didClaim = false
+        context.paperlyDataStore.edit { prefs ->
+            val alreadySent = prefs[Keys.NOTIF_SCAN_RATE_GITHUB_SENT] ?: false
+            if (!alreadySent) {
+                prefs[Keys.NOTIF_SCAN_RATE_GITHUB_SENT] = true
+                didClaim = true
+            }
+        }
+        return didClaim
     }
 }

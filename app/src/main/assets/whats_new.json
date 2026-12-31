@@ -21,9 +21,9 @@
         {
           "icon": "fix",
           "text": {
-            "en": "Fixed: Deleting, reordering, or rotating PDF pages now switches the Pages button to Save As and saves only your updated pages with accurate file size.",
-            "kn": "ಸರಿಪಡಿಸಲಾಗಿದೆ: PDF ಪುಟಗಳನ್ನು ಅಳಿಸುವ, ಮರುಜೋಡಿಸುವ ಅಥವಾ ತಿರುಗಿಸುವಾಗ Pages ಬಟನ್ Save As ಆಗಿ ಬದಲಾಗುತ್ತದೆ ಮತ್ತು ನವೀಕರಿಸಿದ ಪುಟಗಳನ್ನು ಮಾತ್ರ ಸರಿಯಾದ ಫೈಲ್ ಗಾತ್ರದೊಂದಿಗೆ ಉಳಿಸುತ್ತದೆ.",
-            "hi": "ठीक किया गया: PDF पेज हटाने, क्रम बदलने या घुमाने पर Pages बटन Save As में बदल जाता है और सही फ़ाइल आकार के साथ केवल अपडेट किए गए पेज सेव करता है।"
+            "en": "Fixed: PDF Pages button switches to Save As to save only edited pages, and double-tap zoom in/out now works reliably across PDF, DOCX, and PPT/PPTX.",
+            "kn": "ಸರಿಪಡಿಸಲಾಗಿದೆ: PDF Pages ಬಟನ್ Save As ಆಗಿ ಬದಲಾಗಿ ತಿದ್ದುಪಡಿ ಮಾಡಿದ ಪುಟಗಳನ್ನು ಮಾತ್ರ ಉಳಿಸುತ್ತದೆ, ಮತ್ತು PDF, DOCX, PPT/PPTX ನಲ್ಲಿ ಡಬಲ್-ಟ್ಯಾಪ್ ಜೂಮ್ ಸರಾಗವಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತದೆ.",
+            "hi": "ठीक किया गया: PDF Pages बटन Save As में बदलकर केवल अपडेट किए गए पेज सेव करता है, और PDF, DOCX व PPT/PPTX में डबल-टैप ज़ूम सही से काम करता है।"
           },
           "deepLink": "home"
         },

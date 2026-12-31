@@ -254,8 +254,13 @@ fun PdfZoomableSingleOrPagerViewport(
         val snapScale = animRelScale.value
         val snapLeft = animOriginX.value
         val snapTop = animOriginY.value
+        val alreadyZoomed = PdfZoomMath.isZoomedIn(liveFitMode, snapScale, liveBaseFitRel)
         scope.launch {
-            val blocks = pdfVm.getCachedTextBlocks(activePage) ?: pdfVm.getOrExtractPageTextBlocks(activePage)
+            val blocks = if (alreadyZoomed) {
+                emptyList()
+            } else {
+                pdfVm.getCachedTextBlocks(activePage) ?: pdfVm.getOrExtractPageTextBlocks(activePage)
+            }
             val transition = PdfZoomMath.computeDoubleTapTransition(
                 geometry = activeGeom,
                 blocks = blocks,

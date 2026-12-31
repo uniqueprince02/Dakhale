@@ -148,6 +148,7 @@ import com.example.ui.components.DocumentPageIndicator
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.ExportBottomSheet
+import com.example.ui.components.FeatureTutorialId
 import com.example.ui.components.FileOptionsTarget
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.LoadingStateView
@@ -162,6 +163,7 @@ import com.example.ui.components.documentPageKeyShortcuts
 import com.example.ui.components.glassBarContainerColor
 import com.example.ui.components.glassBarHairlineColor
 import com.example.ui.components.isPaperlyDarkTheme
+import com.example.ui.components.rememberFeatureTutorialController
 import com.example.ui.components.rememberGlassAccessibilityPrefs
 import com.example.ui.theme.BurntOrange
 import com.example.viewmodel.MainViewModel
@@ -235,6 +237,18 @@ fun PdfWorkspaceScreen(
 
     val displayFileName = session?.fileName?.ifBlank { null } ?: state.fileName.ifBlank { "PDF Document" }
     val hasPendingPdfEdits = session?.isDirty == true || state.hasAnyPendingEdits
+
+    LaunchedEffect(hasPendingPdfEdits, displayFileName) {
+        com.example.notifications.IncompleteTaskTracker.update(hasPendingPdfEdits, displayFileName)
+        if (!hasPendingPdfEdits) {
+            com.example.notifications.NotificationScheduler.cancelIncompleteTaskReminder(castContext)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.example.notifications.IncompleteTaskTracker.clear()
+        }
+    }
 
     val performSharePdf: () -> Unit = {
         val currentFile = state.currentFile ?: session?.workingFile
@@ -750,6 +764,7 @@ fun PdfWorkspaceScreen(
                                             onUnlockRestrictions = { pdfVm.openOwnerUnlockDialog() }
                                         )
                                     } else {
+                                        rememberFeatureTutorialController(FeatureTutorialId.PDF_EDITOR, mainVm)
                                         PdfEditModeView(
                                             state = state,
                                             pdfVm = pdfVm,

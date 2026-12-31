@@ -26,6 +26,9 @@ object DakhaleNotificationManager {
     const val NOTIF_ID_UPDATE = 1001
     const val NOTIF_ID_WHATS_NEW = 1002
     const val NOTIF_ID_FEATURE_TIP = 1003
+    const val NOTIF_ID_FESTIVAL = 1004
+    const val NOTIF_ID_INCOMPLETE_TASK = 1005
+    const val NOTIF_ID_RATE_GITHUB = 1006
     const val NOTIF_ID_TEST = 1099
 
     const val EXTRA_DEEP_LINK = "com.example.notifications.EXTRA_DEEP_LINK"
@@ -309,6 +312,98 @@ object DakhaleNotificationManager {
         return true
     }
 
+    @SuppressLint("MissingPermission")
+    fun postFestivalWishNotification(
+        context: Context,
+        festivalName: String
+    ): Boolean {
+        if (!areNotificationsEnabled(context) || festivalName.isBlank()) return false
+        ensureChannels(context)
+        val openPi = buildMainActivityPendingIntent(
+            context = context,
+            requestCode = 2030,
+            deepLink = NotificationDeepLink.HOME
+        )
+        val title = context.getString(R.string.notif_festival_title, festivalName)
+        val text = context.getString(R.string.notif_festival_text, festivalName)
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEATURE_TIPS)
+            .setSmallIcon(R.drawable.ic_stat_dakhale)
+            .setColor(resolveAccentColor(context))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+        optionalLargeIcon(context)?.let { builder.setLargeIcon(it) }
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_FESTIVAL, builder.build())
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    fun postIncompleteTaskNotification(
+        context: Context,
+        documentName: String
+    ): Boolean {
+        if (!areNotificationsEnabled(context) || documentName.isBlank()) return false
+        ensureChannels(context)
+        val openPi = buildMainActivityPendingIntent(
+            context = context,
+            requestCode = 2040,
+            deepLink = NotificationDeepLink.HOME
+        )
+        val title = context.getString(R.string.notif_incomplete_title)
+        val text = context.getString(R.string.notif_incomplete_text, documentName)
+        val builder = NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat_dakhale)
+            .setColor(resolveAccentColor(context))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        optionalLargeIcon(context)?.let { builder.setLargeIcon(it) }
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_INCOMPLETE_TASK, builder.build())
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    fun postScanRateGitHubNotification(context: Context): Boolean {
+        if (!areNotificationsEnabled(context)) return false
+        ensureChannels(context)
+        val openPi = buildMainActivityPendingIntent(
+            context = context,
+            requestCode = 2050,
+            deepLink = NotificationDeepLink.RATE_GITHUB
+        )
+        val title = context.getString(R.string.notif_rate_github_title)
+        val text = context.getString(R.string.notif_rate_github_text)
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEATURE_TIPS)
+            .setSmallIcon(R.drawable.ic_stat_dakhale)
+            .setColor(resolveAccentColor(context))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    context.getString(R.string.notif_rate_github_action),
+                    openPi
+                ).build()
+            )
+        optionalLargeIcon(context)?.let { builder.setLargeIcon(it) }
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_RATE_GITHUB, builder.build())
+        return true
+    }
+
     fun cancelUpdateNotification(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIF_ID_UPDATE)
     }
@@ -317,9 +412,16 @@ object DakhaleNotificationManager {
         NotificationManagerCompat.from(context).cancel(NOTIF_ID_FEATURE_TIP)
     }
 
+    fun cancelIncompleteTaskNotification(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID_INCOMPLETE_TASK)
+    }
+
     fun cancelAllNotifications(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIF_ID_UPDATE)
         NotificationManagerCompat.from(context).cancel(NOTIF_ID_WHATS_NEW)
         NotificationManagerCompat.from(context).cancel(NOTIF_ID_FEATURE_TIP)
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID_FESTIVAL)
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID_INCOMPLETE_TASK)
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID_RATE_GITHUB)
     }
 }

@@ -10,9 +10,23 @@ Every release in this repository embeds the matching changelog section and previ
 
 ---
 
-## [2.1.20] / [Latest] — MicroNotes Print Maker, Duplex & UPI Support
+## [Latest] — PDF Editor Redesign, Save As Fix, Tutorials & Smart Updates
 
 ![What's New in Dakhale](docs/images/updates/whats-new-latest.jpg)
+
+### What's New
+- **Improved:** **PDF Editor** redesigned with unified Edit & Markup controls, collapsible Color & Style bar, and simpler page management.
+- **Fixed:** Deleting, reordering, or rotating PDF pages now switches the **Pages** button to **Save As** and saves only your updated pages with accurate file size.
+- **Fixed:** Double-tap to zoom in and out now works reliably across **PDF**, **DOCX**, and **PPT/PPTX** viewers (including Reflow/Landscape and Reader modes).
+- **Added:** First-time skippable step-by-step tutorials for every tool and editor, plus a **Reset Feature Guides** option in Settings.
+- **Added:** Live New Year countdown on the Home card that automatically celebrates **Happy New Year 2027!** with a remembered dismiss button.
+- **Added:** Exit confirmation prompt (**Stay** or **Exit**) when pressing Back on the Home screen.
+- **Improved:** Smart notifications for new versions, new features, unfinished tasks, feedback, sharing with friends, and rating on GitHub.
+- **Improved:** Cleaner **App Updates** section with collapsible options that turn on automatically on update, plus a simplified **Support & Rate** card.
+
+---
+
+## [2.1.20] — MicroNotes Print Maker, Duplex & UPI Support
 
 ### What's New
 - **Added:** Simplified **MicroNotes Print Maker** — import PDFs or photos, pick pages from a visual thumbnail grid, pack **1–36 pages per sheet**, and tune scale with the live **Size adjuster** slider.

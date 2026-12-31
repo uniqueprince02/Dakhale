@@ -394,8 +394,12 @@ fun PaperlyRootApp(
                     mainVm.refreshStorageAndScan()
                     mainVm.onAppForegrounded()
                 }
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_PAUSE -> {
                     com.example.notifications.NotificationScheduler.isAppInForeground = false
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    com.example.notifications.NotificationScheduler.isAppInForeground = false
+                    mainVm.onAppBackgrounded()
                 }
                 else -> Unit
             }

@@ -15,6 +15,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,18 +93,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.hypot
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.DocType
@@ -191,6 +203,19 @@ fun PptxWorkspaceScreen(
     val undoController = remember { PptxUndoController() }
     var saveStatus by remember { mutableStateOf(PptxSaveStatus.SAVED) }
     var hasUnsavedChanges by remember { mutableStateOf(false) }
+
+    val trackedPptxName = session?.fileName?.ifBlank { null } ?: "Presentation.pptx"
+    LaunchedEffect(hasUnsavedChanges, trackedPptxName) {
+        com.example.notifications.IncompleteTaskTracker.update(hasUnsavedChanges, trackedPptxName)
+        if (!hasUnsavedChanges) {
+            com.example.notifications.NotificationScheduler.cancelIncompleteTaskReminder(context)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.example.notifications.IncompleteTaskTracker.clear()
+        }
+    }
 
     var activeTab by remember { mutableStateOf(PptxEditorTab.HOME) }
     var isRibbonOpen by remember { mutableStateOf(false) }
@@ -1858,12 +1883,88 @@ fun PptxWorkspaceScreen(
                     )
                 }
                 else -> {
-                    // Reader mode: Smooth scrollable slide cards + Present pill + GoTo Page Indicator
+                    // Reader mode: Smooth scrollable slide cards with double-tap & pinch zoom + Present pill + GoTo Page Indicator
                     var openGoToDialog by remember { mutableStateOf(false) }
+                    var readerW by remember { mutableFloatStateOf(1f) }
+                    var readerH by remember { mutableFloatStateOf(1f) }
+                    val latestZoom by rememberUpdatedState(zoomScale)
+                    val latestPan by rememberUpdatedState(panOffset)
+                    val viewConfig = LocalViewConfiguration.current
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .clipToBounds()
+                            .onSizeChanged {
+                                readerW = it.width.toFloat().coerceAtLeast(1f)
+                                readerH = it.height.toFloat().coerceAtLeast(1f)
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = { tapPos ->
+                                        if (latestZoom > 1.05f) {
+                                            zoomScale = 1f
+                                            panOffset = Offset.Zero
+                                        } else {
+                                            val targetZoom = 2.1f
+                                            val maxX = readerW * (targetZoom - 1f) / 2f
+                                            val maxY = readerH * (targetZoom - 1f) / 2f
+                                            val relX = tapPos.x - readerW * 0.5f
+                                            val relY = tapPos.y - readerH * 0.5f
+                                            zoomScale = targetZoom
+                                            panOffset = Offset(
+                                                (-relX * (targetZoom - 1f)).coerceIn(-maxX, maxX),
+                                                (-relY * (targetZoom - 1f)).coerceIn(-maxY, maxY)
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var totalPan = Offset.Zero
+                                    var panActive = false
+                                    val slop = viewConfig.touchSlop
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.count { it.pressed }
+                                        val z = event.calculateZoom()
+                                        val pan = event.calculatePan()
+                                        if (pressed >= 2) {
+                                            panActive = true
+                                            val next = (latestZoom * z).coerceIn(1f, 4f)
+                                            val clampedZoom = if (next < 1.03f) 1f else next
+                                            zoomScale = clampedZoom
+                                            panOffset = if (clampedZoom <= 1.05f) {
+                                                Offset.Zero
+                                            } else {
+                                                val maxX = readerW * (clampedZoom - 1f) / 2f
+                                                val maxY = readerH * (clampedZoom - 1f) / 2f
+                                                Offset(
+                                                    (latestPan.x + pan.x).coerceIn(-maxX, maxX),
+                                                    (latestPan.y + pan.y).coerceIn(-maxY, maxY)
+                                                )
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                        } else if (latestZoom > 1.05f) {
+                                            totalPan += pan
+                                            if (!panActive && hypot(totalPan.x.toDouble(), totalPan.y.toDouble()) > slop) {
+                                                panActive = true
+                                            }
+                                            if (panActive && pan != Offset.Zero) {
+                                                val maxX = readerW * (latestZoom - 1f) / 2f
+                                                val maxY = readerH * (latestZoom - 1f) / 2f
+                                                panOffset = Offset(
+                                                    (latestPan.x + pan.x).coerceIn(-maxX, maxX),
+                                                    (latestPan.y + pan.y).coerceIn(-maxY, maxY)
+                                                )
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
                             .documentPageKeyShortcuts(
                                 currentZeroBased = effectiveSlideIndex,
                                 totalPages = slides.size,
@@ -1876,10 +1977,18 @@ fun PptxWorkspaceScreen(
                     ) {
                         LazyColumn(
                             state = listState,
+                            userScrollEnabled = !isZoomed,
                             contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 76.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoomScale
+                                    scaleY = zoomScale
+                                    translationX = panOffset.x
+                                    translationY = panOffset.y
+                                }
                         ) {
                             itemsIndexed(slides, key = { idx, s -> "${s.id}_$idx" }) { idx, slide ->
                                 val ratio = (slide.slideWidthPt / slide.slideHeightPt.coerceAtLeast(1f)).coerceIn(0.4f, 3.0f)
@@ -1891,10 +2000,6 @@ fun PptxWorkspaceScreen(
                                 val isSearchHighlight = idx in matchingSlideIndices
 
                                 Surface(
-                                    onClick = {
-                                        activeSlideIdx = idx
-                                        isEditMode = true
-                                    },
                                     color = Color.White,
                                     shape = RoundedCornerShape(2.dp),
                                     shadowElevation = 2.dp,
@@ -1903,6 +2008,35 @@ fun PptxWorkspaceScreen(
                                         .widthIn(max = 760.dp)
                                         .fillMaxWidth()
                                         .aspectRatio(ratio)
+                                        .pointerInput(idx, isZoomed) {
+                                            detectTapGestures(
+                                                onTap = {
+                                                    if (!isZoomed) {
+                                                        activeSlideIdx = idx
+                                                        zoomScale = 1f
+                                                        panOffset = Offset.Zero
+                                                        isEditMode = true
+                                                    }
+                                                },
+                                                onDoubleTap = { tapPos ->
+                                                    if (latestZoom > 1.05f) {
+                                                        zoomScale = 1f
+                                                        panOffset = Offset.Zero
+                                                    } else {
+                                                        val targetZoom = 2.1f
+                                                        val maxX = readerW * (targetZoom - 1f) / 2f
+                                                        val maxY = readerH * (targetZoom - 1f) / 2f
+                                                        val relX = (tapPos.x - size.width * 0.5f)
+                                                        val relY = (tapPos.y - size.height * 0.5f)
+                                                        zoomScale = targetZoom
+                                                        panOffset = Offset(
+                                                            (-relX * (targetZoom - 1f)).coerceIn(-maxX, maxX),
+                                                            (-relY * (targetZoom - 1f)).coerceIn(-maxY, maxY)
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                        }
                                         .testTag("pptx_slide_card_${slide.index}")
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

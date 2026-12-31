@@ -337,9 +337,11 @@ fun DocumentScannerScreen(
                     } else null,
                     onSaveToDevice = { file, name, mime ->
                         mainVm.requestSaveAs(file, name, mime)
+                        mainVm.notifyScanCompletedAndOutput()
                     },
                     onShareFile = { file, ext, fileName ->
                         mainVm.shareFile(file, ext, exactFileName = fileName)
+                        mainVm.notifyScanCompletedAndOutput()
                     },
                     onSendToPdfTool = { file, name, tab ->
                         scannerVm.clearSession()
