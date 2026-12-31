@@ -149,13 +149,20 @@ jobs:
             TAG_NAME="v${CLEAN_VER}"
             VERSION_NAME="$CLEAN_VER"
 
-            if git rev-parse "$TAG_NAME" >/dev/null 2>&1 || git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "$TAG_NAME"; then
-              echo "::error::Tag ${TAG_NAME} already exists. Pick a newer version number (for example 1.18.2)."
-              exit 1
+            if git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "refs/tags/${TAG_NAME}$"; then
+              if GH_TOKEN="$GH_TOKEN" gh release view "$TAG_NAME" >/dev/null 2>&1; then
+                echo "::error::Release ${TAG_NAME} already exists. Pick a newer version number (for example 2.2.8)."
+                exit 1
+              fi
+              echo "Tag ${TAG_NAME} exists without a published release; reusing it to finish publishing."
+              git fetch origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" --force
+            else
+              if ! git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git tag -a "$TAG_NAME" -m "Release Dakhale ${TAG_NAME}"
+              fi
             fi
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG_NAME" -m "Release Dakhale ${TAG_NAME}"
           else
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             if [[ ! "$TAG_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
@@ -453,7 +460,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            git push origin "refs/tags/${TAG_NAME}"
+            if ! git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "refs/tags/${TAG_NAME}$"; then
+              git push origin "refs/tags/${TAG_NAME}"
+            else
+              echo "Tag ${TAG_NAME} already exists on origin; skipping tag push."
+            fi
           fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
@@ -493,15 +504,42 @@ jobs:
               f.write(body)
           PY
 
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" --clobber
-            gh release edit "$TAG_NAME" --title "Dakhale v${VERSION_NAME}" --notes-file "$NOTES_FILE"
-          else
-            gh release create "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" \
-              --title "Dakhale v${VERSION_NAME}" \
-              --notes-file "$NOTES_FILE" \
-              --latest
-          fi
+          retry_gh() {
+            local max_attempts=5
+            local delay=5
+            local attempt=1
+            while true; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "::error::Command failed after ${max_attempts} attempts: $*"
+                return 1
+              fi
+              echo "::warning::GitHub API command failed (attempt ${attempt}/${max_attempts}); retrying in ${delay}s..."
+              sleep "$delay"
+              attempt=$(( attempt + 1 ))
+              delay=$(( delay * 2 ))
+            done
+          }
+
+          # Create or update release metadata first (more reliable than creating + uploading in one call).
+          create_or_update_release() {
+            if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+              gh release edit "$TAG_NAME" \
+                --title "Dakhale v${VERSION_NAME}" \
+                --notes-file "$NOTES_FILE" \
+                --latest
+            else
+              gh release create "$TAG_NAME" \
+                --title "Dakhale v${VERSION_NAME}" \
+                --notes-file "$NOTES_FILE" \
+                --latest
+            fi
+          }
+
+          retry_gh create_or_update_release
+          retry_gh gh release upload "$TAG_NAME" "$APK_PATH" "$SHA_PATH" "$UPDATE_JSON_PATH" --clobber
 
           {
             echo "### Dakhale v${VERSION_NAME} Released"
